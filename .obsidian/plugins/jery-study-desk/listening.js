@@ -703,7 +703,7 @@ module.exports = ({btn, day, Notice, requestUrl, setIcon, review=checkWithJery})
         }
         const testDraft=sandbox.loadLocalStorage(slotFor(selected,sandbox));
         practiceMenu(controls,testDraft,()=>start(true),setIcon,btn).disabled=busy;
-        btn(controls,busy?"Loading…":s?"Continue lesson":"Start lesson",()=>start(false),"mod-cta lesson-start").disabled=busy;
+        btn(controls,busy?"Loading…":s?"Continue":"Start",()=>start(false),"mod-cta lesson-start").disabled=busy;
         if(last?.feedback&&(last.source?lessonNumber(last.source)===lessonNumber(topic.source):last.title===topic.title)){const result=el.createEl("details");result.createEl("summary",{text:"JERY’s summary · "+last.title+" · "+last.date});result.createEl("p",{text:last.feedback});}
         return;
       }
@@ -846,7 +846,7 @@ module.exports = ({btn, day, Notice, requestUrl, setIcon, review=checkWithJery})
         }[kind]||[obj.title,"Lesson materials"];
         if(!workspace.active(v&&!v.completed)){
           const controls=lessonIntro(detail,title,description,renderDetail);
-          btn(controls,v&&!v.completed?"Continue lesson":v?"Start a new lesson":"Start lesson",()=>{
+          btn(controls,v&&!v.completed?"Continue":"Start",()=>{
             const draft=get();
             if(!draft||draft.completed)app.saveLocalStorage(key,{id:crypto.randomUUID()});
             workspace.enter();

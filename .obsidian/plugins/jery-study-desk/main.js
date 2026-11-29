@@ -1580,10 +1580,18 @@ class Desk extends MarkdownRenderChild {
       if(!this.choosing)this.nav?.[event.detail.replace?"replace":"changed"]();
     },{signal});
     const doc=layout.ownerDocument;
-    function allowScroll(event){
-      if(event.target?.closest?.(".markdown-preview-view")!==root.closest(".markdown-preview-view"))return;
+    const allowScroll=event=>{
+      const pane=root.closest(".markdown-preview-view");
+      if(!pane||event.target?.closest?.(".markdown-preview-view")!==pane)return;
+      // A native drag can end outside the window, leaving Obsidian's edge-scroll
+      // animation running. The next manual interaction takes control of this pane.
+      const drag=this.app.dragManager;
+      const edgeTarget=drag?.edgeScroll?.targetEl;
+      if(edgeTarget&&(edgeTarget===pane||!edgeTarget.isConnected)&&!drag.dragStart&&!drag.draggable){
+        drag.onDragEnd?.();
+      }
       manualScroll=true;
-    }
+    };
     for(const name of ["wheel","touchstart","pointerdown","keydown"])doc.addEventListener(name,allowScroll,{signal,capture:true,passive:true});
     this.englishPage={go,dispose:()=>{controller.abort();win.cancelAnimationFrame(scrollFrame);arrival?.cancel();},refreshHome:async()=>{
       const current=content.querySelector(".jd-english-home");

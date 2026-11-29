@@ -472,6 +472,7 @@ body.jery-compact-window .workspace-tabs.mod-stacked .workspace-tab-header {
 .lesson-actions {display:flex;align-items:center;justify-content:flex-end;gap:.6rem;flex-wrap:wrap}
 .lesson-intro:not(:has(details[open])) .lesson-actions {align-self:center}
 .lesson-actions select {max-width:100%}
+.jv-trainer button.lesson-start {min-height:44px;padding:.65rem 1.35rem;font-size:1rem;line-height:1.25;font-weight:700}
 @container (max-width:36rem) {
   .lesson-intro {grid-template-columns:minmax(0,1fr)}
   .lesson-actions {justify-content:flex-start}
@@ -1084,10 +1085,10 @@ body.jery-compact-window .workspace-tabs.mod-stacked .workspace-tab-header {
 .ef-error-samples {list-style:none;padding:0;border-block-start:1px solid var(--desk-rule)}
 .ef-error-samples li {display:flex;align-items:baseline;flex-wrap:wrap;justify-content:space-between;gap:.18rem .7rem;margin:0;padding:.35rem 0;border-block-end:1px solid var(--desk-rule);font-size:.86rem}
 .ef-error-samples small {font-size:.72rem;color:var(--text-muted)}
-.ef-practice {position:relative;min-width:0;max-width:100%;margin:0}
-.ef-practice > .ef-practice-toggle {display:inline-flex;list-style:none;align-items:center;gap:.32rem;min-height:2rem;padding:.15rem .3rem;cursor:pointer;color:var(--text-muted);font-size:.78rem}
+.jd-english-section .lesson-actions > details.ef-practice {position:relative;min-width:0;max-width:100%;margin:0;padding:0}
+.ef-practice > .ef-practice-toggle {display:grid;place-items:center;list-style:none;box-sizing:border-box;height:max(44px,calc(2.55rem + 2px));aspect-ratio:1;padding:0;border:1px solid var(--background-modifier-border);border-radius:5px;background:var(--background-secondary);cursor:pointer;color:var(--text-normal)}
 .ef-practice > summary::-webkit-details-marker {display:none}
-.ef-practice-toggle svg {width:.85rem;height:.85rem}
+.ef-practice-toggle svg {display:block;width:22px;height:22px}
 .ef-practice > summary:is(:hover,:focus-visible),.ef-practice[open] > summary {color:var(--jd-accent)}
 .ef-practice-panel {position:absolute;bottom:100%;inset-inline-end:0;z-index:8;width:min(16.5rem,75vw);padding:.65rem .8rem;border:1px solid var(--desk-rule);border-radius:5px;background:var(--background-primary);box-shadow:0 3px 10px #38281915}
 .jery-dashboard .jd-desk .ef-practice-panel p {margin:.05rem 0 .55rem;font-size:.8rem;color:var(--text-muted);font-weight:400;line-height:1.5}
@@ -1205,7 +1206,7 @@ body.jery-compact-window .workspace-tabs.mod-stacked .workspace-tab-header {
 .jd-english-section :is(.ef-library-speaking,.ef-library-writing) {grid-template-rows:auto minmax(min-content,1fr)}
 .jv-deck-brief .jv-deck-heading p {margin:.4rem 0 0}
 .jd-english-section :is(.ef-library,.jl-material-browser,.jv-deck-brief) .lesson-actions {
-  align-self:stretch;align-items:flex-end;justify-content:flex-end;margin-block-start:auto;
+  align-self:stretch;align-items:flex-end;justify-content:flex-end;column-gap:8px;margin-block-start:auto;
 }
 .jd-english-section :is(.ef-library,.jl-material-browser,.jv-deck-brief) .lesson-actions > .lesson-start {
   order:1;margin-inline:0;
@@ -1215,7 +1216,7 @@ body.jery-compact-window .workspace-tabs.mod-stacked .workspace-tab-header {
     display:grid;grid-template-columns:minmax(0,max-content) minmax(0,max-content);justify-content:end;
   }
   .lesson-actions > .jd-field {grid-column:1/-1}
-  .lesson-actions > .lesson-start,.lesson-actions .ef-practice-toggle {min-width:0;white-space:normal;height:auto}
+  .lesson-actions > .lesson-start {min-width:0;white-space:normal;height:auto}
 }
 @container english-material (max-width:36rem) {
   .jd-english-section :is(.ef-library-grammar,.ef-library-errors,.jl-material-browser) {grid-template-rows:auto minmax(min-content,1fr)}
