@@ -1750,3 +1750,102 @@ body.jery-compact-window .workspace-tabs.mod-stacked .workspace-tab-header {
 
 .jd-shortcuts {display:grid;grid-template-columns:max-content minmax(0,1fr);gap:.65rem 1rem;align-items:baseline}
 .jd-shortcuts dd {margin:0}
+
+/* Vocabulary uses the lesson controls and theme colors in each practice mode. */
+.jd-english-section .jv-deck-brief:has(.jv-modes) {
+  grid-template-rows:none;
+  align-content:start;
+  align-items:start;
+}
+.jv-deck-brief > .jd-field {grid-column:1 / -1;max-width:18rem;margin:0}
+.jv-modes {
+  grid-column:1 / -1;
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,8rem),1fr));
+  gap:.5rem;
+}
+.jv-trainer .jv-modes > .jv-mode,
+.jv-trainer .jv-match-column > button {
+  min-width:0;
+  height:auto;
+  white-space:normal;
+  overflow-wrap:anywhere;
+}
+.jv-match {
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:.5rem;
+}
+.jv-match-column {
+  display:grid;
+  grid-auto-rows:1fr;
+  gap:.4rem;
+  min-width:0;
+}
+.jery-dashboard .jd-desk .jv-trainer :is(.jv-mode,.jv-match-column > button)[aria-pressed=true] {
+  border-color:var(--jv-ink);
+  box-shadow:inset 0 0 0 1px var(--jv-ink);
+  background:color-mix(in srgb,var(--jv-ink) 12%,var(--background-primary));
+}
+.jv-match-column > button:disabled {opacity:.45}
+.jv-dots .is-wrong {background:var(--text-error)}
+
+.jv-feedback-panel {
+  box-sizing:border-box;
+  flex:1 1 100%;
+  min-width:0;
+  max-height:min(16rem,35dvh);
+  overflow:auto;
+  padding:.65rem .8rem;
+  border-inline-start:3px solid var(--jv-verdict);
+  border-radius:4px;
+  background:var(--background-secondary);
+}
+.jv-response {
+  display:grid;
+  gap:.12rem;
+  overflow-wrap:anywhere;
+}
+.jv-response + .jv-response {
+  padding-top:.4rem;
+  border-block-start:1px solid var(--desk-rule);
+}
+.jv-response.is-wrong {color:var(--text-error)}
+.jv-response.is-correct {color:var(--jv-ink)}
+.jv-response small,.jv-result-word small {color:var(--text-muted)}
+
+.jv-results {
+  display:grid;
+  gap:1px;
+  min-width:0;
+}
+.jv-result {
+  --jv-outcome:var(--desk-rule);
+  display:grid;
+  grid-template-columns:minmax(0,1fr) auto;
+  align-items:center;
+  gap:.75rem;
+  padding:.5rem .85rem;
+  border-inline-start:3px solid var(--jv-outcome);
+  background:linear-gradient(to right,color-mix(in srgb,var(--jv-outcome) 8%,transparent),transparent);
+}
+.jv-result.is-correct {--jv-outcome:var(--jv-ink)}
+.jv-result.is-wrong {--jv-outcome:var(--text-error)}
+.jv-result-word {display:grid;gap:.1rem;min-width:0;overflow-wrap:anywhere}
+.jv-result-ring {
+  position:relative;
+  display:grid;
+  place-items:center;
+  min-width:3.1rem;
+  aspect-ratio:1;
+  font:650 .76rem/1.2 var(--font-interface);
+  font-variant-numeric:tabular-nums;
+}
+.jv-result-ring::before {
+  content:"";
+  position:absolute;
+  inset:0;
+  border-radius:50%;
+  background:conic-gradient(var(--jv-ink) var(--jv-progress),var(--desk-rule) 0);
+  mask:radial-gradient(closest-side,transparent calc(100% - 3px),#000 calc(100% - 2px));
+}

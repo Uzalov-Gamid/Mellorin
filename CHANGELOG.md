@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Vocabulary now offers Test, Flashcards and Spelling. Flashcards browse the dictionary in batches. Test and Spelling share an active set and track progress for each word.
+
 ## 0.3.0 — Mellorin for Obsidian
 
 First release of the Obsidian implementation under the Mellorin name. The existing plugin ID is retained so an installed vault keeps its settings and drafts.
