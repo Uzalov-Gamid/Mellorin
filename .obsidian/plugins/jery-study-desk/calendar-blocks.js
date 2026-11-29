@@ -104,7 +104,7 @@ function editor({Modal, btn, Notice, projectName, weekTime, randomUUID, setIcon}
         return wrapper.createEl("input", {attr: {type, name, required: ""}});
       };
       const title = field(form, "Block name", "text", "title");
-      title.placeholder = "e.g. School 21";
+      title.placeholder = "e.g. Workshop";
       title.autocomplete = "off";
       const schedule = form.createDiv({cls: "wc-block-schedule"});
       const date = field(schedule, "Date", "date", "date");

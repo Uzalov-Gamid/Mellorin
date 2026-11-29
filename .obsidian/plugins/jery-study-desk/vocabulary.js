@@ -158,7 +158,8 @@ async function commit(vault,s){
   const errors=s.answers.filter(a=>!a.ok);
   const errorsText=errors.map(a=>stages[a.stage]+": "+a.key+" — "+JSON.stringify(a.value.replace(/[\r\n]/g," ").slice(0,180)));
   const summary="\n- "+date+" · Урок слов · "+s.deck.length+" слов · правильных ответов "+(s.answers.length-errors.length)+"/"+s.answers.length+". "+mark+"\n";
-  await vault.process(journal,raw=>raw.includes(mark)?raw:raw+(raw.includes("\n## Уроки слов в MainStorage\n")?"":"\n## Уроки слов в MainStorage\n")+summary+errorsText.map(t=>"  - "+t+"\n").join(""));
+  const heading="\n## Уроки слов в "+vault.getName()+"\n";
+  await vault.process(journal,raw=>raw.includes(mark)?raw:raw+(raw.includes(heading)?"":heading)+summary+errorsText.map(t=>"  - "+t+"\n").join(""));
 }
 const {navigationKey}=require("./keyboard.js");
 function vocabularyKeys(root){

@@ -73,7 +73,7 @@ module.exports = ({MarkdownRenderChild, Modal, setIcon, getIconIds, Notice}) => 
     const toolbar=root.createDiv({cls:"jr-toolbar"});
     const search=toolbar.createDiv({cls:"jr-search"});
     setIcon(search.createSpan(),"search");
-    this.input=search.createEl("input",{attr:{type:"search", placeholder:"Find a file in MainStorage…", "aria-label":"Search files"}});
+    this.input=search.createEl("input",{attr:{type:"search", placeholder:"Find a file in this vault…", "aria-label":"Search files"}});
     this.type=toolbar.createEl("select",{attr:{"aria-label":"File type"}});
     this.type.createEl("option",{text:"All types",value:""});
     for (const value of fileTypes.values())

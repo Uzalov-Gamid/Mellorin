@@ -229,7 +229,7 @@
 .cw-nutrition progress::-webkit-progress-bar{background:var(--background-modifier-border)}
 .cw-nutrition progress::-webkit-progress-value{background:var(--cw-accent)}
 
-/* Seven rows per week. The tone follows the active MainStorage theme. */
+/* Seven rows per week. The tone follows the active vault theme. */
 .cw-activity{--cw-accent:var(--jery-accent,var(--interactive-accent))}
 .cw-map-head,.cw-map-footer{width:100%;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.6rem}
 .cw-map-head h3{margin:0}.cw-map-summary{display:flex;align-items:baseline;gap:.35rem .8rem;flex-wrap:wrap}

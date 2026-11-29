@@ -1,4 +1,4 @@
-// Keyboard navigation stays inside the active MainStorage surface.
+// Keyboard navigation stays inside the active dashboard.
 const surfaces=".markdown-preview-view.jery-dashboard,.jd-task-page,.wc-expanded";
 const livePane=".markdown-source-view.jery-dashboard.is-live-preview";
 const floating=".lesson-discard-popover,.wc-task-popover,.wc-bulk-menu,.dash-notifications:popover-open";

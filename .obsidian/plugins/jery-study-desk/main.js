@@ -913,7 +913,7 @@ class WeekCalendar extends MarkdownRenderChild {
       heading.createEl("strong",{text:e.req.title||e.req.baseTask?.title||"Task"});
       heading.createEl("small",{text:labels[e.status]||e.status});
       if(e.error)item.createEl("p",{text:e.error});
-      if(e.status==="local")item.createEl("p",{text:"One occurrence moved in MainStorage."});
+      if(e.status==="local")item.createEl("p",{text:"One occurrence moved locally."});
       const actions=item.createDiv({cls:"wc-sync-actions"});
       const discard=()=>{
         const affected=queue.discardImpact(e.key);if(!affected.length)return;
@@ -961,7 +961,7 @@ class WeekCalendar extends MarkdownRenderChild {
     el.createSpan({cls:"wc-title",text:record.title});
     el.createEl("small",{text:entry.allDay?"All day":weekTime(entry.start)+(entry.end>entry.start?"–"+weekTime(entry.end):"")});
     const local=entry.localStatus||(record.localStatus==="local"?null:record.localStatus);
-    if(local){el.dataset.sync=local;el.title=detail+" · "+({local:"MainStorage only",conflict:"Needs review",pending:"Saved on Mac",sending:"Sync",sent:"Sent to TickTick"}[local]||local);}
+    if(local){el.dataset.sync=local;el.title=detail+" · "+({local:"Local only",conflict:"Needs review",pending:"Saved on Mac",sending:"Sync",sent:"Sent to TickTick"}[local]||local);}
     el.setAttribute("aria-description",el.title||detail);
     if(record.status===2)el.addClass("wc-completed");
     const edit=()=>{
@@ -1179,7 +1179,7 @@ class ResultForm extends Modal {
           .catch(()=>new Notice("Result saved. Ask JERY for feedback in the lesson chat."));
       }
       const task=picker?candidates.find(t=>t.id===picker.value):candidates[0];
-      const note=closeTask&&task?await this.desk.plugin.finishLessonTask(task,this.token):"Result saved in MainStorage.";
+      const note=closeTask&&task?await this.desk.plugin.finishLessonTask(task,this.token):"Result saved in this vault.";
       this.close();await this.desk.loadModel();if(this.desk.group==="Английский")this.desk.render();new Notice(note);
     };
     if(candidates.length){
@@ -2231,7 +2231,7 @@ module.exports=class StudyPlugin extends Plugin {
       ["References","JERY/dashboard/views/reference.md","library"]
     ];
     this.registerMarkdownCodeBlockProcessor("jery-navigation",(_,el,ctx)=>{
-      const nav=el.createEl("nav",{cls:"dash-page-nav",attr:{"aria-label":"MainStorage sections",lang:"en"}});
+      const nav=el.createEl("nav",{cls:"dash-page-nav",attr:{"aria-label":"Vault sections",lang:"en"}});
       for(const [label,file,icon] of pages){
         const dest=file.slice(0,-3);
         const tab=file===ctx.sourcePath?nav.createSpan({attr:{"aria-current":"page"}}):
