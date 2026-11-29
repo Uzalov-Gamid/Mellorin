@@ -1526,11 +1526,14 @@ class Desk extends MarkdownRenderChild {
       manualScroll=false;
       arrival?.cancel();
       win.cancelAnimationFrame(scrollFrame);
+      const target=sections.get(key)?.detail;
+      if(!target||active){
+        root.closest(".markdown-preview-view")?.scrollTo({top:0,behavior:"instant"});
+        return;
+      }
       scrollFrame=win.requestAnimationFrame(()=>{
-        if(signal.aborted)return;
-        const target=sections.get(key)?.detail;
-        if(!target||active){const pane=root.closest(".markdown-preview-view");if(pane)pane.scrollTop=0;}
-        else if(reveal)arrival=this.plugin.revealCard(target,{block:"start",smooth:true});
+        if(signal.aborted||manualScroll)return;
+        if(reveal)arrival=this.plugin.revealCard(target,{block:"start",smooth:true});
         else{
           target.scrollIntoView({block:"start",behavior:"instant"});
           target.focus({preventScroll:true});
@@ -1603,7 +1606,7 @@ class Desk extends MarkdownRenderChild {
     if(initialKey)go(initialKey,initialLocation);
     const initialVersion=entryVersion;
     Promise.all(loads).then(()=>{
-      if(initialKey&&!signal.aborted&&!manualScroll&&entryVersion===initialVersion&&this.key===initialKey)scrollTo(initialKey,this.englishLocation?.lesson);
+      if(initialKey&&!this.englishLocation?.lesson&&!signal.aborted&&!manualScroll&&entryVersion===initialVersion&&this.key===initialKey)scrollTo(initialKey);
     });
   }
   async mountEnglishSection(detail,obj,objects,beginEntry){
