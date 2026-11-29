@@ -1,0 +1,409 @@
+const {randomUUID} = require("crypto");
+const {navigationKey} = require("./keyboard.js");
+
+const PRIORITIES = [[0,"No priority"],[1,"Low"],[3,"Medium"],[5,"High"]];
+const REPEATS = [["","Does not repeat"],["RRULE:FREQ=DAILY","Daily"],["RRULE:FREQ=WEEKLY","Weekly"],["RRULE:FREQ=MONTHLY","Monthly"],["RRULE:FREQ=YEARLY","Yearly"]];
+const {timeZone}=require("./vault-settings");
+const {wallStamp}=require("./calendar-projection");
+const ALERTS = [["","No reminder"],["TRIGGER:PT0S","At the start"],["TRIGGER:-PT5M","5 minutes before"],["TRIGGER:-PT10M","10 minutes before"],["TRIGGER:-PT15M","15 minutes before"],["TRIGGER:-PT30M","30 minutes before"],["TRIGGER:-PT1H","1 hour before"],["TRIGGER:-P1D","1 day before"]];
+const UNCHANGED = "__original__";
+const dateFormat = new Intl.DateTimeFormat("en-GB",{weekday:"short",day:"numeric",month:"short",timeZone:"UTC"});
+
+// Older week snapshots omit reminders. Keep missing fields out of the replay
+// baseline so editing a title offline preserves the server's opaque settings.
+function calendarTaskForm(record,tasks={}){
+  if(!record)return null;
+  const base={};
+  for(const key of ["pid","title","priority","allDay","reminders"]){
+    if(record[key]!==undefined)base[key]=record[key];
+  }
+  base.timeZone=record.timeZone||record.recurrence?.timeZone||record.ticktickSnapshot?.timeZone||timeZone;
+  if(record.editBody!==undefined||record.body!==undefined)base.body=record.editBody??record.body;
+  if("start" in record||"end" in record){
+    base.start=record.start||record.end||null;
+    base.end=record.end||record.start||null;
+    base.allDay=!!record.allDay;
+    base.repeatFlag=record.repeatFlag??record.recurrence?.repeatFlag??"";
+  }
+  const children=record.children??Object.values(tasks).filter(task=>task.parent===record.id).length;
+  return {...base,base,series:!!base.repeatFlag,version:record.version,children};
+}
+
+function openCalendarTask(calendar, {anchor,date,start,end,entry,record,onClose}, deps) {
+  const {setIcon,projectName,weekTime,day,clock,shiftDate,Notice,openEditor} = deps;
+  const doc=calendar.panel.ownerDocument,win=doc.defaultView,events=new win.AbortController();
+  const prior=doc.activeElement;
+  // Fullscreen on <html> still paints <body>; theme variables live on body.
+  const host=doc.fullscreenElement&&doc.fullscreenElement!==doc.documentElement?doc.fullscreenElement:doc.body;
+  const card=host.createEl("section",{cls:"wc-task-popover",
+    attr:{role:"dialog","aria-label":record?"Calendar task":"New task",tabindex:"-1"}});
+  const options={signal:events.signal};
+  const request=randomUUID();
+  const initialRect=anchor?.getBoundingClientRect?.()||anchor;
+  const lists={...calendar.week.projects};
+  const snapshot=record?structuredClone(record):null;
+  const pending=!!snapshot?.seriesEditPending;
+  if(snapshot&&!lists[snapshot.pid])lists[snapshot.pid]=snapshot.project||"Inbox";
+  const selectedPid=snapshot?.pid||Object.keys(lists).find(pid=>projectName(lists[pid])==="Personal")||Object.keys(lists)[0]||"";
+  const begin=start??entry?.start??540,finish=end??entry?.end??(begin+30);
+  let state=initialState(), original=null, closed=false, saving=false, editor=!record, scheduleOpen=false, frame=0;
+  let rowStatus, headingDate, datePanel, title, month, picker;
+  function initialState() {
+    const baseline=Date.parse(snapshot?.start||snapshot?.end),ending=Date.parse(snapshot?.end||snapshot?.start);
+    const at=entry?.at?Number(entry.at)*1000:baseline;
+    if(snapshot&&Number.isFinite(at)&&Number.isFinite(baseline)&&Number.isFinite(ending)&&ending>=baseline){
+      const until=at+(entry?.occurrenceMinutes!=null?entry.occurrenceMinutes*60000:ending-baseline);
+      return {pid:selectedPid,title:snapshot.title,body:snapshot.body||"",priority:snapshot.priority||0,
+        from:day(at),to:day(until),fromTime:clock(at),toTime:clock(until),allDay:entry?.allDay??!!snapshot.allDay,
+        interval:until>at,repeat:"",alert:""};
+    }
+    return {pid:selectedPid,title:snapshot?.title||"",body:snapshot?.body||"",priority:snapshot?.priority||0,
+      from:date,to:shiftDate(date,Math.floor(finish/1440)),fromTime:weekTime(begin%1440),toTime:weekTime(finish%1440),
+      allDay:entry?.allDay??(start==null),interval:finish>begin,repeat:"",alert:""};
+  }
+  function button(parent,label,icon,handler,cls="",iconOnly=false) {
+    const b=parent.createEl("button",{cls:"wcp-button "+cls,attr:{type:"button","aria-label":label}});
+    if(icon){const glyph=b.createSpan({cls:"wcp-glyph",attr:{"aria-hidden":"true"}});setIcon(glyph,icon);}
+    if(!iconOnly)b.createSpan({text:label});
+    else b.title=label;
+    b.onclick=handler;
+    return b;
+  }
+  function position() {
+    if(closed)return;
+    const {width,height}=card.getBoundingClientRect(),vw=doc.documentElement.clientWidth,vh=win.innerHeight;
+    const rect=anchor?.isConnected?anchor.getBoundingClientRect():initialRect;
+    let left=(vw-width)/2,top=(vh-height)/2;
+    if(rect){
+      const right=(rect.right??rect.left)+8,before=rect.left-width-8;
+      left=right+width<=vw-8?right:before>=8?before:rect.left;
+      top=rect.top;
+      if(record&&right+width>vw-8&&before<8){
+        const below=(rect.bottom??rect.top)+6,above=rect.top-height-6;
+        top=below+height<=vh-8||above<8&&vh-below>=rect.top?below:above;
+      }
+    }
+    card.style.left=Math.max(8,Math.min(left,vw-width-8))+"px";
+    card.style.top=Math.max(8,Math.min(top,vh-height-8))+"px";
+    picker?.position();
+  }
+  function reposition(){
+    if(!frame)frame=win.requestAnimationFrame(()=>{frame=0;position();});
+  }
+  const observer=new win.ResizeObserver(reposition);observer.observe(card);
+  function close(restore=true){
+    if(closed)return;
+    closed=true;closePicker(false);events.abort();observer.disconnect();win.cancelAnimationFrame(frame);card.remove();
+    if(restore&&prior?.isConnected&&(!doc.activeElement||doc.activeElement===doc.body))prior.focus?.({preventScroll:true});
+    onClose?.();
+  }
+  doc.addEventListener("pointerdown",e=>{
+    if(picker?.menu.contains(e.target)||picker?.trigger.contains(e.target))return;
+    closePicker(false);
+    if(!saving&&!card.contains(e.target)&&!(record&&anchor?.contains?.(e.target)))close(false);
+  },{...options,capture:true});
+  win.addEventListener("keydown",e=>{
+    if(e.key!=="Escape"||e.isComposing||calendar.scopeDialog)return;
+    e.preventDefault();e.stopImmediatePropagation();
+    if(saving)return;
+    if(picker){closePicker();return;}
+    if(scheduleOpen){scheduleOpen=false;renderSchedule();headingDate.focus();}else close();
+  },{...options,capture:true});
+  win.addEventListener("resize",reposition,options);
+  doc.addEventListener("scroll",e=>{if(picker?.menu.contains(e.target))return;if(picker||!card.contains(e.target))reposition();},{...options,capture:true,passive:true});
+  win.visualViewport?.addEventListener("resize",reposition,options);
+  win.visualViewport?.addEventListener("scroll",reposition,options);
+  function stampDate(d){return dateFormat.format(new Date(d+"T12:00:00Z"));}
+  function intervalLabel(){
+    const from=stampDate(state.from),to=state.interval&&state.to!==state.from?" — "+stampDate(state.to):"";
+    if(state.allDay)return from+to+" · All day";
+    return from+" · "+state.fromTime+(state.interval?(to||"")+" – "+state.toTime:"");
+  }
+  function refreshDateLabel(){headingDate.lastElementChild.setText(intervalLabel());headingDate.setAttr("aria-expanded",String(scheduleOpen));}
+  function projectColor(){
+    const color=calendar.week.colors?.[state.pid];
+    card.style.setProperty("--wcp-project",color&&win.CSS.supports("color",color)?color:"var(--text-muted)");
+  }
+  function closePicker(restore=true){
+    if(!picker)return;
+    const {menu,trigger}=picker;picker=null;menu.remove();
+    trigger.setAttr("aria-expanded","false");trigger.removeAttribute("aria-controls");trigger.removeAttribute("aria-activedescendant");
+    if(restore&&trigger.isConnected)trigger.focus({preventScroll:true});
+  }
+  function selectOptions(parent,label,choices,value,change,kind){
+    const trigger=parent.createEl("button",{cls:"wcp-button wcp-picker-trigger",attr:{type:"button",role:"combobox",
+      "aria-label":label,"aria-haspopup":"listbox","aria-expanded":"false","data-picker":kind}});
+    const values=choices.map(([id,text])=>({id:String(id),text}));
+    let selected=String(value);
+    const currentLabel=trigger.createSpan({cls:"wcp-picker-value"});
+    setIcon(trigger.createSpan({cls:"wcp-glyph",attr:{"aria-hidden":"true"}}),kind==="priority"?"flag":"chevron-down");
+    function reflect(){
+      const current=values.find(o=>o.id===selected)?.text||"";
+      currentLabel.setText(current);trigger.title=label+" · "+current;
+      trigger.setAttr("aria-label",label+" · "+current);trigger.dataset.value=selected;
+    }
+    function open(){
+      closePicker(false);
+      const uid="wcp-list-"+randomUUID();
+      const menu=host.createDiv({cls:"wcp-picker-menu",attr:{role:"listbox","aria-label":label,id:uid,"data-picker":kind}});
+      trigger.setAttr("aria-expanded","true");trigger.setAttr("aria-controls",uid);
+      trigger.focus({preventScroll:true});
+      let active=Math.max(0,values.findIndex(o=>o.id===selected)),prefix="",typedAt=0;
+      const nodes=values.map((o,i)=>{
+        const row=menu.createDiv({cls:"wcp-picker-option",attr:{role:"option",id:uid+"-"+i,"data-value":o.id,"aria-selected":String(o.id===selected)}});
+        if(kind==="project"||kind==="priority"){
+          const dot=row.createSpan({cls:"wcp-option-dot",attr:{"aria-hidden":"true"}});
+          if(kind==="priority")dot.dataset.priority=o.id;
+          else if(win.CSS.supports("color",calendar.week.colors?.[o.id]||""))dot.style.backgroundColor=calendar.week.colors[o.id];
+        }
+        row.createSpan({cls:"wcp-option-label",text:o.text});
+        if(o.id===selected)setIcon(row.createSpan({cls:"wcp-option-check",attr:{"aria-hidden":"true"}}),"check");
+        row.onpointermove=e=>{if(e.pointerType==="mouse"&&i!==active)activate(i,false);};
+        row.onmousedown=e=>e.preventDefault();
+        row.onclick=()=>choose(i);
+        return row;
+      });
+      function activate(index,scroll=true){
+        if(!nodes.length)return;
+        nodes[active]?.classList.remove("is-active");active=(index+nodes.length)%nodes.length;
+        const row=nodes[active];row.classList.add("is-active");trigger.setAttr("aria-activedescendant",row.id);
+        if(scroll){
+          const y=row.offsetTop,h=row.offsetHeight;
+          if(y<menu.scrollTop)menu.scrollTop=y;
+          if(y+h>menu.scrollTop+menu.clientHeight)menu.scrollTop=y+h-menu.clientHeight;
+        }
+      }
+      function choose(index){
+        if(!values[index])return;
+        selected=values[index].id;change(selected);reflect();closePicker();
+      }
+      function positionList(){
+        if(!trigger.isConnected){closePicker(false);return;}
+        const view=win.visualViewport,left=view?.offsetLeft||0,top=view?.offsetTop||0,
+          width=view?.width||doc.documentElement.clientWidth,height=view?.height||win.innerHeight;
+        const bounds=trigger.getBoundingClientRect(),margin=8,gap=4;
+        const below=Math.max(0,top+height-bounds.bottom-margin-gap),above=Math.max(0,bounds.top-top-margin-gap);
+        const up=menu.scrollHeight>below&&above>below;
+        menu.style.maxHeight=Math.min(320,Math.max(0,up?above:below))+"px";
+        menu.style.minWidth=Math.min(Math.max(bounds.width,155),width-2*margin)+"px";
+        menu.style.maxWidth=Math.max(0,width-2*margin)+"px";
+        const size=menu.getBoundingClientRect();
+        menu.style.left=Math.max(left+margin,Math.min(bounds.left,left+width-margin-size.width))+"px";
+        menu.style.top=(up?bounds.top-gap-size.height:bounds.bottom+gap)+"px";
+      }
+      function key(e){
+        if(e.key==="Tab"){closePicker(false);return;}
+        const navKey=navigationKey(e);
+        if(["ArrowDown","ArrowUp","j","k"].includes(navKey))activate(active+((navKey==="ArrowDown"||navKey==="j")?1:-1));
+        else if(e.key==="Home"||e.key==="End")activate(e.key==="Home"?0:values.length-1);
+        else if(e.key==="Enter"||e.key===" "){choose(active);}
+        else if(e.key.length===1){
+          const normalize=s=>s.toLocaleLowerCase("ru-RU").replaceAll("ё","е");
+          const now=Date.now(),letter=normalize(e.key);
+          prefix=now-typedAt>750||prefix===letter?letter:prefix+letter;typedAt=now;
+          const offset=prefix.length===1?1:0;
+          for(let k=0;k<values.length;k++){
+            const i=(active+offset+k)%values.length;
+            if(normalize(values[i].text).startsWith(prefix)){activate(i);break;}
+          }
+        }else return;
+        e.preventDefault();e.stopPropagation();
+      }
+      picker={menu,trigger,position:positionList,key};positionList();activate(active);
+    }
+    trigger.onclick=()=>{if(picker?.trigger===trigger)closePicker();else open();};
+    trigger.onkeydown=e=>{
+      if(e.isComposing||e.altKey||e.ctrlKey||e.metaKey)return;
+      if(picker?.trigger===trigger){picker.key(e);return;}
+      if(["h","j","k","l","g","G","i","/","?"].includes(navigationKey(e)))return;
+      if(e.key==="ArrowUp"||e.key==="ArrowDown"){e.preventDefault();open();return;}
+      if(e.key.length===1&&e.key!==" "){open();picker.key(e);}
+    };
+    trigger.onblur=()=>{if(picker?.trigger===trigger)closePicker(false);};
+    trigger.disabled=!values.length;reflect();return trigger;
+  }
+  function edit(withDates=false){
+    if(saving)return;
+    original=calendar.occurrenceForm(snapshot,entry);
+    const from=original.start||original.end,to=original.end||from;
+    Object.assign(state,{body:original.body||"",from:from?day(from):date,to:to?day(to):date,
+      fromTime:from?clock(from):"09:00",toTime:to?clock(to):"09:30",allDay:!!original.allDay,
+      interval:!!(from&&to&&Date.parse(to)>Date.parse(from)),repeat:repeatChoice(original.repeatFlag),
+      alert:alertChoice(original.reminders)});
+    calendarMode=state.interval?"interval":"date";editor=true;scheduleOpen=withDates;render();
+    if(!withDates)title.focus({preventScroll:true});
+  }
+  function repeatChoice(raw){
+    if(!raw)return "";
+    const simple=REPEATS.find(([flag])=>flag&&flag===raw.toUpperCase());
+    return simple?simple[0]:UNCHANGED;
+  }
+  function alertChoice(raw){
+    if(!Array.isArray(raw))return UNCHANGED;
+    if(!raw.length)return "";
+    return raw.length===1&&ALERTS.some(([v])=>v===raw[0])?raw[0]:UNCHANGED;
+  }
+  function input(parent,caption,type,key,callback){
+    const l=parent.createEl("label",{cls:"wcp-field"});
+    l.createSpan({text:caption});
+    const f=l.createEl("input",{attr:{type,required:"","aria-label":caption}});
+    f.value=state[key];f.onchange=()=>{if(!f.value){f.value=state[key];return;}if(callback)callback(f.value);else state[key]=f.value;refreshDateLabel();};
+    return f;
+  }
+  function moveDate(next){
+    const diff=Math.round((Date.parse(next+"T12:00Z")-Date.parse(state.from+"T12:00Z"))/86400000);
+    state.to=shiftDate(state.to,diff);state.from=next;month=next.slice(0,7);
+    renderSchedule();
+  }
+  function monthPicker(parent){
+    month ||= state.from.slice(0,7);
+    const first=month+"-01",current=new Date(first+"T12:00:00Z");
+    const strip=parent.createDiv({cls:"wcp-month-strip"});
+    strip.createEl("strong",{text:new Intl.DateTimeFormat("en-GB",{month:"long",year:"numeric",timeZone:"UTC"}).format(current)});
+    for(const [delta,text,icon] of [[-1,"Previous month","chevron-left"],[1,"Next month","chevron-right"]]){
+      button(strip,text,icon,()=>{
+        const next=new Date(current);next.setUTCMonth(next.getUTCMonth()+delta);
+        month=next.toISOString().slice(0,7);renderSchedule();
+        datePanel.querySelector('[aria-label="'+text+'"]')?.focus({preventScroll:true});
+      },"wcp-icon",true);
+    }
+    const grid=parent.createDiv({cls:"wcp-month-grid",attr:{role:"group","aria-label":"Select date"}});
+    for(const weekday of ["Mon","Tue","Wed","Thu","Fri","Sat","Sun"])grid.createEl("small",{text:weekday,attr:{"aria-hidden":"true"}});
+    const offset=(current.getUTCDay()+6)%7;
+    for(let i=0;i<offset;i++)grid.createSpan({attr:{"aria-hidden":"true"}});
+    const last=new Date(current);last.setUTCMonth(last.getUTCMonth()+1,0);
+    for(let n=1;n<=last.getUTCDate();n++){
+      const iso=month+"-"+String(n).padStart(2,"0");
+      const b=button(grid,String(n),null,()=>{moveDate(iso);datePanel.querySelector('[aria-pressed=true].wcp-day')?.focus({preventScroll:true});},"wcp-day");
+      b.setAttr("aria-label",stampDate(iso));b.setAttr("aria-pressed",String(state.from===iso));
+    }
+  }
+  let calendarMode=state.interval&&!state.allDay?"interval":"date";
+  function renderSchedule(){
+    if(picker&&datePanel.contains(picker.trigger))closePicker(false);
+    datePanel.empty();datePanel.hidden=!scheduleOpen;refreshDateLabel();
+    if(!scheduleOpen)return;
+    const tabs=datePanel.createDiv({cls:"wcp-modes",attr:{role:"group","aria-label":"Time format"}});
+    for(const [key,label] of [["date","Date"],["interval","Time range"]]){
+      const b=button(tabs,label,null,()=>{calendarMode=key;state.interval=key==="interval";renderSchedule();});
+      b.setAttr("aria-pressed",String(key===calendarMode));
+    }
+    if(calendarMode==="date")monthPicker(datePanel);
+    const grid=datePanel.createDiv({cls:"wcp-times"});
+    input(grid,calendarMode==="interval"?"Start date":"Date","date","from",moveDate);
+    if(!state.allDay)input(grid,"Start time","time","fromTime");
+    if(calendarMode==="interval"){
+      input(grid,"End date","date","to");
+      if(!state.allDay)input(grid,"End time","time","toTime");
+    }
+    const full=datePanel.createEl("label",{cls:"wcp-allday"});
+    const toggle=full.createEl("input",{attr:{type:"checkbox"}});toggle.checked=state.allDay;
+    full.appendText("All day");toggle.onchange=()=>{state.allDay=toggle.checked;renderSchedule();};
+    const extras=datePanel.createDiv({cls:"wcp-settings"});
+    const selectSetting=(name,icon,choices,current,changed)=>{
+      const row=extras.createDiv({cls:"wcp-setting-row"});setIcon(row.createSpan({cls:"wcp-glyph",attr:{"aria-hidden":"true"}}),icon);
+      row.createSpan({text:name});
+      selectOptions(row,name,choices,current,changed,icon==="bell"?"reminder":"repeat");
+    };
+    selectSetting("Reminder","bell",[...(original&&alertChoice(original.reminders)===UNCHANGED?[[UNCHANGED,"TickTick settings"]]:[]),...ALERTS],state.alert,v=>{state.alert=v;});
+    selectSetting("Repeat","repeat-2",[...(repeatChoice(original?.repeatFlag)===UNCHANGED?[[UNCHANGED,"TickTick settings"]]:[]),...REPEATS],state.repeat,v=>{state.repeat=v;});
+    reposition();
+  }
+  function render(){
+    closePicker(false);
+    card.empty();projectColor();
+    const top=card.createDiv({cls:"wcp-top"});
+    headingDate=button(top,intervalLabel(),"calendar-days",()=>{
+      if(editor){scheduleOpen=!scheduleOpen;renderSchedule();}
+      else edit(true);
+    },"wcp-date");
+    headingDate.setAttr("aria-expanded",String(scheduleOpen));headingDate.disabled=pending;
+    if(editor){
+      const flag=top.createDiv({cls:"wcp-flag"});
+      selectOptions(flag,"Priority",PRIORITIES,state.priority,v=>{state.priority=Number(v);flag.dataset.priority=v;},"priority");
+      flag.dataset.priority=String(state.priority);
+    }else if(state.priority){
+      const priorityName=PRIORITIES.find(([v])=>v===state.priority)?.[1]||"Priority";
+      const flag=top.createSpan({cls:"wcp-static-flag",attr:{title:priorityName,"aria-label":priorityName}});
+      flag.dataset.priority=String(state.priority);setIcon(flag,"flag");
+    }
+    button(top,"Close","x",()=>close(),"wcp-icon",true);
+    datePanel=card.createDiv({cls:"wcp-date-panel"});
+    const main=card.createDiv({cls:"wcp-main"});
+    if(editor){
+      title=main.createEl("input",{cls:"wcp-title",attr:{"aria-label":"Task title",placeholder:"Task title",type:"text"}});
+      title.value=state.title;title.oninput=()=>{state.title=title.value;};
+      const body=main.createEl("textarea",{cls:"wcp-body-input",attr:{"aria-label":"Task description",placeholder:"Description",rows:"3"}});
+      body.value=state.body;body.oninput=()=>{state.body=body.value;};
+    }else{
+      main.createEl("h3",{cls:"wcp-title",text:state.title});
+      calendar.plugin.renderTaskDescription(main,state.body,"wcp-description");
+      if(snapshot.items?.length){
+        const list=main.createEl("ul",{cls:"wcp-items"});
+        for(const item of snapshot.items){
+          if(item.title)list.createEl("li",{text:item.title,cls:item.done?"is-done":""});
+        }
+      }
+    }
+    rowStatus=card.createDiv({cls:"wcp-status",attr:{role:"status","aria-live":"polite"}});
+    if(pending)rowStatus.setText("This series is waiting for confirmation from TickTick.");
+    else if(snapshot?.desktopPid && snapshot.desktopPid!==snapshot.pid && !snapshot.localStatus){
+      rowStatus.setText("TickTick on Mac · "+projectName(lists[snapshot.desktopPid])+
+        ". Last server response · "+projectName(lists[snapshot.pid])+".");
+    }
+    const footer=card.createDiv({cls:"wcp-footer"});
+    const project=footer.createDiv({cls:"wcp-project"});project.createSpan({cls:"wcp-dot",attr:{"aria-hidden":"true"}});
+    if(!editor)project.createSpan({text:projectName(lists[state.pid])});
+    else selectOptions(project,"TickTick list",Object.entries(lists).map(([k,n])=>[k,projectName(n)]),state.pid,v=>{state.pid=v;projectColor();},"project");
+    if(record&&!editor&&!String(snapshot.id).startsWith("local-")){
+      const route="/webapp/#p/"+encodeURIComponent(snapshot.pid)+"/tasks/"+encodeURIComponent(snapshot.id);
+      const link=footer.createEl("a",{cls:"wcp-button wcp-icon external-link",attr:{
+        href:"ticktick://"+route,
+        target:"_blank",rel:"noopener noreferrer",title:"Open in TickTick","aria-label":"Open in TickTick"}});
+      setIcon(link.createSpan({cls:"wcp-glyph",attr:{"aria-hidden":"true"}}),"external-link");
+      link.onclick=e=>{
+        e.preventDefault();
+        const shell=require("electron").shell;
+        shell.openExternal(link.href).catch(()=>shell.openExternal("https://ticktick.com"+route))
+          .catch(()=>new Notice("Could not open the task in TickTick."));
+      };
+    }
+    if(record&&!editor&&!pending){
+      button(footer,"All actions","ellipsis",()=>{close(false);openEditor(calendar,date,start,record,entry);},"wcp-icon",true);
+    }
+    if(editor){
+      const submit=button(footer,record?"Save":"Create",null,save,"wcp-commit");
+      if(!state.pid)submit.disabled=true;
+    }else if(!pending)button(footer,"Edit","pencil",()=>edit(),"wcp-edit");
+    refreshDateLabel();renderSchedule();reposition();
+  }
+  async function save(){
+    if(saving||closed)return;
+    if(!state.title.trim()){rowStatus.setText("Enter a task title.");title.focus();return;}
+    const a=wallStamp(state.from,state.allDay?"00:00":state.fromTime);
+    const b=state.interval?wallStamp(state.to,state.allDay?"00:00":state.toTime):a;
+    if(!state.pid||!Number.isFinite(Date.parse(a))||!Number.isFinite(Date.parse(b))||Date.parse(b)<Date.parse(a)){
+      rowStatus.setText("Check the list, date and end time.");scheduleOpen=true;renderSchedule();return;
+    }
+    const req={request,pid:snapshot?.pid||state.pid,id:snapshot?.id,base:original?.base,version:original?.version,series:false,
+      title:state.title.trim(),body:state.body,priority:state.priority,allDay:state.allDay,start:a,end:b};
+    if(snapshot&&state.pid!==snapshot.pid)req.targetPid=state.pid;
+    if(original&&original.allDay===state.allDay){
+      const unchanged=(stamp,date,time)=>stamp&&day(stamp)===date&&(state.allDay||clock(stamp)===time);
+      if(unchanged(original.start,state.from,state.fromTime))req.start=original.start;
+      if(unchanged(original.end,state.interval?state.to:state.from,state.interval?state.toTime:state.fromTime))req.end=original.end;
+    }
+    if(state.repeat!==UNCHANGED&&state.repeat!==repeatChoice(original?.repeatFlag))req.repeatFlag=state.repeat;
+    if(state.alert!==UNCHANGED&&(!original||state.alert!==alertChoice(original.reminders)))req.reminders=state.alert?[state.alert]:[];
+    saving=true;
+    try{if(!await calendar.saveCalendarForm(record?"update":"create",req,snapshot,entry,original))return;}
+    catch(error){if(!closed)rowStatus.setText(error.message||"Could not save the task on this device.");return;}
+    finally{saving=false;}
+    close();
+  }
+  if(!original&&!snapshot)state.alert=state.allDay?"":"TRIGGER:PT0S";
+  render();position();(editor?title:card).focus({preventScroll:true});
+  return {close,anchor};
+}
+
+module.exports={openCalendarTask,calendarTaskForm};

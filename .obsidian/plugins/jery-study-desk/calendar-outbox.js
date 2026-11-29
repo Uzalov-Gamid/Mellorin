@@ -1,0 +1,778 @@
+// Keep the user's intent until both TickTick and a subsequent calendar snapshot agree.
+const fs = require("fs");
+const path = require("path");
+const os = require("os");
+const {shiftOccurrence} = require("./calendar-projection");
+const {createHash, randomUUID} = require("crypto");
+
+const OPERATIONS = new Set(["metadata", "create", "update", "delete", "unschedule", "move", "occurrence-move", "series-edit"]);
+const FIELDS = ["title", "body", "priority", "allDay", "start", "end", "repeatFlag", "reminders", "timeZone"];
+// Earlier versions persisted Russian error messages in the outbox.
+const LEGACY_TERMINAL = /изменилась|перемещена|закрыта|уже есть|проверь (?:название|дату|время|правило|список|приоритет)|некорректн|подтверди(?:ть)? (?:перенос|удаление|изменение)|выбери действие|у задачи есть подзадачи|предыдущая запись|заданы правилом|должно быть|недоступна|не найдена|конфликт/i;
+const TERMINAL_ERROR = /conflict|(?:task|history|subtasks) changed|task moved|task (?:was |has already been )closed|already exists in this list|check the (?:title|date|time(?! zone)|recurrence rule|list|priority|reminder time|task (?:list|title)|occurrence (?:date|time))|invalid (?:tag|task|relationship|interval|parent|original)|confirm (?:moving|deletion|the status change)|choose an action|this task has subtasks|previous change is awaiting|recurrence rule determines|end must be|(?:parent task|task) is unavailable|task not found/i;
+const copy = value => JSON.parse(JSON.stringify(value));
+
+function fieldValue(row, field) {
+  if (field === "start" || field === "end") {
+    const value = row[field] || row[field === "start" ? "end" : "start"];
+    return value ? Date.parse(value) : null;
+  }
+  if (field === "reminders") return JSON.stringify([...(row.reminders || [])].sort());
+  return row[field];
+}
+
+function same(left, right, field) {
+  return fieldValue(left, field) === fieldValue(right, field);
+}
+
+const SCHEDULE = ["start", "end", "allDay"];
+const SCALAR_FIELDS = FIELDS.filter(field => !SCHEDULE.includes(field));
+const DISPLAY_FIELDS = ["schedule", ...SCALAR_FIELDS];
+const FIELD_NAMES = {schedule:"schedule", title:"title", body:"description", priority:"priority",
+  repeatFlag:"recurrence rule", reminders:"reminders", timeZone:"time zone"};
+
+function includesField(row, field) {
+  return field === "schedule" ? SCHEDULE.every(key => Object.hasOwn(row, key)) : Object.hasOwn(row, field);
+}
+
+function valueOf(row, field) {
+  return field === "schedule" ? {start:row.start || row.end || null, end:row.end || row.start || null,
+    allDay:!!row.allDay} : row[field];
+}
+
+function sameField(left, right, field) {
+  return field === "schedule" ? SCHEDULE.every(key => same(left, right, key)) : same(left, right, field);
+}
+
+function setField(row, field, source) {
+  if (field === "schedule") Object.assign(row, valueOf(source, field));
+  else row[field] = source[field];
+}
+
+function moveTarget(req) {
+  const shift = value => new Date(Date.parse(value) + req.delta * 60000).toISOString();
+  return {start:shift(req.start || req.end), end:shift(req.end || req.start), allDay:!!req.allDay};
+}
+
+function freezeTree(value) {
+  if (value && typeof value === "object") {
+    for (const child of Object.values(value)) freezeTree(child);
+    Object.freeze(value);
+  }
+  return value;
+}
+
+// Keep one override per occurrence, and one absolute target for consecutive unsent
+// moves. An attempted remote write retains its request and its recovery receipt.
+function combineMove(state, next) {
+  const {op,req}=next;
+  if (op!=="move" && op!=="occurrence-move") return false;
+  const id=next.remoteId || req.id, occurrence=op==="occurrence-move";
+  for (let i=state.entries.length-1; i>=0; i--) {
+    const before=state.entries[i], old=before.req;
+    if ((before.remoteId || old.id)!==id) continue;
+    if (before.op!==op || before.wire || before.attempts || (before.status!=="local" && before.status!=="pending")) return false;
+    let delta;
+    if (occurrence) {
+      // sourceAt disambiguates two repeats moved to the same time. Without it,
+      // keep legacy records separate rather than accidentally folding neighbours.
+      if (req.sourceAt==null) return false;
+      if (String(req.sourceAt)!==String(old.sourceAt ?? old.at)) continue;
+      if (Number(req.at)!==Number(old.at)+old.delta*60 || old.start!==req.start || old.end!==req.end) return false;
+      delta=old.delta+req.delta;
+    } else {
+      const target=moveTarget(old);
+      if (!sameField(target,req,"schedule") || old.rule!==req.rule) return false;
+      delta=old.delta+req.delta;
+      if (!Number.isInteger(delta) || !delta || Math.abs(delta)>7*1440) return false;
+    }
+    old.delta=delta;
+    if (occurrence) {
+      if (req.occurrenceAllDay!=null) old.occurrenceAllDay=req.occurrenceAllDay;
+      if (req.occurrenceMinutes!=null) old.occurrenceMinutes=req.occurrenceMinutes;
+    }
+    (before.mergedKeys ||= []).push(next.key);
+    return true;
+  }
+  return false;
+}
+
+// Only the backend's pre-write stale-row rejection can be safely replaced
+// with a different request. Lost acknowledgements keep the same request UUID.
+function canRebase(entry) {
+  return entry.status === "conflict" && !entry.manualReview && !entry.req.history &&
+    (entry.op === "move" || entry.op === "update" && entry.req.base) &&
+    /(?:the task changed in TickTick|задача изменилась в TickTick)/i.test(entry.error);
+}
+
+function splitIds(entry) {
+  return new Set([entry.req.id,entry.remoteId,"local-series-"+entry.key,"local-series-tail-"+entry.key,
+    ...(entry.req.ats||[]).map(at=>"local-series-"+entry.key+"-"+at),
+    ...(entry.expected||[]).map(row=>row.id)].filter(Boolean));
+}
+
+// Legacy local-only drags keep their storage policy after a verified split.
+// Move their identity to the matching new series; never turn them into writes.
+function rehomeOverrides(entries,split,tasks,remove) {
+  const {req}=split, id=split.remoteId||req.id, cut=Number(req.at);
+  const originalStart=Date.parse(req.base.start||req.base.end);
+  const byDisplay=new Map();
+  for(const item of entries){
+    if(item.op!=="occurrence-move" || item.detached || (item.remoteId||item.req.id)!==id)continue;
+    const old=item.req, base=old.baseTask||old;
+    const zone=req.base.recurrence?.timeZone||req.baseTask?.recurrence?.timeZone;
+    const adjust=value=>shiftOccurrence(Number(value)*1000,Date.parse(base.start||base.end),originalStart,zone)/1000;
+    const at=adjust(old.at);
+    const source=old.sourceAt==null ? byDisplay.get(at)??at : adjust(old.sourceAt);
+    byDisplay.set(at+old.delta*60,source);
+    if(req.scope==="selected"){
+      const slice=split.expected.find(row=>source>=Number(row.fromAt) && (row.untilAt==null||source<Number(row.untilAt)));
+      if(!slice)continue;
+      if(slice.selected){remove.add(item.key);continue;}
+      const row=tasks?.[slice.id];
+      if(!row)continue;
+      item.remoteId=slice.id;
+      Object.assign(old,{id:slice.id,pid:row.pid,at:String(at),sourceAt:String(source),
+        start:row.start||row.end,end:row.end||row.start,baseTask:row});
+      continue;
+    }
+    if(source<cut && req.scope!=="all")continue;
+    if(source===cut && !req.keepAnchorOverride && (req.scope!=="all" || req.changes.start)){remove.add(item.key);continue;}
+    const target=req.scope==="one" ? split.tailId : split.branchId;
+    const row=tasks?.[target];
+    const originalRule=req.base.repeatFlag || req.baseTask?.recurrence?.repeatFlag;
+    if(!row || req.scope!=="one" && req.changes.repeatFlag!=null && req.changes.repeatFlag!==originalRule){
+      item.detached=true;
+      item.error="This local move referred to an earlier recurrence rule.";
+      continue;
+    }
+    const shift=value=>req.scope!=="one" && req.changes.start ?
+      shiftOccurrence(value*1000,cut*1000,Date.parse(req.changes.start),zone,req.changes.timeZone||zone)/1000 : value;
+    item.remoteId=target;
+    old.id=target; old.pid=row.pid; old.at=String(shift(at)); old.sourceAt=String(shift(source));
+    old.start=row.start||row.end; old.end=row.end||row.start; old.baseTask=row;
+  }
+}
+
+function validateScoped(req) {
+  if (!["one","selected","future","all"].includes(req.scope) || !Number.isSafeInteger(Number(req.at)) ||
+      Number(req.at)<=0 || !req.base || !req.changes || Array.isArray(req.changes))
+    throw Error("Check the selected occurrence and its changes.");
+  if(req.scope==="selected"){
+    if(!Array.isArray(req.ats) || req.ats.length<2 || req.ats[0]!==req.at ||
+        !Array.isArray(req.occurrences) || req.occurrences.length!==req.ats.length ||
+        req.ats.some((at,i)=>!Number.isSafeInteger(Number(at)) || Number(at)<=0 ||
+          i>0 && Number(at)<=Number(req.ats[i-1]) || at!==req.occurrences[i]?.at))
+      throw Error("Check the selected occurrence dates.");
+    for(const {changes} of req.occurrences){
+      if(!changes || Object.keys(changes).length!==3 || typeof changes.allDay!=="boolean" ||
+          !Number.isFinite(Date.parse(changes.start)) || !(Date.parse(changes.end)>=Date.parse(changes.start)))
+        throw Error("Check the time of each occurrence.");
+    }
+  }
+  const keys=Object.keys(req.changes);
+  if (!keys.length || keys.some(key=>!FIELDS.includes(key) && key!=="targetPid"))
+    throw Error("Check the modified occurrence fields.");
+  if (SCHEDULE.some(key=>keys.includes(key))) {
+    const {start,end,allDay}=req.changes;
+    if (typeof allDay!=="boolean" || !Number.isFinite(Date.parse(start)) || !(Date.parse(end)>=Date.parse(start)))
+      throw Error("Check the occurrence date and time.");
+  }
+}
+
+function readState(file) {
+  try {
+    const state = JSON.parse(fs.readFileSync(file, "utf8"));
+    if (state.schema !== 1 || !Array.isArray(state.entries) || !state.aliases || typeof state.aliases !== "object")
+      throw Error("Could not read the calendar queue format.");
+    return state;
+  } catch (error) {
+    if (error.code === "ENOENT") return {schema: 1, entries: [], aliases: {}};
+    throw error;
+  }
+}
+
+function store(file, state) {
+  const folder = path.dirname(file);
+  fs.mkdirSync(folder, {mode: 0o700, recursive: true});
+  const temp = file + "." + randomUUID() + ".tmp";
+  let fd;
+  try {
+    fd = fs.openSync(temp, "wx", 0o600);
+    fs.writeFileSync(fd, JSON.stringify(state), "utf8");
+    fs.fsyncSync(fd);
+    fs.closeSync(fd);
+    fd = undefined;
+    fs.renameSync(temp, file);
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd);
+    try { fs.unlinkSync(temp); } catch (error) { if (error.code !== "ENOENT") throw error; }
+  }
+}
+
+function discardKeys(entries, key) {
+  const index = entries.findIndex(entry => entry.key === key);
+  if (index < 0) return [];
+  const selected = entries[index];
+  const id = selected.remoteId || selected.req.id;
+  const chain = entries.slice(index).filter(e => (e.remoteId || e.req.id) === id);
+  if (selected.op !== "occurrence-move") return chain.map(e => e.key);
+  // The next drag stores the displayed time. Use an offset from the series
+  // anchor so later whole-series edits do not break the chain of this occurrence.
+  let expected, original;
+  const keys = [];
+  for (const entry of chain) {
+    if (entry.op === "delete" || entry.op === "unschedule") break;
+    if (entry.op !== "occurrence-move") continue;
+    const req = entry.req;
+    const anchor = Date.parse(req.baseTask?.start || req.baseTask?.end || req.start || req.end) || 0;
+    const offset = Number(req.at) * 1000 - anchor;
+    const source = req.sourceAt == null ? null : Number(req.sourceAt) * 1000 - anchor;
+    if (keys.length && (source == null ? expected !== offset : original !== source)) continue;
+    if (!keys.length) original = source ?? offset;
+    keys.push(entry.key);
+    expected = offset + req.delta * 60000;
+  }
+  return keys;
+}
+
+class CalendarOutbox {
+  constructor(plugin, options = {}) {
+    this.plugin = plugin;
+    const vault = plugin.app?.vault?.adapter?.getBasePath?.();
+    if (!options.path && !vault) throw Error("Local calendar storage was not found.");
+    this.file = options.path || path.join(os.homedir(), ".local/state/jery/calendar",
+      "outbox-" + createHash("sha256").update(vault).digest("hex").slice(0, 16) + ".json");
+    this.remote = options.remote || ((op, req) => plugin.command(["calendar-edit", op, JSON.stringify(req)]));
+    this.onChange = options.onChange || (() => {});
+    this.onSynced = options.onSynced || (() => {});
+    this.online = () => this.retry(undefined, false);
+    this.state = readState(this.file);
+    this.enabled = false;
+    this.worker = null;
+    this.timer = null;
+    this.snapshotChecks = new Map();
+  }
+
+  list() {
+    if (!this.visibleEntries) this.visibleEntries=freezeTree(this.state.entries.map(({wire, mergedKeys, ...entry}) =>
+      copy({...entry,...(wire ? {wire} : {}),status:canRebase(entry) ? "pending" : entry.status})));
+    return this.visibleEntries;
+  }
+
+  // A refresh can see individual rows before a multi-occurrence write completes.
+  // The backend's atomic checkpoint identifies just the rows belonging to this drag.
+  previewEntries() {
+    const entries=this.list();
+    if (!entries.some(e=>e.req.scope==="selected" && e.wire && !e.expected)) return entries;
+    return entries.map(e=>{
+      if(e.req.scope!=="selected" || !e.wire || e.expected ||
+          !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(e.key)) return e;
+      const receipt=path.join(path.dirname(this.file),"series-"+e.key+".json");
+      try {
+        const saved=JSON.parse(fs.readFileSync(receipt,"utf8"));
+        if(saved.result?.id===e.req.id)
+          return {...e,stagedIds:saved.result.expected?.map(part=>part.id)};
+        if(saved.source?.id!==e.req.id || !saved.ranges) return e;
+        const stagedIds=Object.values(saved.parts).map(part=>part.id||part.stageId).filter(Boolean);
+        return {...e,stagedIds};
+      } catch(error) {
+        if(error.code!=="ENOENT") console.warn("JERY: the move status has not been read yet.");
+        return e;
+      }
+    });
+  }
+
+  // All journal edits run synchronously within the owning plugin instance. Re-read
+  // before committing so an older renderer returning after plugin reload cannot
+  // replace edits accepted in the new renderer.
+  change(edit, kind="data") {
+    const state = readState(this.file);
+    const changed = edit(state);
+    if (changed) store(this.file, state);
+    this.state = state;
+    this.visibleEntries = null;
+    if (changed && kind!=="silent") {
+      try { this.onChange(typeof changed === "string" ? changed : kind); }
+      catch (error) { console.error("JERY: could not refresh the calendar queue view.", error); }
+    }
+    return changed;
+  }
+
+  enqueue(op, req) {
+    return this.enqueueBatch([{op,req}])[0];
+  }
+
+  enqueueBatch(edits) {
+    const results=[];
+    this.change(state=>{
+      let changed=false;
+      for (const {op,req} of edits) {
+        const append=this.appendEdit(state,op,req);
+        changed ||= append.changed;
+        results.push({id:append.id,operation:op,queued:op!=="occurrence-move"});
+      }
+      return changed;
+    });
+    if (results.some(result=>result.queued)) this.schedule(0);
+    return results;
+  }
+
+  appendEdit(state, op, input) {
+    if (!OPERATIONS.has(op)) throw Error("Unknown calendar action.");
+    const req = copy(input);
+    const key = req.request || randomUUID();
+    req.request = key;
+    if (op === "create") req.id = "local-" + key;
+    if (!req.id || !req.pid) throw Error("Specify a task and a list.");
+    if (op === "series-edit") validateScoped(req);
+    if (op === "delete" && req.confirmedId !== req.id) throw Error("Confirm deletion of the selected task.");
+    if (op === "occurrence-move") req.sourceAt ??= req.at;
+    const existing = state.entries.find(entry => entry.key === key || entry.mergedKeys?.includes(key));
+    if (existing) {
+      if ((existing.originalOp || existing.op) !== op || existing.req.id !== req.id || (existing.originalPid || existing.req.pid) !== req.pid)
+        throw Error("This entry ID is already in use.");
+      return {id:existing.remoteId || existing.req.id, changed:false};
+    }
+    const remoteId = state.aliases[req.id];
+    const id = remoteId || req.id;
+    if (state.entries.some(e=>e.op==="series-edit" && splitIds(e).has(id)))
+      throw Error("Series change saved. You can edit it again after syncing.");
+    const entry = {key, op, req, status: op === "occurrence-move" ? "local" : "pending",
+      error: "", attempts: 0, nextTry: 0};
+    if (req.history && !req.version) {
+      const previous=state.entries.findLast(item=>(item.remoteId || item.req.id)===id && item.status!=="local");
+      if (!previous?.req.history || Object.hasOwn(req.history,"completedTime") &&
+          Object.hasOwn(previous.req.history,"completedTime") && previous.req.history.completedTime !== req.history.completedTime ||
+          !["update","unschedule"].includes(previous.op))
+        throw Error("Wait for TickTick to confirm the previous change to task history.");
+      if (!Object.hasOwn(req.history,"completedTime")) req.history={...previous.req.history};
+      if (previous.remoteVersion) req.version=previous.remoteVersion;
+      else entry.historyAfter=previous.key;
+    }
+    if (remoteId) entry.remoteId = remoteId;
+    if (!combineMove(state,entry)) state.entries.push(entry);
+    return {id,changed:true};
+  }
+
+  start() {
+    if (this.enabled) return;
+    this.enabled = true;
+    globalThis.addEventListener?.("online", this.online);
+    const pending=this.candidates();
+    const recovering = this.state.entries.some(entry => entry.status === "sending");
+    this.schedule(recovering ? 0 : Math.min(...pending.map(entry => entry.nextTry)) - Date.now());
+  }
+
+  stop() {
+    this.enabled = false;
+    clearTimeout(this.timer);
+    globalThis.removeEventListener?.("online", this.online);
+  }
+
+  schedule(delay) {
+    if (!this.enabled || this.worker) return;
+    clearTimeout(this.timer);
+    this.timer = null;
+    if (!Number.isFinite(delay)) return;
+    this.timer = setTimeout(() => { this.flush().catch(() => this.schedule(30000)); }, Math.max(0, delay));
+    this.timer.unref?.();
+  }
+
+  acknowledge(keys,tasks) {
+    const seen = new Set(keys);
+    this.change(state => {
+      const remove=new Set();
+      for(const item of state.entries)if(item.status==="sent" && seen.has(item.key)){
+        remove.add(item.key);
+        if(item.op==="series-edit")rehomeOverrides(state.entries,item,tasks,remove);
+      }
+      const kept = state.entries.filter(entry => !remove.has(entry.key));
+      if (kept.length === state.entries.length) return false;
+      state.entries = kept;
+      return true;
+    });
+  }
+
+  // Some TickTick clients omit modifiedTime or send multiple edits in the same
+  // second. A fresh read after our successful write establishes ordering even
+  // for old receipts: retire the overlay only if the snapshot agrees with it.
+  async reconcileSnapshot(tasks) {
+    if (!this.enabled || !tasks) return;
+    const groups=new Map();
+    for (const e of this.state.entries) {
+      if (e.status!=="sent") continue;
+      const id=e.remoteId || e.req.id;
+      if (!groups.has(id)) groups.set(id,[]);
+      groups.get(id).push(e);
+    }
+    for (const id of this.snapshotChecks.keys()) if (!groups.has(id)) this.snapshotChecks.delete(id);
+    for (const [id,entries] of groups) {
+      const e=entries.at(-1);
+      const receipts=e.op==="series-edit" ? e.expected||[] : [{id,remoteModified:e.remoteModified,
+        pid:e.remotePid || e.wire?.targetPid || e.req.targetPid || e.wire?.pid || e.req.pid}];
+      if (!receipts.length || receipts.some(r=>tasks[r.id]&&!tasks[r.id].version ||
+          Date.parse(tasks[r.id]?.modifiedTime)<Date.parse(r.remoteModified))) continue;
+      const token=e.key+":"+receipts.map(r=>tasks[r.id]?.version||"").join(":");
+      const previous=this.snapshotChecks.get(id);
+      if (previous?.token===token && (previous.busy || previous.retry>Date.now())) continue;
+      const check={token,busy:true,retry:0};
+      this.snapshotChecks.set(id,check);
+      let settled=true;
+      try {
+        for(const receipt of receipts){
+          const row=tasks[receipt.id];
+          if(row?.version && (row.version===receipt.remoteVersion ||
+              Date.parse(row.modifiedTime)>Date.parse(receipt.remoteModified)))continue;
+          try {
+            const live=await this.remote("inspect",{id:receipt.id,pid:row?.pid || receipt.pid});
+            settled=!!row && live.id===receipt.id && live.pid===row.pid && live.version===row.version;
+            if (settled && e.req.history) {
+              const raw=row.ticktickSnapshot||{};
+              settled=row.status===live.status && (Object.hasOwn(raw,"completedTime") ?
+                raw.completedTime===(live.completedTime??null) : (live.completedTime??null)===e.req.history.completedTime);
+            }
+            if (!row && e.req.history && e.op !== "delete") {
+              // Completed rows outside the refreshed date range can only be verified by ID.
+              settled=live.id===receipt.id && live.pid===receipt.pid && !live.deleted && live.status===2 &&
+                live.version===e.remoteVersion && (live.completedTime??null)===e.req.history.completedTime;
+            }
+            if(settled && row && entries.some(item=>item.op==="metadata")){
+              const snapshotTags=row.tags??row.ticktickSnapshot?.tags??[];
+              settled=JSON.stringify([...snapshotTags].sort())===JSON.stringify([...(live.tags||[])].sort())
+                && (row.parent||null)===(live.parent||null) && row.status===live.status;
+            }
+          } catch(error) {
+            settled=!row && e.op!=="series-edit" && /(?:task not found in TickTick|задача не найдена в TickTick)/i.test(String(error.message));
+          }
+          if(!settled)break;
+        }
+      } finally {
+        check.busy=false;
+        check.retry=Date.now()+60000;
+      }
+      if (!this.enabled) return;
+      if (settled && this.snapshotChecks.get(id)===check) {
+        this.acknowledge(entries.map(item=>item.key),tasks);
+        this.snapshotChecks.delete(id);
+      }
+    }
+  }
+
+  discardImpact(key) { return discardKeys(this.state.entries, key); }
+
+  discard(key) {
+    return this.change(state => {
+      const keys = new Set(discardKeys(state.entries, key));
+      if (!keys.size) return false;
+      if (state.entries.some(e => keys.has(e.key) && (e.status === "sending" || e.status === "sent")))
+        throw Error("Sending has already started. Check the task in TickTick.");
+      if (state.entries.some(e=>keys.has(e.key) && e.req.duplicateOf && e.wire &&
+          !(e.status==="conflict" && !/(?:copy creation started|создание копии начато)/i.test(e.error))))
+        throw Error("Copy creation may have started. Retry with the original entry.");
+      if (state.entries.some(e=>keys.has(e.key) && e.op==="series-edit" && e.wire &&
+          !(/(?:Open in TickTick:|The task changed|The task was closed|Check |Открой в TickTick:|Задача изменилась|Задача закрыта|Проверь )/i.test(e.error) &&
+            !/(?:series split started|разделение серии начато)/i.test(e.error))))
+        throw Error("The series change may have started. Retry with the original entry.");
+      state.entries = state.entries.filter(item => !keys.has(item.key));
+      return true;
+    });
+  }
+
+  retry(key, includeConflicts = true) {
+    this.change(state => {
+      let changed = false;
+      for (const entry of state.entries) {
+        if (key && entry.key !== key) continue;
+        if (entry.status === "pending" || includeConflicts && entry.status === "conflict") {
+          entry.status = "pending"; entry.nextTry = 0; changed = true;
+        }
+      }
+      return changed;
+    }, "status");
+    return this.flush();
+  }
+
+  // One unsent edit blocks only later edits to the same task.
+  candidates() {
+    const seen = new Set(), pending = [];
+    for (const e of this.state.entries) {
+      if (e.status === "sent" || e.status === "local") continue;
+      const id = e.remoteId || e.req.id;
+      if (seen.has(id)) continue;
+      const source=e.req.duplicateOf?.id;
+      const waiting=source && (seen.has(source) || seen.has(this.state.aliases[source]));
+      seen.add(id);
+      if (waiting)continue;
+      if (e.status === "pending" || canRebase(e)) pending.push(e);
+    }
+    return pending;
+  }
+
+  flush() {
+    if (!this.enabled) return Promise.resolve();
+    if (this.worker) return this.worker;
+    clearTimeout(this.timer);
+    const drain = async () => {
+      if (!this.enabled) return;
+      this.change(state => {
+        let changed = false;
+        for (const e of state.entries) {
+          if (e.status === "sending") { e.status = "pending"; changed = true; }
+        }
+        return changed;
+      }, "status");
+      await this.drain();
+    };
+    // Obsidian pop-out windows and a reloaded plugin share a vault. Let an older
+    // worker finish reconciling an uncertain write before another worker replays it.
+    const locks = globalThis.navigator?.locks;
+    this.worker = Promise.resolve().then(() => locks
+      ? locks.request("jery-calendar-outbox:" + this.file, drain)
+      : drain()).finally(() => {
+      this.worker = null;
+      const next = Math.min(...this.candidates().map(e => e.nextTry));
+      this.schedule(next - Date.now());
+    });
+    return this.worker;
+  }
+
+  async conflict(key) {
+    return (await this.readConflict(key)).comparison;
+  }
+
+  async readConflict(key) {
+    const entry=this.state.entries.find(e=>e.key===key);
+    if (!entry || entry.status!=="conflict") throw Error("The conflict is already resolved. Refresh the list.");
+    const req=entry.req, id=entry.remoteId || this.state.aliases[req.id] || req.id;
+    const result={key, op:entry.op, title:req.title || req.baseTask?.title || "Task", fields:[],
+      liveVersion:null, canApply:false, reason:entry.error};
+    if (req.history || !["move","update"].includes(entry.op) || id.startsWith("local-") ||
+        !/(?:the task changed in TickTick|задача изменилась в TickTick)/i.test(entry.error)) return {comparison:result,entry};
+    const live=await this.remote("inspect",{id,pid:req.pid});
+    if (live.id!==id || !live.pid || !live.version)
+      throw Error("TickTick returned a different task. Refresh the calendar.");
+    const base=entry.op==="move" ? req : req.base;
+    const desired=entry.op==="move" ? moveTarget(req) : req;
+    if (!base) return {comparison:result,entry,live};
+    const basePid=base.pid || req.pid;
+    if (req.targetPid && req.targetPid!==basePid)
+      result.fields.push({field:"pid",base:basePid,local:req.targetPid,remote:live.pid});
+    for (const field of DISPLAY_FIELDS) {
+      if (!includesField(desired,field) || (entry.op==="move" && field!=="schedule")) continue;
+      const known=includesField(base,field);
+      if (known && sameField(desired,base,field)) continue;
+      result.fields.push({field,base:known ? valueOf(base,field) : null,local:valueOf(desired,field),remote:valueOf(live,field)});
+    }
+    result.liveVersion=live.version;
+    if (live.series && !req.series) result.reason="The task became a series in TickTick. Check its recurrence rule.";
+    else if (live.deleted || (live.status!=null && live.status!==0)) result.reason="The task is no longer active in TickTick.";
+    else if (entry.op==="move" && live.repeatFlag!==req.rule) result.reason="The recurrence rule changed in TickTick. Check the dates before moving it.";
+    else if (entry.op==="move" && /;BY/i.test(live.repeatFlag)) result.reason="The recurrence rule determines the days for this series.";
+    else if (result.fields.length) result.canApply=true;
+    return {comparison:result,entry,live};
+  }
+
+  async resolve(key, choice, liveVersion) {
+    if (choice!=="mine") throw Error("Unknown conflict resolution option.");
+    const {comparison,entry,live}=await this.readConflict(key);
+    if (!comparison.canApply) throw Error(comparison.reason);
+    if (!liveVersion || comparison.liveVersion!==liveVersion) throw Error("The TickTick version changed again. Compare both versions again.");
+    this.applyRebase(entry,comparison,live);
+  }
+
+  applyRebase(entry,comparison,live) {
+    const {key}=entry, liveVersion=live.version;
+    const base={pid:live.pid,...Object.fromEntries(FIELDS.filter(f=>Object.hasOwn(live,f)).map(f=>[f,live[f]]))};
+    const next={...entry.req,base,pid:live.pid,version:liveVersion,request:randomUUID(),title:live.title,body:live.body,
+      priority:live.priority,...valueOf(live,"schedule")};
+    delete next.delta; delete next.rule; delete next.repeatFlag; delete next.reminders; delete next.timeZone; delete next.targetPid;
+    const desired=entry.op==="move" ? moveTarget(entry.req) : entry.req;
+    for (const {field} of comparison.fields) {
+      if (field==="pid") next.targetPid=desired.targetPid;
+      else setField(next,field,desired);
+    }
+    this.change(state=>{
+      const e=state.entries.find(item=>item.key===key);
+      if (!e || e.status!=="conflict" || e.req.request!==entry.req.request) throw Error("The conflict changed.");
+      e.originalOp ||= e.op;
+      e.originalPid ||= e.req.pid;
+      Object.assign(e,{op:"update",req:next,status:"pending",error:"",attempts:0,nextTry:0});
+      delete e.rebases;
+      delete e.wire;
+      return true;
+    });
+    this.schedule(0);
+  }
+
+  async prepare(entry) {
+    if (entry.wire) return entry.wire;
+    const {base, baseTask, keepAnchorOverride, ...req} = entry.req;
+    const remoteId = entry.remoteId || this.state.aliases[req.id];
+    if (remoteId) {
+      if (req.confirmedId === req.id) req.confirmedId = remoteId;
+      req.id = remoteId;
+    }
+    if (entry.op === "create") {
+      if (req.duplicateOf?.id?.startsWith("local-")) {
+        const id=this.state.aliases[req.duplicateOf.id];
+        if (!id)throw Error("The original local task is unavailable in TickTick.");
+        req.duplicateOf={...req.duplicateOf,id};
+      }
+      return req;
+    }
+    if (req.id.startsWith("local-")) throw Error("Conflict linking the local task to TickTick.");
+    if (entry.op === "metadata") return req;
+    if (entry.op === "series-edit") {
+      if (base.version) return {...req,base};
+      // A preceding queued edit has no server version yet. Bind the split to a
+      // verified current series only when its anchor, rule and fields still match.
+      const live=await this.remote("inspect",{id:req.id,pid:req.pid});
+      if (live.id!==req.id || live.pid!==req.pid || !live.version || !live.series ||
+          DISPLAY_FIELDS.some(field=>includesField(base,field)&&!sameField(base,live,field)))
+        throw Error("The task changed in TickTick. Select the occurrence again.");
+      return {...req,base:{...base,version:live.version}};
+    }
+    if (entry.op === "move" || (req.version && !base)) return req;
+    if (!base) throw Error("No original data is available to compare. The task remains on the calendar.");
+    const live = await this.remote("inspect", {id: req.id, pid: req.pid});
+    const update = entry.op === "update";
+    if (live.id !== req.id || !live.pid || !live.version || (!update && live.pid !== req.pid))
+      throw Error("The task moved in TickTick.");
+    if (req.history) {
+      if (!["update","delete","unschedule"].includes(entry.op) || live.status !== 2 ||
+          live.series || live.deleted || live.pid !== req.pid || live.version !== req.version ||
+          Object.hasOwn(req.history,"completedTime") && (live.completedTime ?? null) !== req.history.completedTime)
+        throw Error("Task history changed in TickTick. Review the entry again.");
+      req.history = {completedTime: live.completedTime ?? null};
+    } else if (live.deleted || live.status != null && live.status !== 0) {
+      throw Error("The task was closed or deleted in TickTick.");
+    }
+    if (update) {
+      const basePid = base.pid || req.pid;
+      if (!req.targetPid || req.targetPid === basePid || req.targetPid === live.pid) delete req.targetPid;
+      if (live.series && !req.series) throw Error("Choose an action for the entire series.");
+      req.pid = live.pid;
+    }
+    if (!update && req.version && req.version !== live.version)
+      throw Error("The task changed in TickTick. Review it before editing.");
+    for (const field of DISPLAY_FIELDS) {
+      if (!includesField(base,field) || update && !includesField(req,field)) continue;
+      if (update && sameField(base,req,field)) {
+        if (field==="repeatFlag" || field==="reminders" || field==="timeZone") delete req[field];
+        else setField(req,field,live);
+      } else if (!update && !sameField(live,base,field)) {
+        throw Error("The task changed in TickTick. Check the "+FIELD_NAMES[field]+".");
+      }
+    }
+    if (entry.op === "delete" && req.includeChildren && base.children !== live.children)
+      throw Error("The subtasks changed. Confirm deletion again.");
+    if (update) {
+      req.start = req.start || req.end;
+      req.end = req.end || req.start;
+    }
+    req.version = live.version;
+    return req;
+  }
+
+  async drain() {
+    let sent = false;
+    while (this.enabled) {
+      this.state = readState(this.file);
+      const entry = this.candidates().find(e => e.nextTry <= Date.now());
+      if (!entry) break;
+      const modify = (change, kind="status") => this.change(state => {
+        const current = state.entries.find(e => e.key === entry.key);
+        if (!current || current.status === "sent") return false;
+        change(current, state); return true;
+      },kind);
+      try {
+        if (canRebase(entry)) {
+          const {comparison,live}=await this.readConflict(entry.key);
+          if (comparison.canApply) this.applyRebase(entry,comparison,live);
+          else modify(e=>{ e.manualReview=true; e.error=comparison.reason; });
+          continue;
+        }
+        modify(e => { e.status = "sending"; });
+        const wire = await this.prepare(entry);
+        // Keep the exact server request across a crash between execution and ack.
+        // The backend's receipt for the UUID is the authority on uncertain writes.
+        if (!this.enabled) { modify(e => { e.status = "pending"; }); break; }
+        const rebased=entry.op==="update" && (wire.pid!==entry.req.pid || DISPLAY_FIELDS.some(field=>
+          includesField(wire,field) && !sameField(entry.req,wire,field)));
+        if (!entry.wire && !modify(e => {
+          e.wire = wire;
+          if (wire.history) e.req.history=wire.history;
+        },rebased ? "data" : "silent")) continue;
+        const result = await this.remote(entry.op, wire);
+        if (!result?.id || result.operation !== entry.op) throw Error("TickTick has not confirmed the change yet.");
+        if (entry.op==="series-edit" && (result.id!==wire.id || !Array.isArray(result.expected) ||
+            !result.expected.length || !result.branchId || !result.expected.some(row=>row.id===result.id) ||
+            !result.expected.some(row=>row.id===result.branchId) ||
+            result.expected.some(row=>!row.id || !row.pid || !row.remoteVersion)))
+          throw Error("TickTick has not confirmed all series segments yet.");
+        if (entry.op==="series-edit" && wire.scope==="selected") {
+          const parts=result.expected, branches=result.branches;
+          const confirmed=Array.isArray(branches) && branches.length===wire.ats.length &&
+            branches.every((b,i)=>String(b.at)===wire.ats[i] && parts.some(p=>p.id===b.id && p.selected && String(p.fromAt)===wire.ats[i])) &&
+            parts.every((part,i)=>typeof part.selected==="boolean" && Number.isSafeInteger(Number(part.fromAt)) &&
+              (part.untilAt==null ? i===parts.length-1 : Number(part.untilAt)>Number(part.fromAt)) &&
+              (i===0 || Number(parts[i-1].untilAt)===Number(part.fromAt)));
+          if(!confirmed) throw Error("TickTick has not confirmed all selected occurrences yet.");
+        }
+        modify((e, state) => {
+          if (e.op==="series-edit") {
+            e.expected=result.expected;
+            e.branchId=result.branchId;
+            if(result.branches)e.branches=result.branches;
+            if (result.tailId) e.tailId=result.tailId;
+          }
+          e.status = "sent"; e.remoteId = result.id; e.error = ""; e.sentAt = Date.now();
+          if (result.pid) e.remotePid=result.pid;
+          if (result.remoteModified) e.remoteModified=result.remoteModified;
+          if (result.remoteVersion) {
+            e.remoteVersion=result.remoteVersion;
+            for (const next of state.entries) if (next.historyAfter===e.key) {
+              next.req.version=result.remoteVersion;
+              if (!Object.hasOwn(next.req.history,"completedTime")) next.req.history={...wire.history};
+              delete next.historyAfter;
+            }
+          }
+          if (entry.op === "create") {
+            state.aliases[entry.req.id] = result.id;
+            for (const item of state.entries) if (item.req.id === entry.req.id) item.remoteId = result.id;
+          }
+        },entry.op==="create" || entry.op==="series-edit" || result.pid && result.pid!==(wire.targetPid||wire.pid) ? "data" : "status");
+        sent = true;
+      } catch (error) {
+        const message = String(error.message || "Could not reach TickTick.").slice(0, 380);
+        // The server rejected the version before writing. Re-read and merge an
+        // unrelated edit made between inspect and submit; ambiguous writes always
+        // keep their original wire request and receipt.
+        if (entry.op==="update" && !entry.req.history && entry.req.base && !canRebase(entry) &&
+            /(?:The task changed in TickTick\. Reopen the editor\.|Задача изменилась в TickTick\. Открой редактор заново\.)/i.test(message)) {
+          modify(e=>{
+            delete e.wire;
+            e.rebases=(e.rebases||0)+1;
+            e.status="pending";
+            e.nextTry=e.rebases<3 ? 0 : Date.now()+Math.min(300000,5000*2**Math.min(6,e.rebases-3));
+          },"data");
+          continue;
+        }
+        modify(e => {
+          e.attempts++;
+          const terminal=/open in TickTick|series split started|открой в TickTick|разделение серии начато/i.test(message) || TERMINAL_ERROR.test(message) || LEGACY_TERMINAL.test(message) || /^(?:No original data|Нет исходных)/i.test(message);
+          if (!canRebase(entry) || terminal) {
+            e.error=message;
+            e.status=terminal ? "conflict" : "pending";
+          }
+          const retryNow=!canRebase(entry) && canRebase(e);
+          e.nextTry=retryNow ? 0 : Date.now()+Math.min(300000,5000*2**Math.min(6,e.attempts-1));
+        });
+      }
+    }
+    if (sent && this.enabled) await this.onSynced();
+  }
+}
+
+module.exports = {CalendarOutbox};

@@ -1,0 +1,494 @@
+#!/usr/bin/env python3
+"""Refresh the TickTick snapshot embedded in dashboard.md. Run on request."""
+import json
+import os
+import re
+import subprocess
+import tempfile
+from time import sleep
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, time, timedelta, timezone
+from collections import Counter
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+
+
+import sys
+sys.dont_write_bytecode = True
+from dashboard.local_settings import setting, executable, local_path, ZONE
+from dashboard.occurrences import local, occurrences
+from dashboard.task_cards import catalogue, schedule, task as task_link
+from dashboard.ticktick_tasks import current_task_rows
+from dashboard.widgets import widget_sections
+from dashboard import study, calendar_plan, college_schedule, sync_history, sleep as sleep_log
+
+ROOT = Path(__file__).resolve().parent
+CLI = executable("ticktick")
+# The CLI uses /usr/bin/env node. Finder-launched Obsidian has no Homebrew PATH.
+os.environ["PATH"] = str(Path(CLI).parent) + os.pathsep + os.environ.get("PATH", os.defpath)
+MOSCOW = ZONE
+DAY = timedelta(days=1)
+WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+
+
+def read_cli(*args):
+    # TickTick requires the task ID both in the URL and in the update body.
+    if args[:2] == ("task","update") and "--id" not in args[3:]:
+        args = (*args, "--id", args[2])
+    command = [CLI, *args, "--json"]
+    for attempt in range(2):
+        result = subprocess.run(command, capture_output=True, text=True, timeout=45)
+        if result.returncode == 0:
+            return json.loads(result.stdout)
+        if attempt == 0 and args[:2] not in {('task', 'update'), ('task','create'), ('task','delete'), ('task','move')} and "429" in result.stderr:
+            sleep(60)
+            continue
+        result.check_returncode()
+
+
+def midnight(day):
+    return datetime.combine(day, time.min, MOSCOW)
+
+
+def stamp(moment):
+    return moment.strftime("%H:%M")
+
+
+def duration(span):
+    minutes = int(span.total_seconds() // 60)
+    hours, minutes = divmod(minutes, 60)
+    return " ".join(filter(None, (f"{hours}h" if hours else "",
+                                  f"{minutes}m" if minutes else ""))) or "0m"
+
+
+def day_label(day):
+    return f"{WEEKDAYS[day.weekday()]} {day:%d.%m}"
+
+
+def free_intervals(start, end, occupied):
+    cursor = start
+    for left, right in sorted(occupied):
+        if right <= cursor or left >= end:
+            continue
+        if left > cursor:
+            yield cursor, left
+        cursor = max(cursor, right)
+    if cursor < end:
+        yield cursor, end
+
+
+def calendar(now, list_colors=None, pickers=None):
+    today = now.date()
+    last_day = today + timedelta(days=6)
+    start, end = midnight(today), midnight(last_day + DAY)
+    project_list = read_cli("project", "list")
+    colors = {p['id']:p['color'] for p in project_list if re.fullmatch(r'#[0-9a-fA-F]{6}', p.get('color') or '')}
+    if list_colors is not None:
+        list_colors.update(colors)
+    projects = {p["id"]: p["name"] for p in project_list}
+    def project_tasks(pid):
+        return read_cli("project", "data", pid)["tasks"]
+
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        if pickers is not None:
+            folders = pool.submit(read_cli, "project", "group", "list")
+            tags = pool.submit(read_cli, "tag", "list")
+        groups = list(pool.map(project_tasks, projects))
+        if pickers is not None:
+            pickers["projectFolders"] = {p["id"]: p["groupId"] for p in project_list if p.get("groupId")}
+            # A missing optional catalogue still permits calendar/task sync.
+            for key, future, field in (("folders", folders, "id"), ("tags", tags, "name")):
+                try:
+                    pickers[key] = {r[field]: r.get("label") or r["name"] for r in future.result()}
+                except (subprocess.SubprocessError, OSError, ValueError, KeyError):
+                    pickers[key] = {}
+    dated = read_cli("task", "filter", "--start-date", (today-DAY).isoformat(),
+                     "--end-date", (last_day+2*DAY).isoformat(), "--status", "0,2")
+    tasks = current_task_rows(dict(zip(projects, groups)), dated)
+    for task in tasks.values():
+        task["listColor"] = colors.get(task["projectId"], "")
+    events = [event for task in tasks.values() for event in occurrences(task, start, end)]
+    events.sort(key=lambda event: (event[0], event[1], event[2]["title"]))
+
+    return projects, tasks, events, last_day
+
+
+def college_zones(day, timed, projects):
+    # A journey separates visits, including a transfer between two campuses.
+    begin, finish = midnight(day), midnight(day) + DAY
+    trips = sorted((s,e) for s,e,t in timed if e>s and "Routine" in projects.get(t["projectId"], "")
+                  and t["title"].strip().casefold() in ("дорога", "driveway", "commute"))
+    lessons = sorted(((s,e,t) for s,e,t in timed if t["projectId"]==study.COLLEGE and e>s),
+                     key=lambda event:(event[0],event[1]))
+    groups = []
+    for s,e,t in lessons:
+        if not groups or any(groups[-1][1] <= a and b <= s for a,b in trips):
+            groups.append([s,e,[]])
+        groups[-1][1] = max(groups[-1][1],e)
+        groups[-1][2].append((t["id"], str(int(s.timestamp()))))
+    busy = [(s,e) for s,e,t in timed if t["projectId"]!=study.COLLEGE and e>s]
+    result = []
+    for first,last,members in groups:
+        arrival = max((b for a,b in trips if b<=first),default=first)
+        departure = min((a for a,b in trips if a>=last),default=last)
+        if any(a<first and b>arrival for a,b in busy): arrival=first
+        if any(a<departure and b>last for a,b in busy): departure=last
+        result.append((max(begin,arrival),min(finish,departure),members))
+    return result
+
+
+def day_data(now, day, projects, events):
+    begin = midnight(day)
+    finish = begin + DAY
+    left = max(begin + timedelta(hours=8), now)
+    day_events = [(s, e, t) for s, e, t in events
+                  if s < finish and (e > begin or s >= begin)]
+    timed = [(s,e,t) for s,e,t in day_events if not t.get("isAllDay")]
+    occupied = [(s,e) for s,e,t in timed if e > s]
+    occupied.extend((s,e) for s,e,_ in college_zones(day,timed,projects))
+    gaps = list(free_intervals(left, finish, occupied))
+    return finish, left, day_events, timed, gaps
+
+
+def week_grid(first, now, projects, events, colors):
+    days = []
+    for offset in range(7):
+        day = first + DAY * offset
+        begin = midnight(day)
+        finish, _, rows, timed, gaps = day_data(now, day, projects, events)
+        entries = []
+        for start, end, row in rows:
+            entries.append(dict(id=row["id"], at=str(int(start.timestamp())),
+                                allDay=bool(row.get("isAllDay")),
+                                start=(max(begin, start)-begin).total_seconds()/60,
+                                end=(min(finish, max(start, end))-begin).total_seconds()/60))
+        zones = [dict(label="College", pid=study.COLLEGE, start=(s-begin).total_seconds()/60,
+                      end=(e-begin).total_seconds()/60, members=members)
+                 for s,e,members in college_zones(day,timed,projects)]
+        days.append(dict(date=day.isoformat(), entries=entries, zones=zones,
+                         gaps=[[int((s-begin).total_seconds()/60), int((e-begin).total_seconds()/60)]
+                               for s,e in gaps]))
+    return dict(days=days, colors=colors, projects=projects, updated=now.isoformat())
+
+
+def read_week(start):
+    first = datetime.strptime(start, "%Y-%m-%d").date()
+    colors = {}
+    projects, tasks, events, _ = calendar(midnight(first), colors)
+    week = week_grid(first, datetime.now(MOSCOW).replace(second=0,microsecond=0), projects, events, colors)
+    scheduled = {row["id"]: row for _,_,row in events}
+    week["tasks"] = catalogue(scheduled, projects, events, {"sections": {}})
+    return week
+
+
+def snapshot_rows(model):
+    for task in model['tasks'].values():
+        if 'allDay' not in task or not task.get('start'):
+            continue
+        if 'ticktickSnapshot' in task:
+            yield task['ticktickSnapshot']
+            continue
+        yield dict(id=task['id'], projectId=task['pid'], title=task['title'],
+                   startDate=task['start'], dueDate=task.get('end'), isAllDay=task['allDay'],
+                   status=task.get('status'), **task.get('recurrence', {}))
+
+
+def forecast_occurrences(row, start, end):
+    # Completion-based series have no definite next date until the task is done.
+    # College repeats alone cannot establish the schedule of a later week.
+    if row['projectId'] == study.COLLEGE or str(row.get('repeatFrom')) == '1':
+        row = {**row, 'repeatFlag': None}
+    yield from occurrences(row, start, end)
+
+
+def from_snapshot(start, sleep_only=False):
+    model = json.loads(study.MODEL.read_text())
+    first = datetime.strptime(start, "%Y-%m-%d").date()
+    rows = list(snapshot_rows(model))
+    now = datetime.now(MOSCOW)
+    if sleep_only:
+        def saved(*args):
+            return {'tasks': rows} if args[:2] == ('project', 'data') else []
+        return sleep_log.sleep_week(first, now, saved, forecast_occurrences)
+    saved_week = model['week']
+    saved_days = {d['date']: d for d in saved_week['days']}
+    events = [event for row in rows for event in forecast_occurrences(row, midnight(first), midnight(first+7*DAY))]
+    events.sort(key=lambda e: (e[0], e[1], e[2]['title']))
+    week = week_grid(first, now, saved_week['projects'], events, saved_week['colors'])
+    for i, d in enumerate(week['days']):
+        if d['date'] in saved_days:
+            week['days'][i] = saved_days[d['date']]
+        else:
+            d.update(forecast=True, gaps=[])
+    week['updated'] = model['updated']
+    # Return only occurrence-specific labels. Shared descriptions stay in the catalogue.
+    labels = {}
+    for at, _, row in events:
+        labels.setdefault(row['id'], {})[str(int(at.timestamp()))] = schedule(row, at)
+    return {**week, 'occurrenceLabels': labels}
+
+
+def report(now):
+    today = now.date()
+    list_colors = {}
+    pickers = {}
+    projects, tasks, events, last_day = calendar(now, list_colors, pickers)
+    summaries, agenda = [], []
+    gaps_by_day = {}
+    dates_by_subject = {}
+    day = today
+    while day <= last_day:
+        finish, left, day_events, timed, gaps = day_data(now, day, projects, events)
+        gaps_by_day[day] = gaps
+        total = sum((e-s for s,e in gaps), timedelta())
+        def interval(gap):
+            s, e = gap
+            return f"{stamp(s)}–{'24:00' if e == finish else stamp(e)}"
+        biggest = interval(max(gaps, key=lambda pair: pair[1]-pair[0])) if gaps else "—"
+        available = int(total.total_seconds() // 60)
+        limit = max(1, int((finish - left).total_seconds() // 60))
+        pct = round(100 * available / limit)
+        meter = (f'<progress value="{available}" max="{limit}" '
+                 f'aria-label="{pct}% free">{pct}%</progress>')
+        summaries.append(f"| {day_label(day)} | {duration(total)} {meter} | {biggest} |")
+        appointments = [(s,e,t) for s,e,t in timed if (e > now or s >= now)
+                        and "Routine" not in projects.get(t["projectId"], "")]
+        dates_only = [task_link(t,s) for s,e,t in day_events if t.get("isAllDay") and t.get("status") == 0]
+        if day == today:
+            first = appointments[0] if appointments else None
+            soon = task_link(first[2],first[0]) if first else "No more timed tasks today."
+            next_gap = interval(gaps[0]) if gaps else "none"
+            event_label = "On the calendar now" if first and first[0] <= now < first[1] else "Next task"
+            today_line = f"**{day_label(day)} · {duration(total)} free**  \nNext free slot **{next_gap}**  \n{event_label} **{soon}**"
+        lines = [f"> [!calendar] {day_label(day)}"]
+        for s,e,t in appointments:
+            lines.append(f"> {task_link(t,s)}")
+        if dates_only:
+            lines.extend([">", "> " + "\n> ".join(dict.fromkeys(dates_only))])
+        lines.extend([">", "> **Free slots** · " + (" · ".join(map(interval,gaps)) or "none")])
+        agenda.append("\n".join(lines))
+        day += DAY
+
+    since = midnight(today-29*DAY)
+    activity = []
+
+    def activity_row(label, dates, measure):
+        counts = Counter(d for d in dates if since.date() <= d <= today)
+        marks = []
+        for offset in range(30):
+            day = since.date() + offset * DAY
+            count = counts[day]
+            marks.append(f'<i class="activity-cell level-{min(count, 3)}" '
+                         f'aria-hidden="true"></i>')
+        recent = f"Last entry {max(counts):%d.%m}" if counts else "No entries in the past 30 days"
+        return (f'<div class="activity-row"><span>{label}<small>{recent}</small></span>'
+                f'<strong>{measure(counts)}</strong><div class="activity-strip" '
+                f'aria-hidden="true">{"".join(marks)}</div></div>')
+
+    stages = ROOT.parent / "Learning" / "DevOps"
+    history_rows = {"DevOps": [], "Sport": [], "English": [], "Islam": []}
+    created = []
+    for note in stages.glob("*/stage-*.md"):
+        header = note.read_text().split("---", 2)
+        if len(header) == 3:
+            match = re.search(r"^created:\s*(\d{4}-\d{2}-\d{2})\s*$", header[1], re.M)
+            if match:
+                created.append(datetime.fromisoformat(match[1]).date())
+                history_rows["DevOps"].append(dict(date=match[1],title=note.stem,path=str(note.relative_to(ROOT.parent))))
+    activity.append(activity_row("DevOps · new notes", created, lambda c: sum(c.values())))
+    year_start=today-364*DAY
+    subjects=[
+        ("Sport", "Workouts", lambda t: t.startswith(("Gym:", "Зал:"))),
+        ("English", "English study days", lambda t: True),
+        ("Islam", "Tajweed lessons", lambda t: t.lower().startswith(("tajweed lesson","урок таджвида")))
+    ]
+    project_ids={name:setting("ticktick.lists."+{"Sport":"sport","English":"english","Islam":"arabic"}[name]) or next((pid for pid,title in projects.items() if name in title),None) for name,_,_ in subjects}
+    ledger_start=datetime.fromisoformat(setting("study.ledgerStart",year_start.isoformat())).date()
+    until=now+timedelta(minutes=1)
+    cursor=midnight(min(year_start,ledger_start))
+    completed={pid:{} for pid in project_ids.values()}
+    def utc(dt):
+        return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    # Completed periods before today change rarely. A manual sync rechecks them.
+    cache_path = local_path("paths.completedCache", "JERY/dashboard/.local/completed-history.json")
+    periods = {}
+    if ORIGIN in ("auto","calendar"):
+        try:
+            cache = json.loads(cache_path.read_text())
+            if cache.get("day") == today.isoformat() and cache.get("schema")==2:
+                periods = cache["periods"]
+        except (OSError, ValueError, KeyError):
+            pass
+    refreshed_history = False
+    while cursor<until:
+        stop=min(cursor+28*DAY,until)
+        ids=",".join(pid for pid in project_ids.values() if pid) if stop>midnight(year_start) else project_ids["Islam"]
+        if not ids:
+            cursor=stop
+            continue
+        key = "|".join((ids, utc(cursor), utc(stop)))
+        past = stop <= midnight(today)
+        if past and key in periods:
+            rows = periods[key]
+        else:
+            rows = read_cli("task","completed","--projects",ids,"--start-date",utc(cursor),"--end-date",utc(stop))
+            if past:
+                fields = ("projectId","id","completedTime","startDate","dueDate","isAllDay","title","content")
+                periods[key] = [{k: r[k] for k in fields if k in r} for r in rows]
+                refreshed_history = True
+        for row in rows:
+            if row.get("projectId") in completed:
+                completed[row["projectId"]][(row["id"],row.get("completedTime"))]=row
+        cursor=stop
+    if refreshed_history:
+        cache_path.parent.mkdir(parents=True, exist_ok=True)
+        write_snapshot(cache_path, json.dumps({"day": today.isoformat(), "schema":2, "periods": periods}, ensure_ascii=False))
+    for name,label,match in subjects:
+        pid=project_ids[name]
+        done=completed[pid].values()
+        for t in done:
+            if match(t["title"]) and (v:=t.get("startDate") or t.get("completedTime")):
+                dt=local(v)
+                if year_start<=dt.date()<=today:
+                    row=dict(date=dt.date().isoformat(),title=t["title"],id=t["id"],pid=pid,
+                        project=projects[pid],schedule=dt.strftime("%d.%m · %H:%M"),status=2,body=t.get("content") or "")
+                    if name=="English" and not t.get("isAllDay") and t.get("startDate") and t.get("dueDate"):
+                        end=local(t["dueDate"])
+                        if end>dt:
+                            row.update(start=int(dt.timestamp()*1000),end=int(end.timestamp()*1000))
+                    history_rows[name].append(row)
+        dated = [local(t.get("startDate") or t["completedTime"]).date() for t in done
+                 if match(t["title"]) and (t.get("startDate") or t.get("completedTime"))]
+        if name == "Islam":
+            lessons_done = sum(1 for t in done if match(t["title"]) and t.get("completedTime") and local(t["completedTime"]).date()>=ledger_start and (t.get("startDate") or t.get("completedTime")))
+        dated = [d for d in dated if since.date() <= d <= today]
+        dates_by_subject[name] = dated
+        activity.append(activity_row(label, dated, len if name == "English" else lambda c: sum(c.values())))
+    model = study.build(now, projects, tasks, events, lessons_done, read_cli)
+    model["activity"] = dict(start=year_start.isoformat(), end=today.isoformat(), rows=history_rows)
+    worship=[]
+    homework=[]
+    for t in completed[project_ids["Islam"]].values():
+        title=t["title"].strip()
+        if re.fullmatch(r"(?:фаджр|зухр|аср|магриб|иша|fajr|dhuhr|asr|maghrib|isha)(?: намаз)?",title,re.I):
+            target=worship
+        elif re.search(r"homework|^таджвид:|домашн|алфавит|alphabet|огласовк|арабск|слова из видео",title,re.I):
+            target=homework
+        else:
+            continue
+        dt=local(t.get("startDate") or t["completedTime"])
+        target.append(dict(date=dt.date().isoformat(),id=t["id"],pid=t["projectId"],title=title,
+                           schedule=dt.strftime("%d.%m · %H:%M"),status=2,project=projects[t["projectId"]]))
+    def english_lesson(title):
+        return (any(re.search(pattern,title,re.I) for pattern in study.ENGLISH_PATTERNS.values())
+                or re.search(r"^(?:English$|Английский язык$|Lesson: English|English[ |]+Homework|Выучить (?:новые )?слова|Письмо с |Review the week|Повторить слова|Разобрать разговорную)",title,re.I))
+    model["goalHistory"]=dict(worship=worship,homework=homework,
+        englishLessons=[r for r in history_rows["English"] if english_lesson(r["title"])])
+    model["collegeSchedule"] = college_schedule.saved()
+    model["tasks"] = catalogue(tasks, projects, events, model)
+    model["calendarSchema"] = 1
+    model["calendarPickers"] = pickers
+    model["week"] = week_grid(today, now, projects, events, list_colors)
+    model["planner"]=dict(candidates=calendar_plan.candidates(tasks,projects),
+        windows={d["date"]:calendar_plan.windows(datetime.fromisoformat(d["date"]).date(),now,projects,events,day_data)
+                 for d in model["week"]["days"]})
+    model["sleepWeek"]=sleep_log.sleep_week(today,now,read_cli,occurrences)
+    color_lists = {'DevOps':setting('ticktick.lists.tech'), 'SQL':setting('ticktick.lists.school21'),
+                   'Колледж':study.COLLEGE, 'Английский':setting('ticktick.lists.english'), 'Арабский':setting('ticktick.lists.arabic')}
+    model['colors'] = {area:list_colors[pid] for area,pid in color_lists.items() if pid in list_colors}
+    widgets = widget_sections(now, projects, tasks, events, gaps_by_day, dates_by_subject, lessons_done, model)
+    blocks = [f"## {heading}\n\n{body}\n" for heading, body in widgets.items()]
+    model["windows"] = [[s.isoformat(), e.isoformat()] for gaps in gaps_by_day.values() for s,e in gaps]
+    return model, "\n".join(["# TickTick calendar", "", *blocks, "", "## Now", "",
+        "> [!info] Today in TickTick",
+        *(f"> {s}" for s in today_line.splitlines()), "",
+        "## Activity in the past 30 days", "", f"**{since:%d.%m} — {today:%d.%m}** · One cell per day. Colored cells indicate recorded activity.",
+        "", '<div class="dashboard-activity">' + "".join(activity) + "</div>", "",
+        "DevOps activity uses the creation dates of stage notes. Other tracks use TickTick records.",
+        "", "## Free time", "",
+        "| Day | Total free time | Longest slot |", "|---|---:|---|", *summaries, "",
+        "Slots cover 08:00 to midnight, starting at the snapshot time today. They exclude sleep, travel, meals, scheduled tasks and breaks between classes. Unscheduled tasks and commitments outside TickTick can take up some of the remaining time.", "",
+        "## Daily tasks", "", "\n\n".join(agenda), ""])
+
+
+def write_snapshot(path, content):
+    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as out:
+        out.write(content)
+    os.replace(out.name, path)
+
+
+def run():
+    if len(sys.argv)==3 and sys.argv[1]=="plan-book":
+        try: result=calendar_plan.book(json.loads(sys.argv[2]),calendar,day_data,read_cli,MOSCOW)
+        except (ValueError,KeyError,subprocess.SubprocessError,OSError) as exc:
+            sys.exit(str(exc) if isinstance(exc,ValueError) else "TickTick did not confirm the time. Refresh the calendar.")
+        print(json.dumps(result,ensure_ascii=False))
+    elif len(sys.argv)==3 and sys.argv[1]=="lesson-complete":
+        from dashboard.calendar_edit import complete_lesson
+        try:
+            result = complete_lesson(json.loads(sys.argv[2]), read_cli, CLI, MOSCOW)
+        except (ValueError, KeyError, subprocess.SubprocessError, OSError) as exc:
+            sys.exit(str(exc) if isinstance(exc, ValueError) else "TickTick did not confirm completion. You can retry.")
+        print(json.dumps(result, ensure_ascii=False))
+    elif len(sys.argv)==4 and sys.argv[1]=="calendar-edit":
+        from dashboard.calendar_edit import calendar_edit
+        try:
+            result=calendar_edit(sys.argv[2],json.loads(sys.argv[3]),read_cli,CLI,MOSCOW)
+        except (ValueError,KeyError,subprocess.SubprocessError,OSError) as exc:
+            sys.exit(str(exc) if isinstance(exc,ValueError) else "TickTick did not confirm the action. Refresh the calendar.")
+        print(json.dumps(result,ensure_ascii=False))
+    elif sys.argv[1:]==["plan-today"]:
+        now=datetime.now(MOSCOW)
+        today=now.date()
+        projects,tasks,events,_=calendar(midnight(today))
+        rows=day_data(now,today,projects,events)[2]
+        entries=[dict(id=t["id"],at=str(int(start.timestamp()))) for start,_,t in rows if t.get("isAllDay")]
+        print(json.dumps(dict(date=today.isoformat(),entries=entries,
+            windows=calendar_plan.windows(today,now,projects,events,day_data),
+            candidates=calendar_plan.candidates(tasks,projects)),ensure_ascii=False))
+    elif len(sys.argv)==3 and sys.argv[1]=="sleep-week":
+        first=datetime.strptime(sys.argv[2],"%Y-%m-%d").date()
+        print(json.dumps(sleep_log.sleep_week(first,datetime.now(MOSCOW),read_cli,occurrences),ensure_ascii=False))
+    elif len(sys.argv)==3 and sys.argv[1] in ("snapshot-week","snapshot-sleep"):
+        print(json.dumps(from_snapshot(sys.argv[2], sys.argv[1]=="snapshot-sleep"), ensure_ascii=False))
+    elif len(sys.argv)==3 and sys.argv[1]=="week":
+        print(json.dumps(read_week(sys.argv[2]), ensure_ascii=False))
+    elif len(sys.argv)>1:
+        from dashboard.actions import action
+        try:
+            result = action(sys.argv[1:], calendar, day_data, read_cli, MOSCOW)
+        except (ValueError, OSError, subprocess.SubprocessError) as error:
+            message = str(error) if isinstance(error, ValueError) else "TickTick did not confirm the request. Refresh the data before retrying."
+            sys.exit(message)
+        print(json.dumps(result, ensure_ascii=False))
+    else:
+        model, content = report(datetime.now(MOSCOW).replace(second=0, microsecond=0))
+        write_snapshot(study.MODEL, json.dumps(model, ensure_ascii=False, indent=2))
+        write_snapshot(ROOT / "dashboard-week.md", content)
+        print("Dashboard refreshed.")
+
+ORIGIN = os.environ.get("JERY_SYNC_ORIGIN", "external")
+if __name__ == "__main__":
+    op = sys.argv[1] if len(sys.argv) > 1 else "refresh"
+    labels = {"lesson-complete": "Finish lesson", "refresh": "Refresh dashboard", "week": "Calendar", "sleep-week": "Sleep data",
+              "plan-today": "Find tasks", "plan-book": "Schedule task",
+              "calendar-edit": "Calendar · " + {"inspect":"read", "create":"create",
+                  "move":"move task", "series-edit":"edit occurrences", "update":"update", "delete":"delete", "unschedule":"unschedule"}.get(
+                      sys.argv[2] if len(sys.argv)>2 else "", "update"),
+              "book":"Move task", "slots":"Free time", "remind":"Reminder"}
+    if op == "sync-history":
+        print(json.dumps(sync_history.recent(max(1, min(100000, int(sys.argv[2]))))))
+    elif op == "sync-join":
+        print(sync_history.record("TickTick", "manual", "Refresh dashboard", "running",
+                                  "Joined the current sync"))
+    elif op == "sync-finish":
+        ok = sys.argv[3] == "ok"
+        sync_history.finish(int(sys.argv[2]), "ok" if ok else "error",
+                            "Shared request completed" if ok else "Data unconfirmed")
+        print("true")
+    elif op in labels:
+        with sync_history.attempt("TickTick", ORIGIN, labels[op]):
+            run()
+    else:
+        run()

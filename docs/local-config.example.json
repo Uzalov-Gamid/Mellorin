@@ -1,0 +1,18 @@
+{
+  "profile": {
+    "displayName": "Demo",
+    "timeZone": "UTC"
+  },
+  "ticktick": {
+    "lists": {
+      "english": "example-english-list",
+      "college": "example-college-list",
+      "routine": "example-routine-list",
+      "tech": "example-tech-list"
+    },
+    "routeParentIds": []
+  },
+  "plugin": {
+    "listOrder": []
+  }
+}

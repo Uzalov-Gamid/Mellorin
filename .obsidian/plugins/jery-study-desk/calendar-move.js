@@ -1,0 +1,294 @@
+// The task follows the pointer. Only its committed calendar slot is quantized.
+const DAY=1440, MINUTE=60000, STEP=15;
+const clamp=(value,min,max)=>Math.max(min,Math.min(max,value));
+const {wallTime}=require("./calendar-projection");
+const midnight=date=>wallTime(date,"00:00");
+
+function bindMoves(viewport,{signal,items,begin,finish,drop,formatTime,defaultMinutes,hold,release,getSelection,groupItem,dropGroup}){
+  const doc=viewport.ownerDocument,win=doc.defaultView;
+  let drag=null,blockClick=false;
+
+  // Button hit-testing is only for picking up the task. On drop, a nested host
+  // block, another task or the handle below the sticky header is still a valid day.
+  function measure(g){
+    const days=Array.from(viewport.querySelectorAll(".wc-day[data-date]:not([hidden])"));
+    const cells=viewport.querySelectorAll(".wc-all[data-date]:not([hidden])");
+    const columns=days.map((lane,i)=>{
+      const {left,right}=lane.getBoundingClientRect();
+      return {lane,all:cells[i],left,right,base:midnight(lane.dataset.date)};
+    });
+    const body=days[0]?.getBoundingClientRect();
+    const head=viewport.querySelector(".wc-head");
+    if(!body?.height||!head)return null;
+    return {columns,viewport:viewport.getBoundingClientRect(),head:head.getBoundingClientRect(),
+      bodyTop:body.top+viewport.scrollTop,dayHeight:body.height,
+      maxScroll:Math.max(0,viewport.scrollHeight-viewport.clientHeight)};
+  }
+
+  function groupMembers(g){
+    const entries=new Map(g.group.map(entry=>[entry.id+"/"+entry.at,entry]));
+    const members=new Map();
+    for(const button of viewport.querySelectorAll(".wc-event.wc-marquee-selected")){
+      const item=items.get(button)||groupItem?.(button);
+      const key=item&&item.entry.id+"/"+item.entry.at;
+      if(!entries.has(key)||members.has(key)||button.closest("[hidden]"))continue;
+      const cell=button.closest(".wc-all,.wc-day");
+      const bounds=button.getBoundingClientRect(),cellRect=cell.getBoundingClientRect();
+      if(!cellRect.width||!bounds.height)continue;
+      const {entry,record}=item;
+      const duration=entry.occurrenceMinutes??(Date.parse(record.end||record.start)-Date.parse(record.start||record.end))/MINUTE;
+      members.set(key,{entry,title:record.title,at:Number(entry.at)*1000,duration:Math.max(0,duration)||0,
+        color:button.style.getPropertyValue("--wc-color"),left:(bounds.left-cellRect.left)/cellRect.width,
+        width:bounds.width/cellRect.width,height:bounds.height,rowTop:bounds.top-cellRect.top+cell.scrollTop,nodes:[]});
+    }
+    return [...members.values()];
+  }
+
+  function paintGroup(g,target){
+    for(const m of g.members){
+      let count=0;
+      if(target){
+        const shift=target.days*DAY+(m.entry.allDay?0:target.drawMinutes);
+        const start=m.at+shift*MINUTE,end=start+m.duration*MINUTE;
+        const committed=m.at+(target.days*DAY+(m.entry.allDay?0:target.minutes))*MINUTE;
+        // At most one ghost per visible segment, including tasks spanning midnight.
+        for(const column of g.geometry.columns){
+          const stop=column.base+DAY*MINUTE;
+          if(start>=stop||end<column.base||end===column.base&&start<column.base)continue;
+          const cell=m.entry.allDay?column.all:column.lane;
+          if(!cell)continue;
+          let node=m.nodes[count++];
+          if(!node){
+            node=g.preview.cloneNode(false);node.classList.add("wc-group-preview");
+            node.style.setProperty("--wc-color",m.color||"var(--text-accent)");
+            node.style.left=m.left*100+"%";node.style.width=m.width*100+"%";
+            node.style.right="auto";node.style.bottom="auto";node.style.top="0";
+            node.append(doc.createElement("span"));m.nodes.push(node);
+          }
+          const scale=g.geometry.dayHeight/DAY;
+          const top=m.entry.allDay?m.rowTop:Math.max(0,(start-column.base)/MINUTE)*scale;
+          const height=m.entry.allDay?m.height:Math.max(6,(Math.min(end,stop)-Math.max(start,column.base))/MINUTE*scale);
+          node.style.transform="translate3d(0,"+top+"px,0)";node.style.height=height+"px";
+          if(node.committedTime!==committed){
+            node.firstChild.textContent=m.entry.allDay?m.title:
+              formatTime(committed)+(m.duration?"–"+formatTime(committed+m.duration*MINUTE):"")+" · "+m.title;
+            node.committedTime=committed;
+          }
+          if(node.parentElement!==cell)cell.append(node);
+        }
+      }
+      for(let i=count;i<m.nodes.length;i++)if(m.nodes[i].parentElement)m.nodes[i].remove();
+    }
+  }
+
+  function targetAt(g){
+    const m=g.geometry||(g.geometry=measure(g));
+    if(!m||g.y<m.viewport.top||g.y>=m.viewport.bottom||g.x<m.viewport.left||g.x>=m.viewport.right)return null;
+    // A vertical resize stays in its day even if the pointer drifts sideways.
+    const column=g.resizeEdge ? m.columns.find(c=>c.lane===g.cell) : m.columns.find(c=>g.x>=c.left&&g.x<c.right);
+    if(!column)return null;
+    const allDay=g.y<m.head.bottom;
+    if(g.resizeEdge&&allDay)return null;
+    const cell=allDay?column.all:column.lane;
+    if(!cell)return null;
+    const minute=clamp((g.y-m.bodyTop+viewport.scrollTop)*DAY/m.dayHeight,0,DAY);
+    if(g.group){
+      const days=(column.base-g.base)/(DAY*MINUTE);
+      // Header cells have a day but no time. All-day members always keep their type.
+      const drawMinutes=allDay||g.allDay?0:minute-g.origin;
+      return {days,minutes:Math.round(drawMinutes/STEP)*STEP||0,drawMinutes};
+    }
+    if(g.resizeEdge){
+      const startEdge=g.resizeEdge==="start";
+      const offset=(g.at-column.base)/MINUTE+(startEdge?0:g.duration);
+      const minimum=Math.min(STEP,g.duration);
+      const low=startEdge ? -offset : Math.max(-offset,minimum-g.duration);
+      const high=startEdge ? Math.min(DAY-offset,g.duration-minimum) : DAY-offset;
+      const distance=minute-g.origin;
+      const shift=clamp(Math.round(distance/STEP)*STEP,low,high);
+      const visual=clamp(distance,low,high);
+      return {cell,base:column.base,allDay:false,edge:g.resizeEdge,delta:startEdge?shift:0,
+        minutes:g.duration+(startEdge?-shift:shift),drawDelta:startEdge?visual:0,
+        drawMinutes:g.duration+(startEdge?-visual:visual)};
+    }
+    const dayDelta=(column.base-g.base)/MINUTE;
+    let delta,drawDelta,minutes=g.duration;
+    if(allDay===g.allDay){
+      drawDelta=dayDelta+(allDay?0:minute-g.origin);
+      delta=dayDelta+(allDay?0:STEP*Math.round((minute-g.origin)/STEP));
+      // A point dragged to the final pixels of the day stays on that date.
+      if(!allDay&&g.at+delta*MINUTE>=column.base+DAY*MINUTE)delta-=STEP;
+    }else{
+      const targetMinute=allDay?0:Math.min(DAY-STEP,Math.round(minute/STEP)*STEP);
+      delta=(column.base-g.at)/MINUTE+targetMinute;
+      drawDelta=(column.base-g.at)/MINUTE+(allDay?0:Math.min(DAY-STEP,minute));
+      minutes=allDay?Math.floor(g.duration/DAY)*DAY:g.duration||g.estimate;
+    }
+    return {cell,base:column.base,allDay,minutes,delta,drawDelta};
+  }
+
+  function paint(g){
+    const target=targetAt(g);
+    if(g.group){paintGroup(g,target);return;}
+    if(!target){g.preview.remove();return;}
+    const {cell,base,delta,drawDelta,allDay,minutes}=target;
+    if(!allDay){
+      const raw=(g.at-base)/MINUTE+drawDelta;
+      const top=clamp(raw,0,DAY),bottom=clamp(raw+(target.drawMinutes??minutes),top,DAY);
+      const scale=g.geometry.dayHeight/DAY;
+      g.preview.style.top="0";
+      g.preview.style.transform="translate3d(0,"+(top*scale)+"px,0)";
+      g.preview.style.height=Math.max(6,(bottom-top)*scale)+"px";
+    }else if(g.preview.style.top){
+      g.preview.style.top="";g.preview.style.transform="";g.preview.style.height="";
+    }
+    if(delta!==g.lastDelta||allDay!==g.lastAllDay||minutes!==g.lastMinutes){
+      const start=g.at+delta*MINUTE;
+      g.label.textContent=allDay?g.record.title:
+        formatTime(start)+(minutes>0?"–"+formatTime(start+minutes*MINUTE):"")+" · "+g.record.title;
+      g.lastDelta=delta;g.lastAllDay=allDay;g.lastMinutes=minutes;
+    }
+    if(g.preview.parentElement!==cell)cell.append(g.preview);
+  }
+
+  function draw(){
+    const g=drag;
+    if(!g?.active||g.frame)return;
+    g.frame=win.requestAnimationFrame(time=>{
+      g.frame=0;
+      const m=g.geometry||(g.geometry=measure(g));
+      if(!m)return;
+      const elapsed=clamp(time-(g.lastFrame||time-16),4,32);g.lastFrame=time;
+      const inside=g.moved&&g.x>=m.viewport.left&&g.x<m.viewport.right&&g.y>=m.head.bottom&&g.y<m.viewport.bottom;
+      const speed=!inside?0:g.y<m.head.bottom+26?-clamp((m.head.bottom+26-g.y)/26,0,1):
+        g.y>m.viewport.bottom-26?clamp((g.y-m.viewport.bottom+26)/26,0,1):0;
+      const direction=Math.sign(speed);
+      if(direction!==g.edge){
+        g.edge=direction;g.edgeSince=time;
+        win.clearTimeout(g.edgeTimer);
+        if(direction)g.edgeTimer=win.setTimeout(draw,190);
+      }
+      // Crossing the separator from "all day" must not scroll the grid under the pointer.
+      if(direction&&time-g.edgeSince>=180){
+        const ramp=clamp((time-g.edgeSince-150)/220,.15,1);
+        const old=viewport.scrollTop,next=clamp(old+speed*ramp*elapsed*.65,0,m.maxScroll);
+        if(Math.abs(next-old)>.5){viewport.scrollTop=next;draw();}
+      }
+      paint(g);
+    });
+  }
+
+  function stop(){
+    const g=drag;if(!g)return;
+    drag=null;
+    if(g.active)blockClick=true;
+    win.clearTimeout(g.holdTimer);win.clearTimeout(g.edgeTimer);win.cancelAnimationFrame(g.frame);
+    g.listeners.abort();g.observer?.disconnect();
+    if(g.button.hasPointerCapture(g.id))g.button.releasePointerCapture(g.id);
+    viewport.classList.remove("wc-moving","wc-resizing","wc-group-press","wc-group-moving");
+    if(g.members)paintGroup(g,null);
+    g.button.classList.remove("wc-move-source");g.preview.remove();
+    if(g.active)finish();
+    // Native click/tap and the synchronous drop handler need the original target.
+    if(release)win.setTimeout(release,0);
+  }
+
+  function activate(g){
+    if(drag!==g||g.active)return;
+    g.active=true;begin();
+    if(drag!==g)return;
+    if(g.group){
+      g.members=groupMembers(g);
+      viewport.classList.add("wc-group-moving");
+    }
+    viewport.classList.add("wc-moving");g.button.classList.add("wc-move-source");
+    try{g.button.setPointerCapture(g.id);}catch{}
+    if(g.resizeEdge){
+      viewport.classList.add("wc-resizing");
+      const bounds=g.button.getBoundingClientRect(),lane=g.cell.getBoundingClientRect();
+      g.preview.style.left=(bounds.left-lane.left)+"px";
+      g.preview.style.width=bounds.width+"px";
+    }
+    g.geometry=measure(g);
+    g.observer=new win.ResizeObserver(()=>{g.geometry=null;draw();});
+    g.observer.observe(viewport);g.observer.observe(g.cell);
+    paint(g);
+  }
+
+  const opts={signal,capture:true};
+  viewport.addEventListener("click",e=>{
+    if(blockClick&&e.detail!==0){blockClick=false;e.preventDefault();e.stopImmediatePropagation();}
+  },opts);
+  viewport.addEventListener("contextmenu",e=>{
+    if(drag?.touch){e.preventDefault();e.stopImmediatePropagation();}
+  },opts);
+  viewport.addEventListener("pointerdown",e=>{
+    if(drag)return;
+    blockClick=false;
+    const button=e.target.closest(".wc-event");
+    if(!button||!e.isPrimary||e.button!==0||e.ctrlKey||e.metaKey||e.altKey)return;
+    const picked=dropGroup&&button.classList.contains("wc-marquee-selected")&&!e.target.closest(".wc-task-edge") ? getSelection?.() : null;
+    const group=picked?.length>1?picked:null;
+    const item=items.get(button)||(group&&groupItem?.(button));
+    if(!item)return;
+    const {record,entry}=item,cell=button.closest(".wc-all[data-date],.wc-day[data-date]");
+    if(!cell)return;
+    const allDay=!!entry.allDay,at=Number(entry.at)*1000,base=midnight(cell.dataset.date);
+    const duration=entry.occurrenceMinutes??(Date.parse(record.end||record.start)-Date.parse(record.start||record.end))/MINUTE;
+    if(!Number.isFinite(at)||!Number.isFinite(duration)||duration<0)return;
+    const rect=cell.getBoundingClientRect();
+    const origin=allDay?0:(e.clientY-rect.top)*DAY/rect.height;
+    const listeners=new win.AbortController(),local={signal:listeners.signal,capture:true};
+    const preview=doc.createElement("div");preview.className="wc-range-preview wc-move-preview";
+    preview.setAttribute("aria-hidden","true");
+    const color=button.style.getPropertyValue("--wc-color");if(color)preview.style.setProperty("--wc-color",color);
+    const label=doc.createElement("span");preview.append(label);
+    const resizeEdge=allDay?null:e.target.closest(".wc-task-edge")?.dataset.edge;
+    const g=drag={button,record,cell,allDay,at,base,duration,origin,resizeEdge,group,estimate:defaultMinutes?.(record)||30,id:e.pointerId,
+      x:e.clientX,y:e.clientY,startX:e.clientX,startY:e.clientY,touch:e.pointerType==="touch",active:false,
+      holdTimer:0,edge:0,edgeTimer:0,frame:0,moved:false,listeners,preview,label};
+    if(group)viewport.classList.add("wc-group-press");
+    hold?.();
+    if(g.touch&&!g.resizeEdge)g.holdTimer=win.setTimeout(()=>activate(g),400);
+    doc.addEventListener("pointerdown",ev=>{if(ev.pointerId!==g.id)stop();},local);
+    doc.addEventListener("touchmove",ev=>{
+      if(ev.touches.length!==1){stop();return;}
+      if(g.active)ev.preventDefault();
+    },{...local,passive:false});
+    doc.addEventListener("pointermove",ev=>{
+      if(ev.pointerId!==g.id)return;
+      g.x=ev.clientX;g.y=ev.clientY;
+      if(!g.active){
+        if(Math.hypot(g.x-g.startX,g.y-g.startY)<5)return;
+        if(g.touch&&!g.resizeEdge){stop();return;}
+        activate(g);
+      }
+      g.moved=true;ev.preventDefault();draw();
+    },local);
+    doc.addEventListener("pointerup",ev=>{
+      if(ev.pointerId!==g.id)return;
+      g.x=ev.clientX;g.y=ev.clientY;
+      // Platforms can coalesce a quick move and release without a pointermove.
+      if(!g.active&&(!g.touch||g.resizeEdge)&&Math.hypot(g.x-g.startX,g.y-g.startY)>=5)activate(g);
+      const target=g.active&&targetAt(g);
+      stop();
+      if(!target)return;
+      if(g.group){
+        if(target.days||target.minutes)dropGroup(g.group,{days:target.days,minutes:target.minutes});
+      }else if(target.delta||target.allDay!==allDay||target.minutes!==duration)drop(record,target,entry);
+    },local);
+    doc.addEventListener("fullscreenchange",stop,local);
+    doc.addEventListener("pointercancel",ev=>{if(ev.pointerId===g.id)stop();},local);
+    button.addEventListener("lostpointercapture",ev=>{if(ev.target===button&&ev.pointerId===g.id)stop();},local);
+    win.addEventListener("blur",e=>{if(e.target===win)stop();},{signal:listeners.signal});
+    win.addEventListener("keydown",ev=>{
+      if(ev.key==="Escape"){ev.preventDefault();ev.stopImmediatePropagation();stop();}
+    },local);
+    doc.addEventListener("scroll",ev=>{
+      if(ev.target!==viewport)g.geometry=null;
+      draw();
+    },{...local,passive:true});
+  },opts);
+  signal.addEventListener("abort",stop,{once:true});
+}
+module.exports={bindMoves};

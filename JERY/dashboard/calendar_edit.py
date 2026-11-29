@@ -1,0 +1,430 @@
+"""Explicit Week form operations. Store deletion backups outside the vault."""
+from datetime import datetime, timedelta
+from pathlib import Path
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+import fcntl
+import hashlib
+import json
+import subprocess
+import uuid
+
+from .local_settings import local_path
+
+STORE = local_path("paths.calendarReceipts", "JERY/dashboard/.local/calendar")
+FIELDS = ("id","projectId","etag","modifiedTime","title","startDate","dueDate","isAllDay",
+          "priority","status","reminders","repeatFlag","content","desc","items","parentId","childIds")
+
+
+def version(row):
+    data = [row.get(k) for k in FIELDS]
+    return hashlib.sha256(json.dumps(data,sort_keys=True).encode()).hexdigest()
+
+
+def stamp(value, tz):
+    if not value:
+        return None
+    return datetime.fromisoformat(value).astimezone(tz).isoformat(timespec="seconds")
+
+
+def form(row, tz):
+    return dict(id=row["id"], pid=row["projectId"], title=row.get("title") or "",
+                body=(row.get("desc") if row.get("kind")=="CHECKLIST" else row.get("content")) or "",
+                priority=row.get("priority") or 0, allDay=bool(row.get("isAllDay")),
+                start=stamp(row.get("startDate"),tz), end=stamp(row.get("dueDate"),tz),
+                series=bool(row.get("repeatFlag")), repeatFlag=row.get("repeatFlag") or "",
+                timeZone=row.get("timeZone") or str(tz), reminders=row.get("reminders") or [], version=version(row),
+                recurrence={k: row[k] for k in ("repeatFrom","timeZone","exDate","exDates")
+                            if row.get(k) is not None})
+
+
+def write_json(path, value):
+    tmp = path.with_name(path.name+".tmp")
+    tmp.write_text(json.dumps(value,ensure_ascii=False))
+    tmp.chmod(0o600)
+    tmp.replace(path)
+
+
+def matches(row, op, req, tz):
+    current = form(row, tz)
+    if op == "move":
+        delta = timedelta(minutes=req["delta"])
+        def shifted(value):
+            return (datetime.fromisoformat(value) + delta).astimezone(tz).isoformat(timespec="seconds")
+        return ((current["start"] or current["end"]) == shifted(req["start"])
+                and (current["end"] or current["start"]) == shifted(req["end"])
+                and current["allDay"] == req["allDay"] and current["repeatFlag"] == req["rule"])
+    if op == "unschedule":
+        return not current["start"] and not current["end"] and not current["series"]
+    return (current["title"] == req["title"].strip() and current["priority"] == req["priority"]
+            and current["allDay"] == req["allDay"] and current["body"] == req["body"]
+            and ("timeZone" not in req or current["timeZone"] == req["timeZone"])
+            and ("reminders" not in req or sorted(current["reminders"]) == sorted(req["reminders"]))
+            and ("repeatFlag" not in req or current["repeatFlag"] == req["repeatFlag"])
+            and (current["start"] or current["end"]) == stamp(req["start"], tz)
+            and (current["end"] or current["start"]) == stamp(req["end"], tz))
+
+
+def locate(read, rid, pid, alternate=None):
+    """TickTick can return the task's new project, or 404 at its old address."""
+    checked = {}
+    tombstone = None
+
+    def get_at(project_id):
+        if not project_id:
+            return None
+        if project_id not in checked:
+            try:
+                row = read("task", "get", project_id, rid)
+            except subprocess.CalledProcessError as exc:
+                if "404" not in str(exc.stderr):
+                    raise
+                row = None
+            if row is not None:
+                if row.get("id") != rid:
+                    raise ValueError("TickTick returned a different task.")
+                if not row.get("projectId"):
+                    if not row.get("deleted"):
+                        raise ValueError("TickTick returned a different task.")
+                    row = dict(row, projectId=project_id)
+            checked[project_id] = row
+        return checked[project_id]
+
+    for project_id in (pid, alternate):
+        row = get_at(project_id)
+        if row:
+            if not row.get("deleted"):
+                return row
+            tombstone = row
+    for summary in read("task", "filter", "--status", "0"):
+        if summary.get("id") == rid:
+            row = get_at(summary.get("projectId"))
+            if row:
+                if not row.get("deleted"):
+                    return row
+                tombstone = row
+
+    # Search and date indexes can lag a list move. Verify list membership by
+    # the stable task ID and the containing project (ignoring old copies).
+    project_ids = [p["id"] for p in read("project", "list")]
+    members = {}
+    for project_id in dict.fromkeys([*project_ids, *checked]):
+        try:
+            data = read("project", "data", project_id)
+        except subprocess.CalledProcessError as exc:
+            if "404" not in str(exc.stderr):
+                raise
+            continue
+        for row in data.get("tasks", []):
+            if row.get("id") != rid or row.get("projectId") != project_id:
+                continue
+            if row.get("deleted"):
+                tombstone = row
+                continue
+            detail = get_at(project_id)
+            if detail:
+                if not detail.get("deleted"):
+                    return detail
+                tombstone = detail
+                continue
+            members[project_id] = row
+    if len(members) == 1:
+        return next(iter(members.values()))
+    if members:
+        raise ValueError("TickTick has not confirmed the task list yet.")
+    if tombstone:
+        return tombstone
+    raise ValueError("Task not found in TickTick.")
+
+
+def verified_result(row, op):
+    return {"id": row["id"], "operation": op, "pid": row["projectId"],
+            "remoteModified": row.get("modifiedTime"), "remoteVersion": version(row)}
+
+
+def check_edit_state(row, op, req):
+    if "history" not in req:
+        if row.get("deleted") or row.get("status") != 0:
+            raise ValueError("The task was closed or deleted in TickTick.")
+        return
+    history = req["history"]
+    if (not isinstance(history, dict) or "completedTime" not in history or not req.get("version")
+            or op not in ("update", "delete", "unschedule") or row.get("status") != 2
+            or row.get("deleted") or row.get("repeatFlag") or req.get("repeatFlag")
+            or history["completedTime"] != row.get("completedTime")):
+        raise ValueError("Task history changed in TickTick. Review the entry again.")
+
+
+def finish_fields(read, row, op, req, tz):
+    """Field update precedes the project move. The same receipt resumes either step."""
+    check_edit_state(row, op, req)
+    if not matches(row, op, req, tz):
+        raise ValueError("TickTick returned different values. Refresh the snapshot before retrying.")
+    target = req.get("targetPid") if op == "update" else None
+    if target and row["projectId"] != target:
+        if row["projectId"] != req["pid"]:
+            raise ValueError("The task changed in TickTick. Check the list.")
+        if row.get("repeatFlag") and req.get("series") is not True:
+            raise ValueError("Choose an action for the entire series.")
+        read("task", "move", "--from", row["projectId"], "--to", target, "--task", row["id"])
+        row = locate(read, row["id"], target, req["pid"])
+        check_edit_state(row, op, req)
+        if row["projectId"] != target or not matches(row, op, req, tz):
+            raise ValueError("TickTick has not confirmed the move to the list yet.")
+    return verified_result(row, op)
+
+
+def deleted(read, pid, rid, active_before):
+    try:
+        item = read("task", "get", pid, rid)
+    except subprocess.CalledProcessError as exc:
+        if "404" in str(exc.stderr):
+            return True
+        if active_before:
+            tasks = read("project", "data", pid)["tasks"]
+            return all(t["id"] != rid for t in tasks)
+        raise
+    return bool(item.get("deleted"))
+
+
+def complete_lesson(req, read, cli, tz):
+    """The complete endpoint addresses the live task, never a forecast occurrence."""
+    pid, rid = req["pid"], req["id"]
+    start = stamp(req["start"], tz)
+    if not start or not req["title"]:
+        raise ValueError("This lesson has no linked task.")
+    STORE.mkdir(mode=0o700, parents=True, exist_ok=True)
+    token = str(uuid.UUID(req["request"]))
+    receipt = STORE / ("lesson-" + token + ".json")
+    with (STORE / "actions.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if receipt.exists():
+            return json.loads(receipt.read_text())
+        try:
+            row = read("task", "get", pid, rid)
+        except subprocess.CalledProcessError as exc:
+            if "404" not in str(exc.stderr):
+                raise
+            return {"message": "The task is no longer available in TickTick."}
+        if row.get("projectId") != pid or row.get("id") != rid:
+            raise ValueError("TickTick returned a different task.")
+        if (stamp(row.get("startDate") or row.get("dueDate"), tz) != start
+                or row.get("title") != req["title"] or row.get("deleted")):
+            return {"message": "The linked task changed. Your lesson result was saved separately."}
+        if row.get("status") == 2:
+            result = {"message": "The task was already completed in TickTick."}
+        elif row.get("status") == 0:
+            subprocess.run([cli, "task", "complete", pid, rid], capture_output=True,
+                           text=True, check=True, timeout=45)
+            result = {"message": "Task completed in TickTick."}
+        else:
+            return {"message": "The task is no longer active in TickTick."}
+        write_json(receipt, result)
+        return result
+
+
+def calendar_edit(op, req, read, cli, tz):
+    STORE.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if op not in ("metadata","inspect","create","update","unschedule","delete","move","series-edit"):
+        raise ValueError("Unknown calendar action.")
+    pid=req["pid"]
+    def live():
+        row = locate(read, req["id"], pid, req.get("targetPid"))
+        if op not in ("inspect", "move") and row["projectId"] != pid:
+            raise ValueError("The task changed in TickTick. Check the list.")
+        return row
+    with (STORE/"actions.lock").open("a") as lock:
+        fcntl.flock(lock,fcntl.LOCK_EX)
+        if op=="create" and "duplicateOf" in req:
+            from .calendar_duplicate import duplicate_task
+            return duplicate_task(req, read, tz, STORE)
+        if op=="series-edit":
+            from .calendar_series import edit_series
+            return edit_series(req, read, tz, STORE)
+        if op=="metadata":
+            from .calendar_metadata import edit_metadata
+            return edit_metadata(req, read, STORE)
+        if op=="inspect":
+            current=live()
+            data=form(current,tz)
+            data.update(status=current.get("status"),deleted=bool(current.get("deleted")),
+                        tags=current.get("tags") or [],parent=current.get("parentId"),
+                        completedTime=current.get("completedTime"))
+            children=set(current.get("childIds") or [])
+            if not data["deleted"] and current.get("status") == 0:
+                project=read("project","data",current["projectId"])
+                children.update(t["id"] for t in project.get("tasks",[]) if t.get("parentId")==current["id"])
+            data["children"]=len(children)
+            return data
+        token=str(uuid.UUID(req["request"]))
+        receipt=STORE/(token+".json")
+        fingerprint=hashlib.sha256(json.dumps(req,sort_keys=True).encode()).hexdigest()
+        row=None
+        if receipt.exists():
+            saved=json.loads(receipt.read_text())
+            if not saved.get("pending"):
+                return saved
+            retry_unchanged=False
+            if (saved.get("op") == op and saved.get("pid") == pid
+                    and saved.get("fingerprint",fingerprint) == fingerprint
+                    and (op == "create" or saved.get("id") == req["id"])):
+                rid = saved.get("id")
+                verified = None
+                if op == "delete":
+                    confirmed = deleted(read,pid,rid,saved.get("activeBefore"))
+                    if not confirmed and "history" in req and saved.get("fingerprint")==fingerprint:
+                        current = live()
+                        check_edit_state(current, op, req)
+                        retry_unchanged = saved.get("beforeVersion")==version(current)
+                        if retry_unchanged:
+                            row=current
+                elif op == "create" and not rid:
+                    found = read("task","search",req["title"].strip(),"--projects",pid,"--status","0")
+                    candidates = [t for t in found if matches(t,op,req,tz)]
+                    confirmed = len(candidates) == 1
+                    rid = candidates[0]["id"] if confirmed else None
+                    if confirmed:
+                        verified = locate(read, rid, pid)
+                        confirmed = verified["projectId"] == pid and matches(verified, op, req, tz)
+                else:
+                    current=locate(read,rid,pid,req.get("targetPid"))
+                    verified=current
+                    check_edit_state(current, op, req)
+                    confirmed = matches(current,op,req,tz)
+                    if ("history" in req and req.get("targetPid") and current["projectId"]==pid
+                            and saved.get("beforeVersion")!=version(current)):
+                        raise ValueError("Task history changed in TickTick. Check the list again.")
+                    if current["projectId"] not in (pid, req.get("targetPid")) and op != "move":
+                        raise ValueError("The task changed in TickTick. Check the list.")
+                    if op in ("move","update","unschedule") and not confirmed:
+                        # These operations set absolute values. Repeat only the
+                        # original wire request when its full before-image still
+                        # matches. A competing edit or an ambiguous create/delete
+                        # must remain visible for reconciliation.
+                        retry_unchanged=(saved.get("fingerprint")==fingerprint
+                                         and saved.get("beforeVersion")==version(current)
+                                         and (op=="move" or current["projectId"]==pid))
+                        if retry_unchanged:
+                            row=current
+                if confirmed:
+                    result = (finish_fields(read,verified,op,req,tz) if verified is not None
+                              else {"id":rid,"operation":op})
+                    write_json(receipt,result)
+                    return result
+            if not retry_unchanged:
+                raise ValueError("The previous change is awaiting confirmation. Refresh the calendar and check the task.")
+        if row is None and op!="create":
+            row=live()
+        if row:
+            check_edit_state(row, op, req)
+        if op=="move":
+            current=form(row,tz)
+            delta=req["delta"]
+            if type(delta) is not int or not delta or abs(delta)>7*1440:
+                raise ValueError("Invalid interval for the move.")
+            if (row.get("deleted") or row.get("status")!=0 or current["allDay"]!=req["allDay"]
+                    or current["repeatFlag"]!=req["rule"]
+                    or (current["start"] or current["end"])!=stamp(req["start"],tz)
+                    or (current["end"] or current["start"])!=stamp(req["end"],tz)):
+                raise ValueError("The task changed in TickTick. Refresh the calendar.")
+            if current["series"] and req.get("series") is not True:
+                raise ValueError("Confirm moving the entire series.")
+            offset=timedelta(minutes=delta)
+            base=datetime.fromisoformat(current["start"] or current["end"])
+            if current["allDay"] and delta%1440:
+                raise ValueError("Move all-day tasks by whole days.")
+            if ";BY" in current["repeatFlag"].upper() and base.date()!=(base+offset).date():
+                raise ValueError("The recurrence rule determines the days for this series.")
+            args=["task","update",row["id"],"--project",row["projectId"]]
+            for key,flag in (("start","--start-date"),("end","--due-date")):
+                if current[key]:
+                    args.extend((flag,(datetime.fromisoformat(current[key])+offset).isoformat()))
+            write_json(receipt,dict(pending=True,op=op,pid=pid,id=row["id"],
+                                    beforeVersion=version(row),fingerprint=fingerprint))
+            read(*args)
+            verified=locate(read,row["id"],row["projectId"],pid)
+            if not matches(verified,op,req,tz):
+                raise ValueError("The move is awaiting confirmation. Refresh the calendar.")
+            result=verified_result(verified,op)
+            write_json(receipt,result)
+            return result
+        if row and req.get("version")!=version(row):
+            raise ValueError("The task changed in TickTick. Reopen the editor.")
+        if row and row.get("repeatFlag") and req.get("series") is not True:
+            raise ValueError("Choose an action for the entire series.")
+        if op=="delete":
+            if req.get("confirmedId")!=row["id"]:
+                raise ValueError("Confirm deletion of the selected task.")
+            # Children can be affected by a parent deletion. Preserve the project snapshot.
+            project=read("project","data",pid)
+            kids=[t for t in project.get("tasks",[]) if t.get("parentId")==row["id"]]
+            if kids or row.get("childIds"):
+                if not req.get("includeChildren"):
+                    raise ValueError("This task has subtasks. Confirm that you want to delete them too.")
+            write_json(STORE/(token+"-before-delete.json"),dict(task=row,project=project))
+            active_before=any(t["id"]==row["id"] for t in project.get("tasks",[]))
+            write_json(receipt,dict(pending=True,op=op,pid=pid,id=row["id"],activeBefore=active_before,
+                                    beforeVersion=version(row),fingerprint=fingerprint))
+            subprocess.run([cli,"task","delete",pid,row["id"]],capture_output=True,check=True,timeout=45)
+            if not deleted(read,pid,row["id"],active_before):
+                raise ValueError("TickTick has not confirmed deletion yet.")
+            result={"id":row["id"],"operation":op}
+        else:
+            args=["task","create"] if op=="create" else ["task","update",row["id"]]
+            args+=["--project",pid]
+            if op=="unschedule":
+                args+=["--start-date","null","--due-date","null","--reminders","","--no-all-day"]
+                if row.get("repeatFlag"):args+=["--repeat",""]
+            else:
+                title=req["title"].strip()
+                if not title or req["priority"] not in (0,1,3,5):raise ValueError("Check the title and priority.")
+                start=stamp(req["start"],tz)
+                end=stamp(req["end"],tz)
+                old=form(row,tz) if row else {}
+                undated=(op=="update" and not start and not end and not old["start"] and not old["end"])
+                if not undated and (not start or not end or end<start):
+                    raise ValueError("The end must be at or after the start.")
+                if title!=old.get("title"):args+=["--title",title]
+                if req["priority"]!=old.get("priority"):args+=["--priority",str(req["priority"])]
+                if req["body"]!=old.get("body",""):args+=["--desc" if row and row.get("kind")=="CHECKLIST" else "--content",req["body"]]
+                task_zone=req.get("timeZone") or (row or {}).get("timeZone") or str(tz)
+                if "timeZone" in req:
+                    try:
+                        ZoneInfo(req["timeZone"])
+                    except (ValueError, TypeError, ZoneInfoNotFoundError):
+                        raise ValueError("Check the time zone.")
+                if not undated and (not row or task_zone!=old["timeZone"] or start!=(old["start"] or old["end"]) or end!=(old["end"] or old["start"]) or req["allDay"]!=old["allDay"]):
+                    args+=["--start-date",start,"--due-date",end,"--time-zone",task_zone]
+                    if req["allDay"]:args+=["--all-day"]
+                    elif row:args+=["--no-all-day"]
+                    if "history" not in req and "reminders" not in req and not req["allDay"] and (not row or old["allDay"] and not old["reminders"]):
+                        args+=["--reminders","TRIGGER:PT0S"]
+                if "reminders" in req:
+                    reminders=req["reminders"]
+                    if not isinstance(reminders,list) or any(not isinstance(r,str) or not r.startswith("TRIGGER:") or "," in r for r in reminders):
+                        raise ValueError("Check the reminder time.")
+                    if not row or sorted(reminders)!=sorted(old["reminders"]):
+                        args+=["--reminders",",".join(reminders)]
+                if "repeatFlag" in req:
+                    rule=req["repeatFlag"]
+                    if rule!=old.get("repeatFlag",""):
+                        if rule not in ("","RRULE:FREQ=DAILY","RRULE:FREQ=WEEKLY","RRULE:FREQ=MONTHLY","RRULE:FREQ=YEARLY"):
+                            raise ValueError("Check the recurrence rule.")
+                        args+=["--repeat",rule]
+                if not row:
+                    existing=read("task","search",title,"--projects",pid,"--status","0")
+                    if any(t["title"]==title and stamp(t.get("startDate"),tz)==start for t in existing):
+                        raise ValueError("This task already exists in this list at this time.")
+            fields_done = row is not None and matches(row,op,req,tz)
+            pending=dict(pending=True,op=op,pid=pid,id=row["id"] if row else None,fingerprint=fingerprint)
+            if row:
+                pending["beforeVersion"]=version(row)
+            write_json(receipt,pending)
+            if not fields_done:
+                response=read(*args)
+                rid=row["id"] if row else response["id"]
+                if not row:
+                    write_json(receipt,dict(pending,id=rid))
+                row=locate(read,rid,pid,req.get("targetPid"))
+            result=finish_fields(read,row,op,req,tz)
+        write_json(receipt,result)
+        return result

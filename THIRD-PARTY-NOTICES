@@ -1,0 +1,3 @@
+Mellorin for Obsidian includes markdown-it 15.0.3 in its plugin vendor directory.
+The accompanying MIT license is shipped in .obsidian/plugins/jery-study-desk/vendor/markdown-it-LICENSE.
+The Obsidian host and external CLI tools are installed separately.

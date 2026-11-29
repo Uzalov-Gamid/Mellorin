@@ -1,0 +1,28 @@
+Copyright (c) 2026 Gamid Uzalov. All rights reserved.
+
+This software and its source code are proprietary. The source is published
+for viewing only. No license is granted. Without prior written permission from
+the copyright holder you may not use, run, copy, modify, merge, publish,
+distribute, sublicense, sell, host as a service, create derivative works from,
+or use the software to train or fine-tune machine learning models, for
+commercial or non-commercial purposes.
+
+Viewing and forking on GitHub are governed by GitHub's Terms of Service; this
+notice does not restrict the rights GitHub grants under them.
+
+Versions published before this notice under the MIT License (including the
+tags mvp and v0.1.0) remain available under that license; this notice does not
+revoke rights already granted.
+
+Third-party dependencies and materials remain subject to their own licenses.
+See THIRD-PARTY-NOTICES.
+
+To request permission, contact the copyright holder through
+https://github.com/Uzalov-Gamid.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. TO THE MAXIMUM EXTENT
+PERMITTED BY APPLICABLE LAW, THE COPYRIGHT HOLDER SHALL NOT BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY ARISING FROM, OUT OF OR IN CONNECTION WITH
+THE SOFTWARE OR ITS USE.

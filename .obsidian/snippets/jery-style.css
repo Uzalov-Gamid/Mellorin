@@ -1,0 +1,315 @@
+/* ============================================================
+   JERY — оформление MainStorage
+   Надстройка поверх темы Astronaut (houston: obsidian/Astronaut).
+   Светлый режим — палитра astronaut-light, тёмный — холодная тёмная.
+   Правится руками: всё настраиваемое собрано в блоке «Переменные».
+   Чтобы выключить: Настройки → Внешний вид → Фрагменты CSS → jery-style.
+   ============================================================ */
+
+/* ---------- 1. Шрифты ---------- */
+
+/* SF Mono везде, как в терминале (Ghostty) */
+body {
+  --font-text-override: "SF Mono", "SFMono-Regular", "Menlo", monospace !important;
+  --font-interface-override: "SF Mono", "SFMono-Regular", "Menlo", monospace !important;
+  --font-monospace-override: "SF Mono", "SFMono-Regular", "Menlo", monospace !important;
+}
+
+/* ---------- 2. Палитра: холодная тёмная ---------- */
+
+.theme-dark {
+  --jery-bg:          #16181d;
+  --jery-bg-alt:      #1b1e24;
+  --jery-bg-side:     #121418;
+  --jery-surface:     #1d2027;
+  --jery-border:      #272b33;
+  --jery-text:        #dce1e8;
+  --jery-muted:       #9aa4b2;
+  --jery-faint:       #69727f;
+  --jery-head:        #eaeef4;
+  --jery-accent:      #5e9fd4;
+  --jery-accent-soft: #7ab4e3;
+
+  --background-primary:       var(--jery-bg);
+  --background-primary-alt:   var(--jery-bg-alt);
+  --background-secondary:     var(--jery-bg-side);
+  --background-secondary-alt: #0f1115;
+  --background-modifier-border:        var(--jery-border);
+  --background-modifier-border-hover:  #333944;
+  --background-modifier-hover:         rgba(94, 159, 212, 0.08);
+
+  --text-normal:       var(--jery-text);
+  --text-muted:        var(--jery-muted);
+  --text-faint:        var(--jery-faint);
+  --text-accent:       var(--jery-accent);
+  --text-accent-hover: var(--jery-accent-soft);
+  --text-selection:    rgba(94, 159, 212, 0.25);
+  --text-highlight-bg: rgba(94, 159, 212, 0.22);
+
+  --interactive-accent:       var(--jery-accent);
+  --interactive-accent-hover: var(--jery-accent-soft);
+
+  --code-background: var(--jery-surface);
+  --code-normal:     #c9d3e0;
+  --hr-color:        var(--jery-border);
+  --blockquote-border-color: var(--jery-accent);
+
+  --h1-color: var(--jery-head);
+  --h2-color: var(--jery-head);
+  --h3-color: var(--jery-head);
+  --h4-color: #c8d2de;
+  --h5-color: var(--jery-muted);
+  --h6-color: var(--jery-muted);
+}
+
+/* Светлый режим — палитра astronaut-light: цвета берутся из темы Astronaut */
+.theme-light {
+  --jery-border:      var(--aa-sand);
+  --jery-text:        var(--aa-ink);
+  --jery-muted:       var(--aa-stone);
+  --jery-faint:       var(--aa-ash);
+  --jery-head:        var(--aa-espresso);
+  --jery-accent:      var(--aa-emerald);
+  --jery-accent-soft: var(--aa-pine);
+}
+
+/* ---------- 3. Типографика и ширина текста ---------- */
+
+body {
+  --font-text-size: 17px;
+  --line-height-normal: 1.65;
+  --line-width: 42rem;        /* ширина колонки текста */
+  --line-width-wide: 56rem;   /* таблицы и широкие блоки */
+  --max-width: 92%;
+  --table-width: var(--line-width-wide);
+}
+
+.markdown-preview-view,
+.markdown-source-view.mod-cm6 .cm-content {
+  line-height: 1.65;
+}
+
+/* Заголовки: видимая иерархия, а не пять почти одинаковых строк */
+.markdown-preview-view h1, .cm-header-1 { font-size: 1.85em; font-weight: 650; letter-spacing: -0.02em; line-height: 1.25; }
+.markdown-preview-view h2, .cm-header-2 { font-size: 1.42em; font-weight: 620; letter-spacing: -0.01em; margin-top: 2em; }
+.markdown-preview-view h3, .cm-header-3 { font-size: 1.16em; font-weight: 650; margin-top: 1.6em; }
+.markdown-preview-view h4, .cm-header-4 { font-size: 1.0em;  font-weight: 650; text-transform: uppercase; letter-spacing: 0.06em; color: var(--jery-muted); }
+
+/* Тонкая линия под H2 — разделяет секции конспекта */
+.markdown-preview-view h2 {
+  padding-bottom: 0.25em;
+  border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.markdown-preview-view p { margin-block: 0.9em; }
+.markdown-preview-view li { margin-block: 0.3em; }
+strong { color: var(--jery-head); font-weight: 640; }
+
+/* ---------- 4. Callouts ---------- */
+/* Цвета под блоки из learning-format.md */
+
+.theme-dark {
+  --callout-question: 196, 158, 82;   /* Проверка себя — приглушённое золото */
+  --callout-success:  104, 176, 138;  /* Ответы */
+  --callout-tip:       94, 159, 212;  /* Как спросят на собесе */
+  --callout-warning:  205, 145,  90;  /* Ловушки */
+  --callout-note:     122, 132, 146;
+  --callout-example:  150, 140, 190;
+  --callout-quote:    130, 140, 152;
+}
+
+.callout {
+  border-radius: 8px;
+  border: 1px solid rgba(var(--callout-color), 0.22);
+  border-left: 3px solid rgba(var(--callout-color), 0.85);
+  background-color: rgba(var(--callout-color), 0.07);
+  padding: 0.85em 1em;
+  margin-block: 1.4em;
+}
+
+.callout-title {
+  font-family: var(--font-interface);
+  font-size: 0.9em;
+  font-weight: 620;
+  letter-spacing: 0.01em;
+  align-items: center;
+}
+
+/* Свёрнутый callout должен выглядеть нажимаемым */
+.callout.is-collapsed {
+  background-color: rgba(var(--callout-color), 0.05);
+}
+.callout.is-collapsed .callout-title:hover {
+  color: rgb(var(--callout-color));
+}
+.callout[data-callout-fold] .callout-title { cursor: pointer; }
+.callout-fold { opacity: 0.75; }
+
+/* Вопросы внутри «Проверки себя» — с воздухом между пунктами */
+.callout[data-callout="question"] .callout-content li,
+.callout[data-callout="question"] .callout-content p { margin-block: 0.55em; }
+
+/* ---------- 5. Встраивания (лабы тянут «Практику» из конспектов) ---------- */
+
+.markdown-embed {
+  border: 1px solid var(--background-modifier-border);
+  border-left: 3px solid var(--jery-accent);
+  border-radius: 8px;
+  background-color: var(--background-primary-alt);
+  padding: 0.2em 1em 0.6em;
+  margin-block: 0.8em;
+}
+.markdown-embed-title {
+  font-family: var(--font-interface);
+  font-size: 0.78em;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: var(--text-faint);
+  padding-top: 0.6em;
+}
+.markdown-embed-link { color: var(--text-faint); }
+.markdown-embed-link:hover { color: var(--jery-accent); }
+
+/* ---------- 6. Properties (шапка конспекта) ---------- */
+
+.metadata-container {
+  background-color: var(--background-primary-alt);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 8px;
+  padding: 0.6em 0.9em;
+  margin-bottom: 1.6em;
+}
+.metadata-property-key {
+  font-family: var(--font-monospace);
+  font-size: 0.78em;
+  letter-spacing: 0.02em;
+  color: var(--text-faint);
+  text-transform: lowercase;
+}
+.metadata-property-value { font-family: var(--font-interface); font-size: 0.88em; }
+.metadata-add-button { opacity: 0.35; }
+.metadata-add-button:hover { opacity: 1; }
+
+/* ---------- 7. Таблицы и Bases ---------- */
+
+.markdown-preview-view table, .bases-table {
+  font-family: var(--font-interface);
+  font-size: 0.88em;
+  border-collapse: collapse;
+}
+.markdown-preview-view th {
+  font-size: 0.76em;
+  font-weight: 640;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: var(--text-faint);
+  border-bottom: 1px solid var(--background-modifier-border);
+  text-align: left;
+}
+.markdown-preview-view td { border-bottom: 1px solid var(--background-modifier-border); }
+.markdown-preview-view tbody tr:hover { background-color: var(--background-modifier-hover); }
+
+/* ---------- 8. Код ---------- */
+
+.markdown-preview-view pre {
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 8px;
+  padding: 0.9em 1em;
+  font-size: 0.86em;
+  line-height: 1.55;
+}
+code {
+  font-size: 0.87em;
+  border-radius: 4px;
+}
+.theme-dark :not(pre) > code {
+  background-color: rgba(94, 159, 212, 0.11);
+  color: #b8cfe4;
+  padding: 0.12em 0.36em;
+}
+
+/* ---------- 9. Ссылки, теги, цитаты ---------- */
+
+.internal-link {
+  color: var(--jery-accent);
+  text-underline-offset: 3px;
+}
+.internal-link:hover { text-decoration-color: var(--jery-accent); }
+.theme-dark .internal-link { text-decoration-color: rgba(94, 159, 212, 0.3); }
+.internal-link.is-unresolved { color: var(--link-unresolved-color, #a06a6a); opacity: 0.75; }
+
+.tag {
+  font-family: var(--font-interface);
+  font-size: 0.74em;
+  font-weight: 560;
+  letter-spacing: 0.03em;
+  padding: 0.16em 0.55em;
+  border-radius: 20px;
+  background-color: var(--tag-background);
+  color: var(--tag-color);
+  border: none;
+}
+
+blockquote {
+  font-style: normal;
+  color: var(--text-muted);
+  padding-left: 1.1em;
+}
+
+hr { border-color: var(--background-modifier-border); margin-block: 2.2em; }
+
+/* ---------- 10. Чекбоксы (лабы) ---------- */
+
+input[type="checkbox"] {
+  --checkbox-size: 16px;
+  border-color: var(--background-modifier-border-hover);
+}
+input[type="checkbox"]:checked { background-color: var(--jery-accent); border-color: var(--jery-accent); }
+.task-list-item.is-checked { color: var(--text-faint); }
+.task-list-item.is-checked .task-list-item-checkbox + * { text-decoration: line-through; }
+
+/* ---------- 11. Интерфейс: боковая панель, вкладки ---------- */
+
+.nav-file-title, .nav-folder-title {
+  font-size: 0.88em;
+  border-radius: 6px;
+}
+.theme-dark .nav-file-title.is-active {
+  background-color: rgba(94, 159, 212, 0.15) !important;
+  color: var(--jery-accent-soft);
+}
+.workspace-tab-header.is-active .workspace-tab-header-inner {
+  background-color: var(--background-primary-alt);
+}
+.inline-title {
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+.view-header-title { font-family: var(--font-interface); font-size: 0.9em; }
+
+/* Keep native scrolling and gestures while hiding the scrollbar tracks. */
+html, body, body * { scrollbar-width: none !important; scrollbar-gutter: auto !important; }
+::-webkit-scrollbar { display: none !important; width: 0 !important; height: 0 !important; }
+
+/* ---------- 12. Граф ---------- */
+
+.theme-dark .graph-view.color-fill { color: #4a7fa8; }
+.theme-dark .graph-view.color-fill-focused { color: var(--jery-accent); }
+.theme-dark .graph-view.color-line { color: #242830; }
+.graph-view.color-text { color: var(--text-muted); }
+
+/* Внешние ссылки в MainStorage */
+.external-link {background-image:none!important}
+.external-link:not(.jd-link,.jd-review-tile){padding-inline-end:0}
+
+/* MainStorage uses visible labels and accessible names instead of hover tips. */
+body .tooltip { display: none !important; }
+
+/* Keep the bottom of the workspace clear. */
+body .app-container .status-bar { display: none !important; }
+
+/* Obsidian adds half a viewport to the reading sizer to allow scrolling past the text. */
+.markdown-reading-view > .markdown-preview-view > .markdown-preview-sizer {
+  padding-block-end: 0 !important;
+}
