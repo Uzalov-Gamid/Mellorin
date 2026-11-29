@@ -17,6 +17,27 @@ const forms={
   "stay up late":["stay up"],"half past":["half past seven"]
 };
 const norm=s=>s.normalize("NFC").toLowerCase().replace(/’/g,"'").trim().replace(/\s+/g," ").replace(/[.!?]+$/,"");
+// Dictionary comparison signs separate words; they are not part of their spelling.
+const comparisonSign=/[↔⇔→←≠]/u;
+const spokenEnglish=text=>text.replace(/[↔⇔→←≠]/gu," ").replace(/\s+/g," ").trim();
+function matchesAnswer(value,expected){
+  if(!comparisonSign.test(expected))return norm(value)===norm(expected);
+  return norm(spokenEnglish(value))===norm(spokenEnglish(expected));
+}
+// Glossary notes can include the English answer after the translation.
+function quizMeaning(meaning){
+  const gloss=meaning.split(";")[0].replace(/\([^()]*[a-z][^()]*\)/gi,"");
+  const latin=gloss.search(/[a-z]/i);
+  if(latin<0)return gloss.trim();
+  return gloss.slice(0,latin).split(/[:]|\s+[—–]\s+|[.!?]\s+/)[0]
+    .replace(/[\s~`(,=—–:]+$/g,"").trim();
+}
+function wordVariants(base){
+  const sides=base.split(/([↔⇔→←≠])/u);
+  if(sides.length!==3)return base.split(/\s*\/\s*/).filter(Boolean);
+  return sides[0].split("/").flatMap(left=>sides[2].split("/").map(right=>
+    [left.trim(),sides[1],right.trim()].join(" ")));
+}
 const escapeReg=s=>s.replace(/[.*+?^${}()|[\]\\]/g,"\\$&");
 const masteryMark=/\s*<!-- mastery (\d{1,3}) -->/;
 function parsed(line){
@@ -141,17 +162,18 @@ async function buildDeck(vault,today,mode="test",excludedKeys=[],activeKeys=[]){
   const sources=(await Promise.all(notes.map(async f=>originalSentences(await vault.cachedRead(f)).map(sentence=>({sentence,path:f.path}))))).flat();
   return selected.map(w=>{
     const base=w.key.replace(/\([^)]*\)/g," ").replace(/\s+/g," ").trim()||w.key;
-    const answers=base.split(/\s*\/\s*/).filter(Boolean);
+    const answers=wordVariants(base);
     const word=answers[0]||base;
     const choices=[...new Set([...answers,...(forms[word]||[])])].sort((a,b)=>b.length-a.length);
     const pattern=new RegExp("(?<![a-z'])("+choices.map(escapeReg).join("|")+")(?![a-z'])","i");
     const src=sources.find(s=>pattern.test(s.sentence));
     const sentence=src?.sentence||"";
     const gap=sentence.match(pattern)?.[0]||"";
-    const distractors=shuffled([...new Set(words.map(o=>o.meaning))].filter(x=>x!==w.meaning)).slice(0,3);
+    const meaning=quizMeaning(w.meaning);
+    const distractors=shuffled([...new Set(words.map(o=>quizMeaning(o.meaning)))].filter(x=>x&&x!==meaning)).slice(0,3);
     return {key:w.key,word,answers:answers.length?answers:[word],status:w.status,meaning:w.meaning,
       progress:w.progress,reviewState:{added:w.added,source:w.source},retention:Boolean(w.retention),
-      sentence,path:src?.path||"",gap,cloze:sentence.replace(pattern,"_____"),options:shuffled([w.meaning,...distractors])};
+      sentence,path:src?.path||"",gap,cloze:sentence.replace(pattern,"_____"),options:shuffled([meaning,...distractors])};
   });
 }
 function independent(answer){
@@ -242,6 +264,130 @@ async function commit(vault,s){
   await vault.process(journal,raw=>raw.includes(mark)?raw:raw+(raw.includes(heading)?"":heading)+summary+errorsText.map(t=>"  - "+t+"\n").join(""));
 }
 const {navigationKey}=require("./keyboard.js");
+// YouGlish widget 4.3 message protocol. Keep its remote code inside the player frame.
+const ygOrigin="https://youglish.com";
+const ygCommand={play:1,replay:2,pause:3,previous:4,next:5,move:6,speed:9};
+const ygEvent={error:1,results:20,track:21,caption:22,ready:40,state:41,speed:42};
+
+function videoExamples(aside,word,setIcon,preferences){
+  const win=aside.ownerDocument.defaultView;
+  const url=ygOrigin+"/pronounce/"+encodeURIComponent(word)+"/english";
+  const status=aside.createEl("small",{cls:"jv-video-count",attr:{role:"status"}});
+  const surface=aside.createDiv({cls:"jv-video-surface"});
+  const frame=surface.createEl("iframe",{attr:{title:"YouGlish examples for "+word,scrolling:"no",
+    sandbox:"allow-scripts allow-same-origin allow-presentation",
+    allow:"autoplay; encrypted-media; fullscreen 'none'"}});
+  const caption=aside.createEl("p",{cls:"jv-video-caption"});
+  const toolbar=aside.createDiv({cls:"jv-video-controls",attr:{role:"group","aria-label":"Video controls"}});
+  let id,total,track,ready,playbackFailed,playing,loadTimer;
+  function send(action,fields={}){
+    frame.contentWindow?.postMessage(JSON.stringify({source:"youglish",action,...fields}),ygOrigin);
+  }
+  function labelButton(button,label,icon){
+    button.setAttr("aria-label",label);
+    button.title=label;
+    if(setIcon)setIcon(button,icon);
+    else button.textContent=label;
+  }
+  function control(label,icon,handler){
+    const button=toolbar.createEl("button",{cls:"jd-button jv-video-control",attr:{type:"button"}});
+    labelButton(button,label,icon);
+    button.onclick=handler;
+    return button;
+  }
+  const previous=control("Previous example","skip-back",()=>send(ygCommand.previous));
+  const rewind=control("Back 5 seconds","rewind",()=>send(ygCommand.move,{delta:-5}));
+  const replay=control("Replay example","rotate-ccw",()=>send(ygCommand.replay));
+  const play=control("Play","play",()=>send(playing?ygCommand.pause:ygCommand.play));
+  const next=control("Next example","skip-forward",()=>send(ygCommand.next));
+  const filters=aside.createDiv({cls:"jv-video-settings"});
+  function picker(label,options){
+    const field=filters.createEl("label",{text:label});
+    const select=field.createEl("select",{attr:{"aria-label":label}});
+    for(const [value,text] of options)select.createEl("option",{text,attr:{value:String(value)}});
+    return select;
+  }
+  const rates=[0.25,0.5,0.75,1,1.25,1.5,1.75,2];
+  const speed=picker("Playback speed",rates.map(rate=>[rate,rate+"×"]));
+  const accent=picker("Accent",[["all","All accents"],["us","US"],["uk","UK"],["aus","Australia"],
+    ["ca","Canada"],["ie","Ireland"],["sco","Scotland"],["nz","New Zealand"]]);
+  accent.value=preferences.accent;
+  speed.onchange=()=>{preferences.speed=Number(speed.value);send(ygCommand.speed,{speed:preferences.speed});};
+  accent.onchange=()=>{preferences.accent=accent.value;load();};
+  aside.createEl("a",{cls:"jd-link",text:"Powered by YouGlish.com",href:url,attr:{target:"_blank",rel:"noopener noreferrer"}});
+  function refresh(){
+    const canNavigate=ready||playbackFailed;
+    previous.disabled=!(canNavigate&&track>1);
+    next.disabled=!(canNavigate&&track>0&&track<total);
+    for(const control of [play,rewind,replay,speed])control.disabled=!ready;
+    if(total>0)status.textContent="Example "+(track||1)+" of "+total.toLocaleString("en-US");
+  }
+  function load(){
+    id="mellorin-"+crypto.randomUUID();
+    ready=false;playbackFailed=false;playing=false;total=0;track=0;
+    labelButton(play,"Play","play");
+    speed.value=String(preferences.speed);
+    status.textContent="Loading examples…";caption.empty();refresh();
+    win.clearTimeout(loadTimer);
+    loadTimer=win.setTimeout(()=>{if(!ready&&!total)status.textContent="YouGlish did not respond. Reopen the player to retry.";},20000);
+    frame.src=url+"/"+accent.value+"/emb=1&e_id="+id+"&e_comp=0&e_start=1&e_hidepwdby=1&e_bg_color=%23000000&e_partbg_color=%23000000";
+  }
+  function onMessage(event){
+    if(event.source!==frame.contentWindow||event.origin!==ygOrigin||typeof event.data!=="string")return;
+    let data;
+    try{data=JSON.parse(event.data);}catch{return;}
+    if(data?.wid!==id)return;
+    switch(data.action){
+      case ygEvent.results:
+        win.clearTimeout(loadTimer);
+        total=Number(data.totalResult)||0;
+        refresh();
+        if(!total)status.textContent="No examples found.";
+        break;
+      case ygEvent.track:
+        track=Number(data.trackNumber)||1;
+        refresh();
+        break;
+      case ygEvent.ready:
+        win.clearTimeout(loadTimer);
+        ready=true;refresh();
+        if(preferences.speed!==1)send(ygCommand.speed,{speed:preferences.speed});
+        break;
+      case ygEvent.state:
+        playing=[1,3].includes(Number(data.state));
+        labelButton(play,playing?"Pause":"Play",playing?"pause":"play");
+        break;
+      case ygEvent.speed:
+        if(rates.includes(Number(data.speed)))speed.value=String(data.speed);
+        break;
+      case ygEvent.caption:{
+        if(typeof data.caption!=="string")break;
+        let text=data.caption;
+        try{text=decodeURIComponent(text);}catch{/* An unencoded caption may contain a literal percent sign. */}
+        caption.empty();
+        text.split(/(\[\[\[[\s\S]*?\]\]\])/).forEach(part=>{
+          if(part.startsWith("[[["))caption.createEl("mark",{text:part.slice(3,-3)});
+          else caption.appendText(part);
+        });
+        break;
+      }
+      case ygEvent.error:
+        win.clearTimeout(loadTimer);
+        ready=false;playbackFailed=true;refresh();
+        status.textContent=total>1?"Playback unavailable. Try another example.":"Playback unavailable.";
+        break;
+    }
+  }
+  win.addEventListener("message",onMessage);
+  // Obsidian can remove the whole lesson when it closes a pane or reloads the plugin.
+  const removal=new win.MutationObserver(()=>{
+    if(frame.isConnected)return;
+    removal.disconnect();win.clearTimeout(loadTimer);win.removeEventListener("message",onMessage);
+  });
+  removal.observe(aside.ownerDocument.body,{childList:true,subtree:true});
+  load();
+}
+
 function vocabularyKeys(root){
   function handle(e){
     if(!root.classList.contains("jv-session")||e.defaultPrevented||e.isComposing||e.ctrlKey||e.metaKey)return;
@@ -255,6 +401,9 @@ function vocabularyKeys(root){
     else if(e.altKey||e.shiftKey)return;
     else if(editing){
       if(key==="Escape")action=()=>{panel.tabIndex=-1;panel.focus();};
+    }else if(panel.classList.contains("jv-card-mode")&&["KeyT","KeyN"].includes(e.code)){
+      const button=panel.querySelector(e.code==="KeyT"?".jv-flip":".jv-next");
+      if(button)action=()=>{if(!e.repeat)button.click();};
     }else if(key==="i"){
       const input=panel.querySelector(".jv-answer input");if(input)action=()=>input.focus();
     }else if(["h","j","k","l"].includes(key)){
@@ -308,12 +457,27 @@ module.exports=({btn,day,Notice,setIcon})=>({
     let selectedMode=saved?.mode||"test";
     let promptLanguage="en";
     let practice=false;
+    let examplesOpen=false;
+    const videoPreferences={speed:1,accent:"all"};
     const get=()=>practice?structuredClone(app[TEST_DRAFT]||null):app.loadLocalStorage(KEY);
     const save=s=>{
       if(s?.practiceOnly)app[TEST_DRAFT]=structuredClone(s);
       else if(!s&&practice)delete app[TEST_DRAFT];
       else app.saveLocalStorage(KEY,s);
     };
+    for(const draft of [saved,app[TEST_DRAFT]]){
+      if(!draft||draft.finished||!Array.isArray(draft.answers))continue;
+      let corrected=false;
+      for(const answer of draft.answers){
+        if(answer.ok||answer.stage!==4)continue;
+        const card=draft.deck.find(w=>w.key===answer.key);
+        if(!card||!comparisonSign.test(card.word)||!matchesAnswer(answer.value,card.word))continue;
+        answer.ok=true;
+        if(draft.stage===4&&draft.deck[draft.order[draft.index]]?.key===card.key&&draft.feedback?.value===answer.value)draft.feedback.ok=true;
+        corrected=true;
+      }
+      if(corrected)save(draft);
+    }
     const workspace=lessonWorkspace(root,()=>paint());
     let dictionaryStatuses;
     function showStatus(card,word){
@@ -337,6 +501,7 @@ module.exports=({btn,day,Notice,setIcon})=>({
       root.empty();const s=get();
       const active=workspace.active(s);
       root.toggleClass("jv-session",active);
+      if(!active||s.stage!==0)examplesOpen=false;
       if(!active){
         dictionaryStatuses=undefined;
         const brief=root.createEl("section",{cls:"jv-deck-brief"});
@@ -387,7 +552,7 @@ module.exports=({btn,day,Notice,setIcon})=>({
           workspace.enter();
         }
         const test=practiceMenu(controls,app[TEST_DRAFT],()=>begin(true),setIcon,btn);
-        const start=btn(controls,s?"Continue lesson":"Start lesson",()=>begin(false),"mod-cta lesson-start");
+        const start=btn(controls,s?"Continue":"Start",()=>begin(false),"mod-cta lesson-start");
         test.disabled=!app[TEST_DRAFT]&&!preview?.length;
         start.disabled=!preview?.length;
         const stats=brief.createDiv({cls:"jv-deck-stats"});
@@ -436,7 +601,7 @@ module.exports=({btn,day,Notice,setIcon})=>({
       else if(s.mode==="flashcards")lessonSteps(header,["Flashcards","Match pairs","Summary"],s.stage===0?0:s.stage===5?2:1);
       const keys=header.createEl("details",{cls:"jv-key-help"});
       keys.createEl("summary",{text:"Keyboard shortcuts"});
-      keys.createEl("small",{text:"h ← · j ↓ · k ↑ · l → · Enter to select · Tab for next control · i to type · Esc to leave a field · Alt+R to replay audio"});
+      keys.createEl("small",{text:"h ← · j ↓ · k ↑ · l → · Enter to select · Tab for next control · i to type · Esc to leave a field · Alt+R to replay audio"+(s.stage===0?" · T to toggle translation · N or Enter on Next to reveal, then advance":"")});
       const body=root.createDiv({cls:"jv-session-body"});
       const back=workspace.footer({setIcon,leave:()=>{stopSpeech();practice=false;workspace.leave();},discard:s.finished?null:()=>{
         const current=get();
@@ -446,10 +611,10 @@ module.exports=({btn,day,Notice,setIcon})=>({
         }
         paint();
       }});
-      const update=fn=>{
+      const update=(fn,render=paint)=>{
         const fresh=get();
         if(!fresh||fresh.id!==s.id||fresh.step!==s.step||fresh.finished){paint();return;}
-        fn(fresh);fresh.step++;save(fresh);paint();
+        fn(fresh);fresh.step++;save(fresh);render(fresh);
       };
       const panel=body.createDiv({cls:"jv-prompt"});
       const content=panel.createDiv({cls:"jv-exercise-content"});
@@ -539,14 +704,16 @@ module.exports=({btn,day,Notice,setIcon})=>({
         return;
       }
       if(s.mode==="flashcards"&&s.stage===1){
-        content.createEl("h4",{text:"Match each word with its translation"});
-        content.createEl("small",{text:s.matched.length+" / "+s.deck.length+" pairs"});
+        content.addClass("jv-match-exercise");
+        const heading=content.createDiv({cls:"jv-match-heading"});
+        heading.createEl("h4",{text:"Match each word with its translation"});
+        heading.createEl("small",{text:s.matched.length+" / "+s.deck.length+" pairs"});
         const grid=content.createDiv({cls:"jv-match"});
         for(const side of ["word","meaning"]){
           const column=grid.createDiv({cls:"jv-match-column",attr:{role:"group","aria-label":side==="word"?"Words":"Translations"}});
           for(const id of side==="word"?s.order:s.matchOrder){
             const card=s.deck[id];
-            const item=btn(column,card[side],()=>{
+            const item=btn(column,side==="meaning"?quizMeaning(card.meaning):card.word,()=>{
               update(d=>{
                 d.matchError=false;
                 if(!d.matchPick||d.matchPick.side===side){
@@ -554,11 +721,11 @@ module.exports=({btn,day,Notice,setIcon})=>({
                 }
                 const left=side==="word"?id:d.matchPick.id;
                 const right=side==="meaning"?id:d.matchPick.id;
-                if(d.deck[left].meaning===d.deck[right].meaning){
+                if(quizMeaning(d.deck[left].meaning)===quizMeaning(d.deck[right].meaning)){
                   d.matched.push(left);
                   (d.matchedRight??=[]).push(right);
                   if(d.matched.length===d.deck.length)d.stage=5;
-                }else d.matchError=true;
+                }else d.matchError={word:left,meaning:right};
                 d.matchPick=null;
               });
               const focus=root.querySelector(`[data-match-side="${side}"][data-match-id="${id}"]:not(:disabled)`)
@@ -569,14 +736,22 @@ module.exports=({btn,day,Notice,setIcon})=>({
             item.dataset.matchId=String(id);
             item.disabled=(side==="word"?s.matched:(s.matchedRight||[])).includes(id);
             item.setAttr("aria-pressed",String(s.matchPick?.side===side&&s.matchPick.id===id));
+            if(s.matchError?.[side]===id)item.addClass("is-mismatch");
           }
         }
-        if(s.matchError)content.createEl("p",{cls:"jv-response is-wrong",text:"Try another pair.",attr:{role:"status"}});
+        const feedback=content.createEl("p",{cls:"jv-match-feedback",attr:{role:"status"}});
+        if(s.matchError){
+          const word=s.deck[s.matchError.word]?.word;
+          const meaning=quizMeaning(s.deck[s.matchError.meaning]?.meaning||"");
+          feedback.textContent=word&&meaning?`“${word}” and “${meaning}” don’t match. Try again.`:"Try another pair.";
+        }
         panel.tabIndex=-1;panel.focus({preventScroll:true});
         return;
       }
       const w=s.deck[s.order[s.index]];
-      const exercise=s.mode==="test"?(s.index%2===0&&w.options.length>1?1:3):s.stage;
+      const meaning=quizMeaning(w.meaning);
+      const translationOptions=[...new Set(w.options.map(quizMeaning).filter(Boolean))];
+      const exercise=s.mode==="test"?(s.index%2===0&&translationOptions.length>1?1:3):s.stage;
       const bar=content.createDiv({cls:"jv-stage"});
       const dots=bar.createDiv({cls:"jv-dots",attr:{"aria-hidden":"true"}});
       for(let i=0;i<s.deck.length;i++){
@@ -588,7 +763,7 @@ module.exports=({btn,day,Notice,setIcon})=>({
       const speak=()=>{
         stopSpeech();
         const russian=s.mode==="spelling"&&s.promptLanguage==="ru";
-        const voice=require("child_process").execFile("/usr/bin/say",["-v",russian?"Milena":"Samantha","-r","150",russian?w.meaning:w.word],err=>{
+        const voice=require("child_process").execFile("/usr/bin/say",["-v",russian?"Milena":"Samantha","-r","150",russian?meaning:spokenEnglish(w.word)],err=>{
           if(activeVoice!==voice)return;
           activeVoice=null;
           if(err)new Notice("Could not play the word.");
@@ -605,8 +780,8 @@ module.exports=({btn,day,Notice,setIcon})=>({
         }
       };
       const next=()=>update(advance);
-      const nextButton=()=>{
-        const forward=btn(actions,s.feedback?"Continue":"Next",next,"mod-cta jv-next");
+      const nextButton=(onNext=next)=>{
+        const forward=btn(actions,s.feedback?"Continue":"Next",onNext,"mod-cta jv-next");
         panel.tabIndex=-1;
         lessonEnter(panel,()=>forward.click(),forward);
         forward.focus({preventScroll:true});
@@ -614,18 +789,56 @@ module.exports=({btn,day,Notice,setIcon})=>({
       if(s.stage===0){
         panel.addClass("jv-card-mode");
         showStatus(bar,w);
-        content.createEl("p",{cls:"jv-word",text:w.word});
-        const audio=content.createDiv({cls:"jv-controls jv-audio jd-links"});
+        const layout=content.createDiv({cls:"jv-flash-layout"});
+        const card=layout.createDiv({cls:"jv-flash-word"});
+        card.createEl("p",{cls:"jv-word",text:w.word});
+        const audio=card.createDiv({cls:"jv-controls jv-audio jd-links"});
         btn(audio,"Listen",speak);
-        audio.createEl("a",{cls:"jd-link",text:"YouGlish",href:"https://youglish.com/pronounce/"+encodeURIComponent(w.word)+"/english"});
-        const flip=btn(audio,s.flipped?"Hide translation":"Show translation",()=>update(d=>{d.flipped=!d.flipped;}),"jv-flip");
-        flip.setAttr("aria-expanded",String(s.flipped));
-        if(s.flipped){
-          content.createEl("strong",{cls:"jv-meaning",text:w.meaning});
-          if(w.answers.length>1)content.createEl("small",{text:w.answers.join(" / ")});
+        const examples=btn(audio,"YouGlish",()=>showExamples(!examplesOpen));
+        const flip=btn(audio,"Show translation",()=>update(d=>{d.flipped=!d.flipped;},fresh=>{
+          Object.assign(s,fresh);
+          showTranslation();
+        }),"jv-flip");
+        const translation=card.createDiv({cls:"jv-flash-translation"});
+        translation.createEl("strong",{cls:"jv-meaning",text:w.meaning});
+        if(w.answers.length>1)translation.createEl("small",{text:w.answers.join(" / ")});
+        function showTranslation(){
+          translation.hidden=!s.flipped;
+          flip.textContent=s.flipped?"Hide translation":"Show translation";
+          flip.setAttr("aria-expanded",String(s.flipped));
         }
+        let drawer;
+        function showExamples(open){
+          examplesOpen=open;
+          examples.setAttr("aria-expanded",String(open));
+          body.toggleClass("jv-examples-open",open);
+          if(!open){
+            examples.removeAttribute("aria-controls");
+            if(!drawer)return;
+            const closing=drawer;
+            drawer=null;
+            closing.inert=true;
+            closing.getAnimations().forEach(animation=>animation.cancel());
+            const motion=body.ownerDocument.defaultView.matchMedia("(prefers-reduced-motion: reduce)");
+            if(motion.matches){closing.remove();return;}
+            closing.animate([{transform:"translateX(0)",opacity:1},{transform:"translateX(100%)",opacity:0}],
+              {duration:180,easing:"ease-in",fill:"forwards"}).finished.then(()=>closing.remove(),()=>closing.remove());
+            return;
+          }
+          body.querySelector(".jv-video-examples[inert]")?.remove();
+          const aside=drawer=body.createEl("aside",{cls:"jv-video-examples",attr:{"aria-label":"Video examples"}});
+          aside.id="jv-video-"+crypto.randomUUID();
+          examples.setAttr("aria-controls",aside.id);
+          const heading=aside.createDiv({cls:"jv-video-heading"});
+          heading.createEl("strong",{text:"Video examples"});
+          const close=btn(heading,"×",()=>{showExamples(false);examples.focus();});
+          close.setAttr("aria-label","Close video examples");
+          videoExamples(aside,w.word,setIcon,videoPreferences);
+        }
+        showTranslation();
+        showExamples(examplesOpen);
         if(w.sentence&&w.path){
-          const example=content.createDiv({cls:"jv-example"});
+          const example=card.createDiv({cls:"jv-example"});
           const sentence=example.createEl("p");
           const at=w.sentence.indexOf(w.gap);
           if(at<0||!w.gap)sentence.textContent=w.sentence;
@@ -638,24 +851,37 @@ module.exports=({btn,day,Notice,setIcon})=>({
           example.createEl("a",{cls:"internal-link jv-source",text:"Source lesson",href:path,attr:{"data-href":path}});
         }
         if(s.index>0)btn(actions,"Back",()=>update(d=>{d.index--;d.flipped=false;}));
-        nextButton();return;
+        if(!examplesOpen&&!s.flipped&&s.spokenIndex!==s.index){
+          s.spokenIndex=s.index;save(s);speak();
+        }
+        nextButton(()=>s.flipped?next():flip.click());return;
       }
       if(s.stage===4){
-        btn(content,"Play word",speak,"jv-listen");
+        panel.addClass("jv-spelling");
+        const center=content.createDiv({cls:"jv-spelling-audio"});
+        const listen=btn(center,"",speak,"jv-listen");
+        listen.title="Play word (Alt+R)";
+        listen.setAttr("aria-label","Play word");
+        setIcon?.(listen,"volume-2");
         if(!s.feedback&&s.spokenIndex!==s.index){
           s.spokenIndex=s.index;save(s);speak();
         }
       }
-      else content.createEl("p",{cls:"jv-question",text:[null,w.word,w.cloze,w.meaning][exercise]});
-      const expected=exercise===1?w.meaning:exercise===2?w.gap:w.word;
+      else content.createEl("p",{cls:"jv-question",text:[null,w.word,w.cloze,meaning][exercise]});
+      const expected=exercise===1?meaning:exercise===2?w.gap:w.word;
       const check=value=>update(d=>{
         if(d.feedback)return;
         const translating=exercise===3||(s.mode==="spelling"&&s.promptLanguage==="ru");
-        const valid=translating?w.answers:[expected];
-        const ok=valid.some(t=>norm(value)===norm(t));
+        const valid=translating?(comparisonSign.test(w.word)?wordVariants(w.key.replace(/\([^)]*\)/g,"")):w.answers):[expected];
+        const ok=valid.some(t=>exercise===1?norm(value)===norm(t):matchesAnswer(value,t));
         d.answers.push({stage:exercise,key:w.key,ok,value,hinted:Boolean(d.hinted)});
         if(s.mode&&ok)advance(d);
         else d.feedback={ok,value};
+      },fresh=>{
+        paint();
+        if((s.mode==="spelling"||(s.mode==="test"&&exercise===3))&&independent(fresh.answers.at(-1))){
+          root.querySelector(".jv-prompt")?.addClass("jv-answer-correct");
+        }
       });
       if(s.feedback){
         const {ok,value}=s.feedback;
@@ -679,14 +905,22 @@ module.exports=({btn,day,Notice,setIcon})=>({
         nextButton();
         return;
       }
-      if(s.mode){
-        const hint=btn(actions,s.hintOpen?"Hide hint":"Hint",()=>update(d=>{d.hinted=true;d.hintOpen=!d.hintOpen;}));
+      function addHint(parent,iconOnly=false){
+        const label=s.hintOpen?"Hide hint":"Hint";
+        const hint=btn(parent,iconOnly?"":label,()=>update(d=>{d.hinted=true;d.hintOpen=!d.hintOpen;}));
+        if(iconOnly){
+          setIcon?.(hint,"lightbulb");hint.title=label;hint.setAttr("aria-label",label);
+        }
         hint.setAttr("aria-expanded",String(Boolean(s.hintOpen)));
+      }
+      const inlineEntry=s.stage===4||(s.mode==="test"&&exercise===3);
+      if(s.mode){
+        if(!inlineEntry)addHint(actions);
         if(s.hintOpen)content.createEl("p",{text:expected,cls:"jv-meaning"});
       }
       if(exercise===1){
         const options=content.createDiv({cls:"jv-options"});
-        for(const option of w.options){
+        for(const option of translationOptions){
           const choice=btn(options,option,()=>check(option),"jv-choice");
           lessonEnter(choice,()=>choice.click());
         }
@@ -695,12 +929,17 @@ module.exports=({btn,day,Notice,setIcon})=>({
         return;
       }
       if(s.stage===2)content.createEl("small",{text:[...new Set(s.deck.map(x=>x.gap))].sort().join(" · "),cls:"jd-muted"});
-      const form=content.createEl("form",{cls:"jv-answer"});
+      const row=inlineEntry?content.createDiv({cls:"jv-entry-row"}):content;
+      if(inlineEntry&&s.mode)addHint(row,true);
+      const form=row.createEl("form",{cls:"jv-answer"});
       const input=form.createEl("input",{attr:{type:"text",placeholder:"Answer in English","aria-label":"Answer",spellcheck:"false",autocomplete:"off",autocorrect:"off",autocapitalize:"off",maxlength:"240"}});
       input.value=s.input;
       input.oninput=()=>{const fresh=get();if(fresh?.id===s.id&&fresh.step===s.step){fresh.input=input.value;save(fresh);}};
       form.id="jv-answer-"+crypto.randomUUID();
-      btn(actions,"I don’t remember",()=>check("—"));
+      const skip=btn(inlineEntry?row:actions,inlineEntry?"":"I don’t remember",()=>check("—"));
+      if(inlineEntry){
+        skip.title="I don’t remember";skip.setAttr("aria-label",skip.title);setIcon?.(skip,"circle-help");
+      }
       actions.createEl("button",{text:"Check",cls:"jd-button mod-cta jd-primary",attr:{type:"submit",form:form.id}});
       lessonEnter(input,()=>form.requestSubmit());
       input.focus({preventScroll:true});

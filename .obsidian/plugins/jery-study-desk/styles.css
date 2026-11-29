@@ -1838,3 +1838,117 @@ body.jery-compact-window .workspace-tabs.mod-stacked .workspace-tab-header {
   background:conic-gradient(var(--jv-ink) var(--jv-progress),var(--desk-rule) 0);
   mask:radial-gradient(closest-side,transparent calc(100% - 3px),#000 calc(100% - 2px));
 }
+
+.jv-match-exercise > :is(.jv-match-heading,.jv-match,.jv-match-feedback) {
+  width:min(100%,66rem);margin-inline:auto
+}
+.jv-match-heading {display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:.3rem 1rem}
+.jv-match-heading h4 {margin:0}
+.jv-match-heading small {white-space:nowrap;color:var(--text-muted)}
+.jv-match-exercise > .jv-match {margin-block:auto;gap:clamp(.45rem,1.4cqi,1.1rem)}
+.jv-match-exercise .jv-match-column {gap:clamp(.35rem,1dvh,.65rem)}
+.jv-match-exercise > .jv-match-feedback {min-height:1.4em;margin-block:0;color:var(--text-error)}
+.jery-dashboard .jd-desk .jv-trainer .jv-match-column > button.jd-button:is([aria-pressed=true],.is-mismatch) {
+  --match-ink:var(--jv-ink);
+  border-color:var(--match-ink);
+  box-shadow:inset 0 0 0 2px var(--match-ink);
+  background:color-mix(in srgb,var(--match-ink) 16%,var(--background-primary));
+}
+.jery-dashboard .jd-desk .jv-trainer .jv-match-column > button.jd-button.is-mismatch {
+  --match-ink:var(--text-error)
+}
+
+.jv-flash-layout {display:grid;grid-template-columns:minmax(0,1fr);gap:1rem;align-items:start}
+.jv-flash-word,.jv-video-examples {display:grid;min-width:0;gap:.85rem}
+.jv-flash-word .jv-word {margin:0}
+.jv-flash-translation:not([hidden]) {display:grid;gap:.35rem}
+.jv-video-examples {padding:.75rem;border:1px solid var(--desk-rule);border-radius:6px;background:var(--background-primary)}
+.jv-video-heading {display:flex;align-items:center;justify-content:space-between;gap:.5rem}
+/* Match the video-only YouGlish viewport, including its 200px minimum.
+   The widget's document height includes an extra footer below this surface. */
+.jv-video-surface {position:relative;box-sizing:border-box;min-height:200px;height:0;padding:25px 0 42%;background:#000;overflow:hidden}
+.jv-video-examples .jv-video-surface iframe {position:absolute;inset:0;display:block;width:100%;height:100%;margin:0;padding:0;border:0;border-radius:0;background:#000}
+.jv-video-count {color:var(--text-muted);font-size:.8rem;font-variant-numeric:tabular-nums}
+.jv-video-caption {margin:0;line-height:1.45;overflow-wrap:anywhere}
+.jv-video-caption mark {background:color-mix(in srgb,var(--jd-accent) 18%,transparent);color:var(--text-normal)}
+.jv-video-controls {display:flex;align-items:center;flex-wrap:wrap;gap:.35rem;padding-block-start:.6rem;border-block-start:1px solid var(--desk-rule)}
+.jv-video-controls .jd-button {display:inline-grid;place-items:center;min-width:2.1rem;height:2.1rem;padding:.3rem}
+.jv-video-controls svg {width:1rem;height:1rem}
+.jv-video-settings {display:flex;align-items:center;flex-wrap:wrap;gap:.5rem 1rem}
+.jv-video-settings label {display:inline-flex;align-items:center;gap:.4rem;font-size:.8rem;color:var(--text-muted)}
+.jv-video-examples select {max-width:100%;font:inherit;font-size:.8rem}
+.jv-video-examples > a {justify-self:start;font-size:.8rem}
+.jv-session-body:has(> .jv-card-mode) {
+  position:relative;overflow:clip;container:jv-player / inline-size;
+}
+.jv-session-body > .jv-card-mode {transition:margin-inline-end 220ms ease}
+.jv-session-body > .jv-video-examples {
+  position:absolute;inset-block:0;inset-inline-end:0;z-index:2;box-sizing:border-box;
+  width:min(100%,max(23rem,40%));align-content:start;overflow:auto;overscroll-behavior:contain;
+  padding:var(--dashboard-widget-padding,1rem);border:1px solid var(--desk-rule);
+  border-radius:8px;animation:jv-drawer-in 220ms ease-out;
+}
+@container jv-player (min-width:48rem) {
+  .jv-examples-open > .jv-card-mode {margin-inline-end:calc(max(23rem,40%) + .8rem)}
+}
+@keyframes jv-drawer-in {
+  from {transform:translateX(100%);opacity:0}
+  to {transform:translateX(0);opacity:1}
+}
+@media (prefers-reduced-motion:reduce) {
+  .jv-session-body > .jv-card-mode {transition:none}
+  .jv-session-body > .jv-video-examples {animation:none}
+}
+
+.jv-spelling-audio {flex:1 0 5rem!important;display:grid;place-items:center}
+.jery-dashboard .jd-desk .jv-spelling .jv-spelling-audio button.jv-listen {
+  display:grid;place-items:center;width:clamp(4.5rem,9cqi,6rem);height:auto;aspect-ratio:1;
+  padding:0;border-radius:50%;color:var(--jd-accent);box-shadow:0 0 1.2rem color-mix(in srgb,var(--jd-accent) 18%,transparent)
+}
+.jv-spelling-audio svg {width:2rem;height:2rem}
+.jv-entry-row {margin-block-start:auto;display:flex;align-items:center;gap:clamp(.3rem,1cqi,.8rem);width:100%}
+.jv-session .jv-entry-row .jv-answer {flex:1;min-width:0;max-width:none;margin:0}
+.jv-session .jv-entry-row .jv-answer input {box-sizing:border-box;min-height:3.4rem;font-size:clamp(1.2rem,2.4cqi,1.8rem);padding:.5em .7em}
+.jv-entry-row > button {flex:none;display:grid;place-items:center}
+.jv-entry-row svg {width:1.2rem;height:1.2rem}
+.jv-answer-correct {
+  --jv-success:var(--text-success,#338963);
+  animation:jv-spelling-success .65s ease-out;
+}
+.jv-answer-correct .jv-answer input {animation:jv-answer-success .65s ease-out}
+@keyframes jv-spelling-success {
+  0%,65% {
+    background-color:color-mix(in srgb,var(--jv-success) 16%,var(--background-primary));
+    box-shadow:inset 0 0 0 3px var(--jv-success);
+  }
+}
+@keyframes jv-answer-success {
+  0%,65% {
+    border-color:var(--jv-success);
+    background-color:color-mix(in srgb,var(--jv-success) 25%,var(--background-primary));
+    box-shadow:0 0 0 2px var(--jv-success);
+  }
+}
+
+/* Fit the lesson to its Obsidian pane, including the heading and footer. */
+.markdown-preview-view.jery-dashboard:has(.english-in-session) {container-type:size}
+.markdown-preview-view.jery-dashboard > .markdown-preview-sizer:has(.english-in-session) {padding-block-end:0!important}
+.jery-dashboard .jd-desk .jd-card.english-in-session:has(> .jv-session-body) {
+  display:flex;flex-direction:column;height:max(16rem,calc(100cqh - 2px));box-sizing:border-box
+}
+.english-in-session > .jv-session-body {flex:1 1 0;min-height:0}
+.jd-card.english-in-session.jv-session .jv-session-body > .jv-prompt {height:100%}
+@container english-hub (min-width:47.01rem) {
+  .jery-dashboard .jd-desk .jd-card.english-in-session:has(> .jl-workspace) {
+    display:flex;flex-direction:column;height:max(16rem,calc(100cqh - 2px));box-sizing:border-box
+  }
+  .english-in-session > .jl-workspace {flex:1 1 0;min-height:0;height:auto}
+}
+.jv-entry-row {--entry-height:clamp(3.4rem,5.8cqi,4.1rem)}
+.jv-session .jv-entry-row .jv-answer input,
+.jery-dashboard .jd-desk .jv-entry-row > button.jd-button {
+  box-sizing:border-box;height:var(--entry-height);min-height:var(--entry-height);margin:0
+}
+.jery-dashboard .jd-desk .jv-entry-row > button.jd-button {
+  width:var(--entry-height);min-width:var(--entry-height);padding:0
+}
