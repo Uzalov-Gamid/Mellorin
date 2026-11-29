@@ -1293,9 +1293,9 @@ class Desk extends MarkdownRenderChild {
     const metrics={
       "DevOps":"DO6 · "+groups.DevOps.length+" steps",
       "SQL":"SQLB1 · "+groups.SQL.filter(o=>this.sqlVerified(o)).length+" / "+groups.SQL.length,
-      "Колледж":"C · "+exam.score+" / "+exam.target+" points",
+      "Колледж":exam?"C · "+exam.score+" / "+exam.target+" points":groups["Колледж"].length+" items",
       "Английский":groups["Английский"].length+" lesson types",
-      "Арабский":"Remaining · "+(arabic.paid-arabic.used)+" lessons",
+      "Арабский":arabic?"Remaining · "+(arabic.paid-arabic.used)+" lessons":"",
       [this.plugin.projectName]:"GitHub Issues"
     };
     const accents=this.data.colors||{};
@@ -1311,14 +1311,16 @@ class Desk extends MarkdownRenderChild {
       if(this.collegeTab==="Посещение"){this.attendance(root);this.retryList(root);return;}
       if(this.collegeTab==="События")objects=all.filter(o=>o.kind==="Сдача");
       else{
-        const retakes=this.data.retakes??[{path:"Learning/C/retake.md",label:"Systems programming · C"}];
+        const retakes=this.data.retakes??(all.some(item=>item.key==="college-c")?[{path:"Learning/C/retake.md",label:"C retake"}]:[]);
         const panel=root.createDiv({cls:"jd-card"});
         if(!retakes.length){panel.createEl("h3",{text:"No retakes scheduled"});return;}
         const selectedExam=retakes.find(r=>r.path===this.retakePath)||retakes[0];
         const selector=panel.createDiv({cls:"jd-subtabs"});
         for(const r of retakes)btn(selector,r.label,()=>{this.retakePath=r.path;this.render();this.nav?.changed();},selectedExam===r?"is-active":"").dataset.retakePath=r.path;
         if(selectedExam.path!=="Learning/C/retake.md"){addLink(panel,{path:selectedExam.path,label:"Open retake details"},this);return;}
-        const exam=all.find(o=>o.score!==undefined);const problems=all.filter(o=>o.kind==="Задача C");
+        const exam=all.find(o=>o.score!==undefined);
+        if(!exam){addLink(panel,{path:selectedExam.path,label:"Open retake details"},this);return;}
+        const problems=all.filter(o=>o.kind==="Задача C");
         const independent=problems.filter(o=>this.logs.find(l=>l.study_key===o.key)?.outcome==="Самостоятельно").length;
         chips(root,[[exam.score+" / "+exam.target,"course points"],[exam.examTasks,"assessment problems"],[independent+" / "+problems.length,"solved independently"]]);
         this.plugin.renderTaskDescription(root,exam.body,"jd-muted");objects=problems.length?problems:[exam];

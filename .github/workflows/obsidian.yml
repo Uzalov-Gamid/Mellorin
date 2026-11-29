@@ -44,7 +44,10 @@ jobs:
           mkdir -p "$RUNNER_TEMP/release" "$RUNNER_TEMP/vault"
           unzip -q dist/mellorin-obsidian.zip -d "$RUNNER_TEMP/release"
           python "$RUNNER_TEMP/release/scripts/obsidian_app.py" sync --vault "$RUNNER_TEMP/vault"
-          node --check "$RUNNER_TEMP/vault/.obsidian/plugins/jery-study-desk/main.js"
+          plugin="$RUNNER_TEMP/vault/.obsidian/plugins/jery-study-desk"
+          for module in "$plugin"/*.js; do node --check "$module"; done
+          cp -R .obsidian/plugins/jery-study-desk/tests "$plugin/"
+          node --test "$plugin"/tests/*.test.js
           test -x "$RUNNER_TEMP/vault/JERY/refresh-dashboard.command"
           test ! -f "$RUNNER_TEMP/vault/.obsidian/plugins/jery-study-desk/data.json"
       - uses: actions/upload-artifact@v4
