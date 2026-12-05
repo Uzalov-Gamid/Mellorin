@@ -153,7 +153,7 @@ const writing = {
   loadMaterials: loadWritingMaterials,
   customTopic: {
     label: "Write about your own topic",
-    placeholder: "What would you like to write about?",
+    placeholder: "Your topic",
     build(value) {
       const title = String(value ?? "").normalize("NFC").trim().replace(/\s+/g, " ");
       if (!title) throw Error("Enter a topic.");
