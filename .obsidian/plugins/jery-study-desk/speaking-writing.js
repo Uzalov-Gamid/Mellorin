@@ -151,6 +151,20 @@ const writing = {
   title: "Writing",
   materials: WRITING_TOPICS,
   loadMaterials: loadWritingMaterials,
+  customTopic: {
+    label: "Write about your own topic",
+    placeholder: "What would you like to write about?",
+    build(value) {
+      const title = String(value ?? "").normalize("NFC").trim().replace(/\s+/g, " ");
+      if (!title) throw Error("Enter a topic.");
+      return {
+        id: "writing-custom-" + encodeURIComponent(title.toLowerCase()), title,
+        source: "My topic",
+        plan: ["Introduce your topic.", "Develop your idea with details or an example.", "Finish with a final thought."],
+        watch: "Check that each sentence has a subject and a verb."
+      };
+    }
+  },
   stages: [
     {
       label: "First draft",
@@ -158,7 +172,7 @@ const writing = {
       fields: () => [{key:"original", label:"My text", rows:10, lang:"en"}],
       render: (body, s) => writingFrame(body, s, false),
       button: "Review text",
-      prompt: "Use the assignment's three-part plan, the week's material and errors.md. Review every sentence, in order. In items put the original sentence (verbatim, numbered) in label, and its correction followed by a short reason in text; if already correct, say so. Translate Russian words in brackets in their exact context and put them in words. Keep the learner's voice and meaning. In feedback identify one or two main difficulties and explain which parts of the plan were addressed. Invite the learner to rewrite the whole text. A 100–120 word target is guidance, not a reason to reject an honest draft. Leave revision empty until the learner has written the rewrite. In errors return all distinct evidenced patterns with exact source quotes, marking existing patterns using errors.md; omit unsupported or unclear cases."
+      prompt: "Use the assignment's three-part plan, any linked lesson material and errors.md. For a learner-chosen topic, review the draft in the context of the chosen title. Review every sentence, in order. In items put the original sentence (verbatim, numbered) in label, and its correction followed by a short reason in text; if already correct, say so. Translate Russian words in brackets in their exact context and put them in words. Keep the learner's voice and meaning. In feedback identify one or two main difficulties and explain which parts of the plan were addressed. Invite the learner to rewrite the whole text. A 100–120 word target is guidance, not a reason to reject an honest draft. Leave revision empty until the learner has written the rewrite. In errors return all distinct evidenced patterns with exact source quotes, marking existing patterns using errors.md; omit unsupported or unclear cases."
     },
     {
       label: "Rewrite",
