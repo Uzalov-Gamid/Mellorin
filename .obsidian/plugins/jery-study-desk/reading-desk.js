@@ -4,7 +4,7 @@ const {renderReadingSession}=require("./reading.js");
 const {practiceApp}=require("./english-practice.js");
 const {saveResult,firstUnchecked}=require("./reading-result.js");
 const {lessonWorkspace}=require("./lesson-layout.js");
-const {readRules}=require("./listening-chat.js");
+const {readRules,lessonVocabulary}=require("./listening-chat.js");
 const {checkWithJery}=require("./listening.js");
 
 const catalogue="JERY/dashboard/reading-topics.json";
@@ -162,7 +162,7 @@ module.exports=({btn,day,Notice,setIcon,review=checkWithJery})=>{
       try{
         if(!session.resultSaved){
           session.recording=true;save(session);
-          await saveResult(vault,session);
+          await saveResult(vault,session,await lessonVocabulary(app,session));
           session.resultSaved=true;save(session);
         }
         if(closeTask&&session.task)await links.finish(session.task,session.id);

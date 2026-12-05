@@ -1,6 +1,6 @@
 const {randomUUID}=require("crypto");
 const {lessonWorkspace,lessonHeader,lessonSteps,lessonSplitter,lessonPanel}=require("./lesson-layout.js");
-const {readRules,renderChat,conversation}=require("./listening-chat.js");
+const {readRules,renderChat,conversation,lessonVocabulary}=require("./listening-chat.js");
 const {checkWithJery}=require("./listening.js");
 const {renderLibrary}=require("./reading-materials.js");
 const {invalidReadingInput}=require("./reading.js");
@@ -137,7 +137,7 @@ module.exports=({kind,config,btn,day,Notice,setIcon,displayName,review=checkWith
         busy=true;lock(true);
         try{
           if(!session.resultSaved){
-            session.recording=true;save(session);await saveEnglishResult(app.vault,kind,session,config,displayName);
+            session.recording=true;save(session);await saveEnglishResult(app.vault,kind,session,config,displayName,await lessonVocabulary(app,session));
             session.resultSaved=true;save(session);
           }
           if(close&&session.task)await links.finish(session.task,session.id);

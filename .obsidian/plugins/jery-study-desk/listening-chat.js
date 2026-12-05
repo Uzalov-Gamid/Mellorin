@@ -41,6 +41,31 @@ async function readRules(vault,kind="listening") {
   })));
 }
 
+function vocabularyKey(word) {
+  return word.normalize("NFC").replace(/’/g, "'").trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+function mergeVocabulary(...groups) {
+  const entries = new Map();
+  for (const group of groups) {
+    for (const item of group || []) {
+      if (typeof item?.word !== "string" || !item.word.trim() ||
+          typeof item.meaning !== "string" || !item.meaning.trim()) continue;
+      entries.set(vocabularyKey(item.word), {word:item.word.trim(), meaning:item.meaning.trim()});
+    }
+  }
+  return [...entries.values()];
+}
+
+async function lessonVocabulary(app, session) {
+  const read = () => app.loadLocalStorage(chatKey(session));
+  const state = read();
+  if (state?.id !== session.id) return [];
+  await Promise.all(state.messages.map(message => pending.get(message.turn)).filter(Boolean));
+  const latest = read();
+  return latest?.id === session.id ? latest.vocabulary || [] : [];
+}
+
 function chatKey(session){return session.chatKey||CHAT;}
 function clearChat(app,id) {
   if (app.loadLocalStorage(CHAT)?.id===id) app.saveLocalStorage(CHAT,null);
@@ -50,7 +75,7 @@ function conversation(app,session,win){
   const read=()=>{const v=app.loadLocalStorage(key);return v?.id===id?v:{id,messages:[],draft:""};};
   const save=v=>app.saveLocalStorage(key,v);
   const notify=()=>win.dispatchEvent(new CustomEvent("jery-listening-chat",{detail:id}));
-  function append(role,content,turn,kind){
+  function append(role,content,turn,kind,words){
     const v=read(), index=v.messages.findIndex(m=>m.turn===turn&&m.role===role);
     const item={role,content,turn,kind};
     if(index>=0)v.messages[index]=item;
@@ -58,13 +83,14 @@ function conversation(app,session,win){
       const at=v.messages.findIndex(m=>m.turn===turn);
       v.messages.splice(at<0?v.messages.length:at+1,0,item);
     }else v.messages.push(item);
+    if(words?.length)v.vocabulary=mergeVocabulary(v.vocabulary,words);
     save(v);notify();
   }
   async function exchange(kind,content,turn,request,answer){
     if(pending.has(turn))return pending.get(turn);
     append("user",content,turn,kind);
     const promise=Promise.resolve().then(()=>request(read().messages)).then(result=>{
-      if(app.loadLocalStorage(key)?.id===id)append("assistant",answer(result),turn,kind);
+      if(app.loadLocalStorage(key)?.id===id)append("assistant",answer(result),turn,kind,result.words);
       return result;
     }).finally(()=>{pending.delete(turn);notify();});
     pending.set(turn,promise);notify();return promise;
@@ -163,4 +189,4 @@ function renderChat(panel, {app,session,stage,review,rules,setIcon,screen=()=>({
   updateContext();sync();if(begin&&!read().messages.length)void submit("opening");return updateContext;
 }
 
-module.exports={readRules,renderChat,clearChat,conversation};
+module.exports={readRules,renderChat,clearChat,conversation,lessonVocabulary,mergeVocabulary,vocabularyKey};
