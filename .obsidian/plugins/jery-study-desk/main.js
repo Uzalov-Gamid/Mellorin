@@ -1202,7 +1202,7 @@ class WeekCalendar extends MarkdownRenderChild {
         }
         el.style.top=(top-base)/span*100+"%";
         const height=(bottom-top)/span*100+"%";
-        el.style.height=entry.children?height:"max(1px, calc("+height+" - var(--wc-event-gap)))";
+        el.style.height=entry.children?height:"max(1px, calc("+height+" - var(--wc-slot-gap)))";
         el.style.left="calc("+index/lanes*100+"% + 2px)";el.style.width="calc("+100/lanes+"% - 4px)";
       }
     };

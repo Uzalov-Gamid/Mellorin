@@ -125,7 +125,7 @@
   display:flex;align-items:center;gap:.35rem;padding:0 .28rem;overflow:hidden;white-space:nowrap;pointer-events:auto;
   background:color-mix(in srgb,var(--wc-zone-color) 13%,var(--wc-surface));color:color-mix(in srgb,var(--wc-zone-color) 62%,var(--text-normal))}
 .wc-zone-name strong{font-size:.72rem;font-weight:650}.wc-zone-name small{font-size:.63rem;overflow:hidden;text-overflow:ellipsis}
-/* The block ends on the time line. Its last task leaves the ordinary event gap above that edge. */
+/* Keep nested events on the block’s time scale. */
 .wc-zone-events{position:absolute;inset:0 1px 0 3px;z-index:0}
 .wc-calendar button.wc-event{display:flex;flex-direction:column;justify-content:flex-start;align-items:stretch;text-align:start;gap:.1rem;padding:.16rem .34rem}
 .wc-event .wc-title,.wc-event small{flex:none;width:100%;text-align:start;margin:0}
@@ -175,12 +175,10 @@
   .wc-event .wc-title{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:min(.8rem,100cqh);line-height:1}
 }
 
-/* Paint the boundary inside the hit targets. Keep the end handle and the clock minute fixed. */
-.wc-day button.wc-event.wc-at-block-end {
-  --wc-tail:clamp(0px,calc(var(--wc-slot-hours) * var(--wc-hour) - 13px),3px);
-  padding-block-end:max(var(--wc-task-padding),var(--wc-tail));
-  background-image:linear-gradient(to top,var(--wc-surface) var(--wc-tail),transparent var(--wc-tail));
-}
+/* At a shared end time, let the task fill down to the block’s one-pixel colored edge. */
+.wc-day :is(button.wc-event,.wc-host) {--wc-slot-gap:var(--wc-event-gap)}
+.wc-day :is(button.wc-at-block-end,.wc-host:has(> .wc-at-block-end)) {--wc-slot-gap:1px}
+.wc-day button.wc-at-block-end {border-end-start-radius:1px;border-end-end-radius:1px}
 .wc-day button.wc-event.wc-after-block {
   border-block-start:2px solid transparent;
   background-clip:padding-box;
@@ -237,8 +235,9 @@
 .wc-day .wc-host{position:absolute;isolation:isolate}
 .wc-host>.wc-host-task{inset:0;width:100%;height:100%!important}
 .wc-calendar .wc-host>button.wc-host-task,.wc-calendar .wc-host>button.wc-host-task:is(:hover,:focus-visible){z-index:0}
-.wc-brief-events{position:absolute;inset:0 2px calc(-1 * var(--wc-event-gap)) 9px;z-index:1;pointer-events:none}
+.wc-brief-events{position:absolute;inset:0 2px calc(-1 * var(--wc-slot-gap)) 9px;z-index:1;pointer-events:none}
 .wc-brief-events .wc-brief-task{pointer-events:auto;box-shadow:0 0 0 1px var(--wc-surface)}
+.wc-brief-events .wc-at-block-end{box-shadow:0 -1px var(--wc-surface),-1px 0 var(--wc-surface),1px 0 var(--wc-surface)}
 .wc-shared-start .wc-brief-early{clip-path:inset(0 0 0 48% round 3px);padding-inline-start:calc(48% + .4rem)!important}
 .wc-shared-start>.wc-host-task :is(.wc-title,small){max-width:46%}
 .cw-plan{grid-column:1/-1}
