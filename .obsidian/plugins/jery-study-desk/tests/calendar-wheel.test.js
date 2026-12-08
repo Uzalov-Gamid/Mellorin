@@ -105,31 +105,34 @@ test("paging rotates only the departing column and keeps its date and task targe
   assert.equal(calendar.shiftColumn([{date:keys[1]},{date:keys[0]},{date:"2027-02-01"}],keys[2]), false);
 });
 
-test("a cold history range keeps overlapping entries while local preview and server response are in flight", async () => {
-  const {calendar,idle} = fixture();
-  const dates = ["2026-12-30","2026-12-31","2027-01-01"];
-  const pending = dates.map(date=>({date,pending:true,entries:[]}));
-  const overlap = {date:dates[1],entries:[{id:"overlap"}],historyPreview:true};
-  const cachedDay = {date:dates[2],entries:[{id:"cached"}]};
-  const displayed=[]; let release;
-  const forecast = {date:dates[0],forecast:true,entries:[{id:"recurrence"}]};
-  calendar.rawWeek = {days:[forecast,overlap]}; calendar.rawTasks={overlap:{id:"overlap"}};
-  calendar.rangeDayCount=()=>3; calendar.version=1; calendar.localModel={week:{}};
-  calendar.setWeek=(week,tasks)=>{displayed.push({days:week.days,tasks})}; calendar.refreshGrid=()=>{};
-  calendar.plugin={calendarHistory:{range:()=>({week:{days:[pending[0],pending[1],cachedDay]},tasks:{cached:{id:"cached"}},fresh:false}),
-    revalidate:()=>{throw Error("a stale navigation must not reach network");}},command:()=>new Promise(resolve=>{release=resolve;})};
+test("a cold range keeps exact overlapping dates from both preview and confirmed history while paging",async t=>{
+  const {calendar,idle}=fixture(),{CalendarHistory}=require("../calendar-history");
+  const folder=fs.mkdtempSync(require("node:path").join(require("node:os").tmpdir(),"calendar-wheel-"));
+  t.after(()=>fs.rmSync(folder,{force:true,recursive:true}));
+  const dates=["2026-12-30","2026-12-31","2027-01-01"],model={week:{days:[{date:"2027-01-03"}]}};
+  const day=(date,id)=>({date,entries:id?[{id}]:[],gaps:[],zones:[]});
+  const history=new CalendarHistory("",folder),overlap={...day(dates[1],"overlap"),historyPreview:true};
+  history.remember({days:[day(dates[2],"cached")],updated:new Date().toISOString()},{cached:{id:"cached"}});
+  await history.loadPreview(model,[dates[1]],()=>({days:[overlap],tasks:{overlap:{id:"overlap"}}}));
+  const displayed=[];let release;
+  calendar.rangeDayCount=()=>3;calendar.version=1;calendar.localModel=model;
+  calendar.rawWeek={days:[{...day(dates[0]),forecast:true}]};
+  calendar.setWeek=(week,tasks)=>displayed.push({days:week.days,tasks});calendar.refreshGrid=()=>{};
+  calendar.plugin={calendarHistory:history,command:([kind])=>{
+    assert.equal(kind,"history-preview");
+    return new Promise(resolve=>{release=resolve;});
+  }};
   const request=calendar.loadHistory(dates[0],1,false);
-  assert.equal(displayed[0].days[0],pending[0]);
-  assert.equal(displayed[0].days[1],overlap);
+  assert.equal(displayed[0].days[0].pending,true);
+  assert.equal(displayed[0].days[1].entries[0].id,"overlap");
   assert.equal(displayed[0].tasks.overlap.id,"overlap");
-  release({days:[{date:dates[0],entries:[],historyPreview:true},pending[1],pending[2]],tasks:{}});
+  await Promise.resolve();
+  release({days:[{...day(dates[0]),historyPreview:true}],tasks:{}});
   await new Promise(setImmediate);
-  assert.equal(displayed[1].days[1],overlap);
-  assert.equal(displayed[1].tasks.overlap.id,"overlap");
-  assert.equal(displayed[1].days[2],cachedDay);
-  calendar.version++;
-  idle();
-  await request;
+  assert.equal(displayed[1].days[0].historyPreview,true);
+  assert.equal(displayed[1].days[1].entries[0].id,"overlap");
+  assert.equal(displayed[1].days[2].entries[0].id,"cached");
+  calendar.version++;idle();await request;
   assert.equal(displayed.length,2);
 });
 
@@ -199,4 +202,33 @@ test("a snapshot arriving across a swipe updates tasks on the chosen date and ig
   assert.equal(calendar.localModel,revised);
   assert.equal(calendar.week.days[0].date,"2026-12-09");
   assert.equal(commands.length,0);
+});
+
+test("two windows share a pending adjacent preview; navigation and forcing refresh keep the latest confirmed date",async t=>{
+  const first=fixture(),second=fixture(),{CalendarHistory}=require("../calendar-history");
+  const folder=fs.mkdtempSync(require("node:path").join(require("node:os").tmpdir(),"calendar-window-history-"));
+  t.after(()=>fs.rmSync(folder,{force:true,recursive:true}));
+  const archive=new CalendarHistory("vault",folder),model={week:{days:[{date:"2027-01-03"}]}};
+  const calls=[],visits=[[],[]],localDay="2026-12-29",next="2026-12-30",day=date=>({date,entries:[],gaps:[],zones:[]});
+  let finishLocal;
+  const command=async([action,start,count])=>{
+    calls.push([action,start,count]);
+    if(action==="history-preview")return new Promise(resolve=>{finishLocal=resolve;});
+    return {days:[day(start)],tasks:{},updated:new Date().toISOString()};
+  };
+  for(const [index,{calendar}] of [first,second].entries()){
+    calendar.version=1;calendar.rangeDayCount=()=>1;calendar.localModel=model;
+    calendar.plugin={calendarHistory:archive,command};calendar.refreshGrid=()=>{};
+    calendar.setWeek=week=>visits[index].push(week.days[0]);
+  }
+  const a=first.calendar.loadHistory(localDay,1,false),b=second.calendar.loadHistory(next,1,false);
+  await Promise.resolve();assert.equal(calls.filter(([kind])=>kind==="history-preview").length,1);
+  first.calendar.localModel={...model};first.calendar.version++;first.idle();
+  second.idle();await Promise.all([a,b]);
+  assert.deepEqual(calls.filter(([kind])=>kind==="week"),[["week",next,"1"]]);
+  finishLocal({days:[localDay,next].map(date=>({...day(date),historyPreview:true})),tasks:{}});
+  await new Promise(setImmediate);assert.equal(visits[0].length,1);assert.deepEqual(visits[1].at(-1),day(next));
+  second.calendar.version++;
+  const forced=second.calendar.loadHistory(next,2,true);second.idle();await forced;
+  assert.equal(calls.filter(([kind])=>kind==="week").length,2);
 });

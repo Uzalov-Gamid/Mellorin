@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Reuse adjacent days from a partial local history read while browsing, even across calendar windows. Confirmed history takes precedence.
 - Open task and note actions directly in Arrange with a right-click or Shift+F10. Closing nested menus and date controls returns to the same filtered row.
 - Match SQL study continuations to an explicitly identified open exercise and suppress stale or ambiguous stopping points.
 - Copy a link to a saved task or note from List or Board. Links to recurring tasks keep the selected occurrence when opened.

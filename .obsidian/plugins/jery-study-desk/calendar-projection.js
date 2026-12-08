@@ -264,7 +264,7 @@ function refreshDay(day,tasks,college,updated){
   day.entries.sort((a,b)=>a.start-b.start||a.end-b.end||String(a.id).localeCompare(String(b.id)));
   day.zones=collegeZones(day.entries,tasks,college);
   const from=Math.max(480,Math.floor((civil(updated,timeZone)-Date.parse(day.date+"T00:00:00Z"))/MINUTE)||0);
-  day.gaps=day.forecast||day.pending?[]:freeIntervals(day,from);
+  day.gaps=day.forecast||day.pending||day.historyPreview?[]:freeIntervals(day,from);
 }
 
 function shiftedWeekdays(flag,days) {

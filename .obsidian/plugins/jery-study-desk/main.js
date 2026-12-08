@@ -590,7 +590,7 @@ class WeekCalendar extends MarkdownRenderChild {
       if(changed){this.cache.clear();this.desk.planKey=null;this.desk.sleepKey=null;}
       this.activity=model.activity;this.localModel=model;
       if(changed){this.pageView?.render();if(this.countdownGrid.enabled)this.refreshCountdownGrid();}
-      if(changed&&model.week?.days?.length)this.plugin.calendarHistory.remember(model.week,model.tasks);
+      if(changed&&model.week?.days?.length)this.plugin.calendarHistory.remember(model.week,model.tasks,model.calendarPickers?.inbox);
       if(!model.week?.days?.length){if(!this.week)await this.loadRange(day(Date.now()));return;}
       if(!changed&&this.week){if(!this.loading)this.refreshGrid();return;}
       // Read the visible date after awaiting the file. A swipe during the read owns the viewport.
@@ -696,7 +696,7 @@ class WeekCalendar extends MarkdownRenderChild {
     if(this.localModel?.week)sources.push({week:this.localModel.week,tasks:this.localModel.tasks});
     for(const item of sources){
       Object.assign(tasks,item.tasks);
-      for(const d of item.week.days)if(!d.pending&&Array.isArray(d.entries)&&d.entries.every(e=>tasks[e.id]))known.set(d.date,d);
+      for(const d of item.week.days)if(!d.pending&&!d.historyPreview&&Array.isArray(d.entries)&&d.entries.every(e=>tasks[e.id]))known.set(d.date,d);
     }
     const days=Array.from({length:this.rangeDayCount()},(_,i)=>{
       const key=shiftDate(date,i);
@@ -720,34 +720,29 @@ class WeekCalendar extends MarkdownRenderChild {
     if(date<this.localModel?.week?.days[0]?.date)await this.loadRange(date,true);
   }
   async loadHistory(date,version,force){
-    const history=this.plugin.calendarHistory;
-    const dayCount=this.rangeDayCount();
-    const cached=history.range(date,this.localModel.week,Date.now(),dayCount);
-    const current=()=>!this.disposed && this.version===version;
-    const display=(week,tasks)=>{
+    const history=this.plugin.calendarHistory,model=this.localModel;
+    const dayCount=this.rangeDayCount(),snapshot=history.snapshot(model);
+    const current=()=>!this.disposed&&this.version===version&&this.localModel===model&&history.snapshot(model)===snapshot;
+    const read=()=>history.range(date,model.week,Date.now(),dayCount,model);
+    const display=({week,tasks})=>{
       this.setWeek(week,tasks);this.liveRange=true;this.refreshGrid(true);
     };
-    this.error="";this.loading=!cached.fresh||force;
-    const knownDays=new Map(this.rawWeek?.days.filter(d=>!d.pending&&!d.forecast).map(d=>[d.date,d]));
-    const cachedDays=cached.week.days.map(d=>d.pending&&knownDays.has(d.date)?knownDays.get(d.date):d);
-    const cachedTasks={...this.rawTasks,...cached.tasks};
-    display({...cached.week,days:cachedDays},cachedTasks);
+    const cached=read();this.error="";this.loading=!cached.fresh||force;
+    display(cached);
     if(!this.loading)return;
+    let confirmed=false;
+    const missing=cached.week.days.filter(d=>d.pending||force&&d.historyPreview).map(d=>d.date);
+    if(missing.length){
+      history.loadPreview(model,missing,(start,count)=>this.plugin.command(["history-preview",start,String(count)]))
+        .then(available=>{if(available&&current()&&!confirmed)display(read());});
+    }
     try{
-      if(cachedDays.some(d=>d.pending)){
-        try{
-          const preview=await this.plugin.command(["history-preview",date,String(dayCount)]);
-          if(!current())return;
-          const days=cached.week.days.map((d,i)=>d.pending&&preview.days[i]&&!preview.days[i].pending?preview.days[i]:cachedDays[i]);
-          display({...cached.week,days},{...cachedTasks,...preview.tasks,...cached.tasks});
-        }catch{/* The authenticated range can still load without desktop history. */}
-      }
       // Rapid paging should only dispatch a network read for the final range.
       await new Promise(resolve=>setTimeout(resolve,200));
       if(!current())return;
-      const {tasks,...week}=await history.revalidate(date,()=>this.plugin.command(["week",date,String(dayCount)]),dayCount);
+      const {tasks,...week}=await history.revalidate(date,()=>this.plugin.command(["week",date,String(dayCount)]),dayCount,model);
       if(!current())return;
-      this.loading=false;display(week,tasks);
+      confirmed=true;this.loading=false;display({week,tasks});
     }catch{
       if(!current())return;
       this.loading=false;
