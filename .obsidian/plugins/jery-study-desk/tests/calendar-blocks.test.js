@@ -73,3 +73,35 @@ test("English sessions follow timed list entries and reuse matching manual block
     assert.equal(zones[0].blockId, blocks[0]?.id);
   }
 });
+
+test("block backgrounds span the day through independent parallel tasks without claiming their lanes", () => {
+  const {backdropBands} = require("../calendar-blocks");
+  const block = {label: "Class", start: 600, end: 825, children: [{id: "lesson", start: 605, end: 620}]};
+  const crossing = {id: "outside", start: 590, end: 690};
+  const short = {id: "reminder", start: 810, end: 825};
+  const slots = [crossing, block, short].map((entry, index) => ({
+    entry, top: entry.start, bottom: entry.end, lane: index === 1 ? 1 : 0, lanes: 2
+  }));
+  const original = structuredClone(slots);
+  const bands = backdropBands(slots);
+  assert.deepEqual(bands, [{block, top: 600, bottom: 825, index: 0, count: 1}]);
+  assert.equal(bands[0].block, block);
+  assert.deepEqual(slots, original);
+  assert.deepEqual(backdropBands([slots[0], slots[2]]), []);
+});
+
+test("only simultaneous root blocks share their intersecting minutes, including day and touching edges", () => {
+  const {backdropBands} = require("../calendar-blocks");
+  const slot = (label, top, bottom, lane) => ({
+    entry: {label, start: top, end: bottom, children: []}, top, bottom, lane, lanes: 4
+  });
+  const a = slot("A", 0, 60, 2), b = slot("B", 45, 75, 0), c = slot("C", 60, 90, 2);
+  const closing = slot("Closing", 1425, 1440, 1);
+  const bars = backdropBands([a, b, c, closing]);
+  const intervals = bars.map(({block, top, bottom, index, count}) => [top, bottom, index, count, block.label])
+    .sort((a,b) => a[0]-b[0] || a[2]-b[2]);
+  assert.deepEqual(intervals, [
+    [0,45,0,1,"A"], [45,60,0,2,"B"], [45,60,1,2,"A"],
+    [60,75,0,2,"B"], [60,75,1,2,"C"], [75,90,0,1,"C"], [1425,1440,0,1,"Closing"]
+  ]);
+});

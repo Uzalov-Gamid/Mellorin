@@ -119,6 +119,15 @@
 .wc-scroll{overflow-anchor:none}
 .wc-day .wc-zone{position:absolute;box-sizing:border-box;overflow:hidden;border-radius:5px;
   --wc-zone-color:#4f3f8f;background:color-mix(in srgb,var(--wc-zone-color) 10%,var(--wc-surface));box-shadow:inset 2px 0 var(--wc-zone-color),inset 0 -1px color-mix(in srgb,var(--wc-zone-color) 75%,var(--text-normal)),inset 0 0 0 1px color-mix(in srgb,var(--wc-zone-color) 25%,transparent)}
+/* Tint the day grid beneath the cards without participating in task hit testing or layout. */
+.wc-day {isolation:isolate}
+.wc-zone-backdrops {position:absolute;inset:0;z-index:-1;pointer-events:none}
+.wc-zone-backdrop {--wc-zone-color:#4f3f8f;position:absolute;box-sizing:border-box;
+  background:color-mix(in srgb,var(--wc-zone-color) 10%,transparent);
+  border-inline-start:2px solid var(--wc-zone-color)}
+.wc-zone-backdrop.wc-backdrop-start {border-top:1px solid color-mix(in srgb,var(--wc-zone-color) 25%,transparent)}
+.wc-zone-backdrop.wc-backdrop-end {border-bottom:1px solid color-mix(in srgb,var(--wc-zone-color) 75%,var(--text-normal))}
+.wc-day > .wc-zone {background:transparent;box-shadow:none}
 .wc-zone{--wc-zone-head:1.15rem;--wc-caption-offset:0px;cursor:grab;user-select:none;-webkit-touch-callout:none}
 .wc-zone-events > .wc-zone {border-radius:3px}
 .wc-zone-name{position:absolute;inset:var(--wc-caption-offset) 2px auto 3px;z-index:1;height:var(--wc-zone-head);box-sizing:border-box;

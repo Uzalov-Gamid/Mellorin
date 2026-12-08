@@ -1153,6 +1153,21 @@ class WeekCalendar extends MarkdownRenderChild {
     }
     const draw=(parent,entries,base,span,parentCaption=null,blockEnd=null)=>{
       const layout=placeWeekEvents(withBriefTasks(entries));
+      if(parent===lane){
+        const bands=this.plugin.calendarBlocks.backdropBands(layout);
+        if(bands.length){
+          const layer=lane.createDiv({cls:"wc-zone-backdrops",attr:{"aria-hidden":"true"}});
+          for(const {block,top,bottom,index,count} of bands){
+            const band=layer.createDiv({cls:"wc-zone-backdrop"});
+            band.classList.toggle("wc-backdrop-start",top===block.start);
+            band.classList.toggle("wc-backdrop-end",bottom===block.end);
+            const color=this.week.colors[block.pid];
+            if(color&&CSS.supports("color",color))band.style.setProperty("--wc-zone-color",color);
+            band.style.top=top/DAY_MINUTES*100+"%";band.style.height=(bottom-top)/DAY_MINUTES*100+"%";
+            band.style.left=index/count*100+"%";band.style.width=100/count+"%";
+          }
+        }
+      }
       const blockEnds=new Map();
       for(const slot of layout){
         if(!slot.entry.children)continue;

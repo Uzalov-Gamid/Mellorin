@@ -99,6 +99,21 @@ function timedTree(day) {
   return roots;
 }
 
+// Only simultaneous top-level blocks share the background. Task lanes stay independent.
+function backdropBands(layout) {
+  const blocks = layout.filter(slot => slot.entry.children).sort((a, b) => a.lane - b.lane);
+  const boundaries = [...new Set(blocks.flatMap(slot => [slot.top, slot.bottom]))].sort((a, b) => a - b);
+  const bands = [];
+  for (let i = 1; i < boundaries.length; i++) {
+    const top = boundaries[i - 1], bottom = boundaries[i];
+    const active = blocks.filter(slot => slot.top <= top && slot.bottom >= bottom);
+    active.forEach((slot, index) => {
+      bands.push({block: slot.entry, top, bottom, index, count: active.length});
+    });
+  }
+  return bands;
+}
+
 function blockContents(zone) {
   const zones = [], entries = [];
   function visit(node) {
@@ -289,4 +304,4 @@ function editor({Modal, btn, Notice, projectName, weekTime, randomUUID, setIcon}
   };
 }
 
-module.exports = {CHANGED, read, write, settleFrames, project, timedTree, moveBlock, editor};
+module.exports = {CHANGED, read, write, settleFrames, project, timedTree, backdropBands, moveBlock, editor};
