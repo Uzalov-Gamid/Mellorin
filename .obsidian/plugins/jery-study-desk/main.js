@@ -8,6 +8,7 @@ const MODEL = "JERY/dashboard/study-data.json";
 const STUDY_ICONS={"DevOps":"terminal","SQL":"database","Колледж":"graduation-cap","Английский":"languages","Арабский":"book-open"};
 const LESSON_ICONS={"en-reading":"book-open","en-listening":"headphones","en-speaking":"mic","en-writing":"pen-line","en-grammar":"list-tree","en-vocabulary":"layers","en-errors":"list-checks"};
 const SOURCE = "JERY/dashboard/views/projects.md";
+const CALENDAR_PAGE = "JERY/dashboard/views/calendar.md";
 let zone, calendarDate, gridTime, gridStamp, localPath;
 const REFRESH_INTERVAL_MS = 60 * 1000;
 const OUTCOMES = ["Результат занятия","Самостоятельно","С подсказкой","Застрял"];
@@ -189,6 +190,10 @@ class Modal extends ObsidianModal {
     super(app);
     this.containerEl.addClass("jd-modal-layer");
   }
+  onEscapeKey(event){
+    if(this.modalEl.querySelector(".wc-field-picker:popover-open,:is(.wc-editor,.wc-duration-form) select:open"))return;
+    super.onEscapeKey(event);
+  }
   open(){
     this.containerEl.removeClass("jd-modal-leaving");
     return super.open();
@@ -207,31 +212,35 @@ class Modal extends ObsidianModal {
 }
 
 class CalendarSeriesScope extends Modal {
-  constructor(calendar,record,at,changes,resolve,selectionCount=1,allowSelected=false){
-    super(calendar.app);Object.assign(this,{calendar,record,at,changes,resolve,selectionCount,allowSelected});
+  constructor(calendar,record,entry,changes,resolve,selectionCount=1,allowSelected=false){
+    super(calendar.app);Object.assign(this,{calendar,record,entry,changes,resolve,selectionCount,allowSelected});
   }
   onOpen(){
     this.modalEl.addClass("wc-series-dialog");
     this.setTitle("Edit occurrence");
     const el=this.contentEl;
     el.createEl("strong",{text:this.record.title});
-    const date=stamp(Number(this.at)*1000,{weekday:"long",day:"numeric",month:"long",year:"numeric"});
-    el.createEl("p",{cls:"wc-series-date",text:date+(this.record.allDay?" · all day":" · "+clock(Number(this.at)*1000))});
+    const displayed=Number(this.entry.at)*1000;
+    const date=stamp(displayed,{weekday:"long",day:"numeric",month:"long",year:"numeric"});
+    el.createEl("p",{cls:"wc-series-date",text:date+((this.entry.allDay??this.record.allDay)?" · all day":" · "+clock(displayed))});
     const form=el.createEl("form",{cls:"wc-series-form"});
     const options=form.createDiv({cls:"wc-series-options",attr:{role:"radiogroup","aria-label":"Apply changes to"}});
     const onlySeries=Object.hasOwn(this.changes,"repeatFlag")||(this.selectionCount>1&&!this.allowSelected);
     const name="wc-series-"+randomUUID();
     let selected;
-    const first=this.allowSelected?["selected","Selected occurrences only"]:["one","This occurrence only"];
-    for(const [scope,label] of [first,["future","This and future occurrences"],["all","All unfinished occurrences"]]){
+    const scopes=this.calendar.plugin.calendarBulk.seriesScopes(this.record,this.entry,this.allowSelected);
+    const labels={one:"This occurrence only",selected:"Selected occurrences only",
+      future:"This and future occurrences",all:"All unfinished occurrences"};
+    for(const scope of scopes){
       const row=options.createEl("label",{cls:"wc-series-option"});
       const input=row.createEl("input",{attr:{type:"radio",name,value:scope}});
       input.disabled=scope==="one"&&onlySeries;
-      input.checked=scope===(onlySeries?"future":first[0]);
+      input.checked=!selected&&!input.disabled;
       if(input.checked)selected=input;
-      row.createSpan({text:label});
+      row.createSpan({text:labels[scope]});
     }
-    if(this.selectionCount>1)form.createEl("small",{text:"Selected occurrences in this series: "+this.selectionCount+". “This and future occurrences” starts at the earliest selected date."});
+    if(this.selectionCount>1)form.createEl("small",{text:"Selected occurrences in this series: "+this.selectionCount+"."+
+      (scopes.includes("future")?" “This and future occurrences” starts at the earliest selected date.":"")});
     else if(onlySeries)form.createEl("small",{text:"The recurrence rule applies to the series."});
     const actions=form.createDiv({cls:"wc-series-actions"});
     btn(actions,"Cancel",()=>this.close());
@@ -288,7 +297,8 @@ class CalendarEditor extends Modal {
     startTime.value=start?clock(start):weekTime(this.minutes??540);
     endTime.value=end?clock(end):weekTime(((this.minutes??540)+30)%1440);
     startDay.onchange=()=>{if(endDay.value<startDay.value)endDay.value=startDay.value;};
-    const toggle=()=>{for(const f of [startTime,endTime]){f.disabled=allDay.checked;f.parentElement.hidden=allDay.checked;}};
+    for(const [field,label] of [[startDay,"Start date"],[startTime,"Start time"],[endDay,"End date"],[endTime,"End time"]])c.plugin.calendarField(field,label);
+    const toggle=()=>{for(const f of [startTime,endTime]){f.disabled=allDay.checked;f.closest("label").hidden=allDay.checked;}};
     allDay.onchange=toggle;toggle();
     const body=field("Description","textarea",{rows:"3"});body.value=original?.body||"";
     const controls=form.createDiv({cls:"jd-actions"});
@@ -336,6 +346,7 @@ class CalendarEditor extends Modal {
 
 class WeekCalendar extends MarkdownRenderChild {
   constructor(el,plugin){super(el);this.plugin=plugin;this.app=plugin.app;this.minGap=0;this.version=0;
+    this.range=plugin.calendarRange.preference(this.app.loadLocalStorage(plugin.calendarRange.STORE));
     this.hour=Math.min(360,Math.max(48,Number(localStorage.getItem("jery-week-hour"))||HOUR_HEIGHT));
     this.cache=new Map();this.editMode=false;}
   async onload(){
@@ -344,6 +355,7 @@ class WeekCalendar extends MarkdownRenderChild {
       ()=>({date:this.week?.days[0]?.date||"",selected:this.desk?.date||""}),
       state=>{
         if(!this.week||!/^\d{4}-\d{2}-\d{2}$/.test(state.date))return;
+        this.chosenStart=state.date;
         this.desk.selectDate(state.selected||state.date);
         if(this.week.days[0].date===state.date)this.desk.render();
         else this.showDate(state.date,false);
@@ -371,11 +383,11 @@ class WeekCalendar extends MarkdownRenderChild {
     });
     this.registerEvent(this.app.workspace.on("active-leaf-change",leaf=>{
       const active=leaf?.view.containerEl.contains(this.host);
-      if(this.expanded&&!active)this.setExpanded(false);
-      if(active&&this.historyNeedsRefresh&&this.panel.offsetWidth)this.loadRange(this.week.days[0].date,true);
+      if(this.expanded&&!active&&leaf?.view.containerEl.ownerDocument===doc)this.setExpanded(false);
+      if(active&&this.historyNeedsRefresh&&this.panel.offsetWidth)this.loadRange(this.week.days[0].date);
     }));
     this.registerDomEvent(doc,"keydown",e=>{
-      if(this.expanded&&e.key==="Escape"&&!this.taskPopup&&!doc.querySelector(".modal-container,.wc-range-preview")){
+      if(this.expanded&&e.key==="Escape"&&!this.taskPopup&&!doc.querySelector(".modal-container,.wc-range-preview,.wc-field-picker:popover-open,select:open")){
         e.preventDefault();e.stopPropagation();this.setExpanded(false);
       }
     },true);
@@ -385,8 +397,8 @@ class WeekCalendar extends MarkdownRenderChild {
     this.registerDomEvent(root,"gesturestart",e=>{e.preventDefault();this.pinchBase=this.hour;},{passive:false});
     this.registerDomEvent(root,"gesturechange",e=>{e.preventDefault();if(this.pinchBase)this.zoom(this.pinchBase*e.scale,e.clientY);},{passive:false});
     this.registerDomEvent(root,"gestureend",e=>{e.preventDefault();this.pinchBase=null;},{passive:false});
-    this.registerDomEvent(window,"keydown",e=>{
-      if(!this.app.workspace.activeLeaf?.view.containerEl.contains(this.host)||!root.offsetWidth||document.querySelector(".modal-container")||
+    this.registerDomEvent(doc.defaultView,"keydown",e=>{
+      if(!this.app.workspace.activeLeaf?.view.containerEl.contains(this.host)||!root.offsetWidth||doc.querySelector(".modal-container")||
          !(e.metaKey||e.ctrlKey)||!["=","+","-","0"].includes(e.key))return;
       e.preventDefault();e.stopImmediatePropagation();this.zoom(e.key==="0"?HOUR_HEIGHT:this.hour*(e.key==="-"?.8:1.25));
     },true);
@@ -410,7 +422,10 @@ class WeekCalendar extends MarkdownRenderChild {
     this.registerEvent(this.app.workspace.on(this.plugin.calendarBlocks.CHANGED,()=>{
       if(this.rawWeek){this.setWeek(this.rawWeek,this.rawTasks);this.refreshGrid(true);}
     }));
-    await this.desk.read();
+    const refreshPrayers=()=>this.refreshPrayers();
+    this.registerEvent(this.app.workspace.on("jery:prayer-checked",refreshPrayers));
+    this.registerInterval(window.setInterval(refreshPrayers,30000));
+    await Promise.all([this.desk.read(),this.refreshPrayers()]);
     await this.fromSnapshot();
 
   }
@@ -435,6 +450,7 @@ class WeekCalendar extends MarkdownRenderChild {
       this.nativeFull=false;
     }
     this.updateExpandButton();
+    if(!expanded && !this.disposed && this.desk.sleepDeferred && this.desk.deskVisible)this.desk.render();
     if(vp){vp.scrollLeft=x;vp.scrollTop=y;}
     this.expandButton?.focus({preventScroll:true});
   }
@@ -453,16 +469,30 @@ class WeekCalendar extends MarkdownRenderChild {
       const outbox=this.plugin.calendarOutbox;
       const keys=this.plugin.calendarProjection.acknowledgedCalendarEntries(model.week,model.tasks,outbox.list(),{complete:true});
       if(keys.length){this.cache.clear();outbox.acknowledge(keys,model.tasks);}
-      outbox.reconcileSnapshot?.(model.tasks).catch(console.error);
-      if(changed){this.desk.planKey=null;this.desk.sleepKey=null;}
+      outbox.reconcileSnapshot?.(model.tasks,model.updated).catch(console.error);
+      if(changed){this.cache.clear();this.desk.planKey=null;this.desk.sleepKey=null;}
       this.activity=model.activity;this.localModel=model;
+      if(changed&&model.week)this.plugin.calendarHistory.remember(model.week,model.tasks);
       if(version!==this.version||this.loading)return;
+      if(model.week&&!this.week){
+        const first=model.week.days[0].date;
+        const start=this.plugin.calendarRange.startDate(this.range,first,day(Date.now()),this.chosenStart);
+        if(start!==first){await this.loadRange(start);return;}
+      }
       if(model.week&&(!this.week||this.week.days[0].date===model.week.days[0].date)){
-        this.setWeek(model.week,model.tasks);this.liveRange=false;this.remember();this.refreshGrid(changed);
+        if(this.rangeDayCount()>model.week.days.length){
+          const first=model.week.days[0].date;
+          if(!this.week || changed){
+            this.previewRange(first,model.week,model.tasks);
+            await this.loadRange(first,true);
+          }else this.refreshGrid();
+        }else{
+          this.setWeek(model.week,model.tasks);this.liveRange=false;this.remember();this.refreshGrid(changed);
+        }
       }else if(!this.week)this.loadRange(day(Date.now()));
       else if(changed){
         const first=this.week.days[0].date;
-        if(first>=model.week.days[0].date||this.panel.offsetWidth)await this.loadRange(first,true);
+        if(first>=model.week.days[0].date||this.panel.offsetWidth)await this.loadRange(first,first>=model.week.days[0].date);
         else this.historyNeedsRefresh=true;
       }
       else this.refreshGrid();
@@ -490,52 +520,125 @@ class WeekCalendar extends MarkdownRenderChild {
     this.zoomLabel.setText(step+" min");
   }
   gestureWheel(e){
-    if(!this.week||!e.target.closest(".wc-scroll")||this.panel.querySelector(".wc-marquee-active,.wc-group-press"))return;
+    const viewport=e.target.closest(".wc-scroll");
+    if(!this.week||!viewport||this.panel.querySelector(".wc-marquee-active,.wc-group-press"))return;
     if(e.ctrlKey||e.metaKey){e.preventDefault();e.stopPropagation();if(!this.pinchBase)this.zoom(this.hour*Math.exp(-e.deltaY*.014),e.clientY);return;}
     if(Math.abs(e.deltaX)<=Math.abs(e.deltaY)||!e.deltaX)return;
+    // Translated day columns increase scrollWidth during the swipe preview and animation.
+    // Only the untransformed grid can tell us whether the user has a wider layout to scroll.
+    const grid=viewport.querySelector(".wc-grid");
+    if(!grid||grid.offsetWidth>viewport.clientWidth+1)return;
     e.preventDefault();clearTimeout(this.swipeTimer);
-    this.swipeTimer=setTimeout(()=>{this.swiped=false;this.dx=0;this.panel.style.removeProperty("--wc-slide");},170);
-    if(this.swiped)return;
-    this.dx=(this.dx||0)+e.deltaX*(e.deltaMode===1?16:1);
+    this.swipeTimer=setTimeout(()=>{
+      this.swipeDirection=0;this.swipeSample=null;this.dx=0;this.panel.style.removeProperty("--wc-slide");
+    },170);
+    const delta=e.deltaX*(e.deltaMode===1?16:e.deltaMode===2?viewport.clientWidth:1);
+    const direction=Math.sign(delta),size=Math.abs(delta),previous=this.swipeSample;
+    this.swipeSample={direction,size,time:e.timeStamp};
+    if(this.swipeDirection===direction){
+      // Momentum usually decays. A sharp new impulse after its tail starts a second swipe.
+      const renewed=previous?.direction===direction&&size>=15&&size>previous.size*3&&
+        (previous.size<=3||e.timeStamp-previous.time>=30);
+      if(!renewed){
+        if(this.dx){this.dx=0;this.panel.style.removeProperty("--wc-slide");}
+        return;
+      }
+      this.swipeDirection=0;
+    }
+    this.dx=(Math.sign(this.dx)===direction?this.dx:0)+delta;
     this.panel.style.setProperty("--wc-slide",(-Math.max(-38,Math.min(38,this.dx/2)))+"px");
     if(Math.abs(this.dx)<55)return;
-    this.swiped=true;this.panel.style.removeProperty("--wc-slide");
-    const direction=Math.sign(this.dx);
+    this.swipeDirection=direction;this.dx=0;this.panel.style.removeProperty("--wc-slide");
     this.showDate(shiftDate(this.week.days[0].date,direction));
-    if(!window.matchMedia("(prefers-reduced-motion: reduce)").matches){
+    if(!this.panel.ownerDocument.defaultView.matchMedia("(prefers-reduced-motion: reduce)").matches){
       const width=this.panel.querySelector(".wc-date")?.offsetWidth||100;
-      for(const el of this.panel.querySelectorAll(".wc-date,.wc-day,.wc-all"))
+      for(const el of this.panel.querySelectorAll(".wc-date:not([hidden]),.wc-day:not([hidden]),.wc-all:not([hidden])"))
         el.animate([{transform:"translateX("+direction*Math.max(0,width-30)+"px)"},{transform:"translateX(0)"}],
                    {duration:180,easing:"cubic-bezier(.2,.7,.2,1)"});
     }
   }
-  showDate(date,record=true){
-    if(date===this.week.days[0].date||this.bulkBusy)return;
+  rangeDayCount(){
+    // Fetch the second week only when it is visible. Further stepper clicks reuse these days.
+    return this.plugin.calendarRange.length(this.range)>7?14:7;
+  }
+  previewRange(date,base,records){
+    const known=new Map(),tasks={};
+    for(const item of [...this.cache.values(),{week:base,tasks:records}]){
+      Object.assign(tasks,item.tasks);
+      for(const d of item.week.days)if(!d.pending)known.set(d.date,d);
+    }
+    const days=Array.from({length:this.rangeDayCount()},(_,i)=>{
+      const key=shiftDate(date,i);
+      return known.get(key)||{date:key,pending:true,entries:[],gaps:[],zones:[]};
+    });
+    this.setWeek({...base,days},tasks);this.liveRange=true;this.refreshGrid(true);
+  }
+  showDate(date,record=true,explicit=true){
+    if(this.bulkBusy)return;
+    if(explicit)this.chosenStart=date;
+    if(date===this.week.days[0].date)return;
     this.marquee?.clear();
+    if(date<this.localModel?.week?.days[0]?.date){
+      this.loadRange(date);
+      if(record)this.route?.changed();
+      return;
+    }
     const cached=this.cache.get(date);
-    if(cached){
+    if(cached && cached.week.days.length>=this.rangeDayCount()){
       this.version++;this.loading=false;this.setWeek(cached.week,cached.tasks);this.liveRange=true;this.render();
       if(record)this.route?.changed();
       return;
     }
-    const known=new Map(),tasks={};
-    for(const item of [...this.cache.values(),{week:this.rawWeek,tasks:this.rawTasks}]){
-      Object.assign(tasks,item.tasks);for(const d of item.week.days)if(!d.pending)known.set(d.date,d);
-    }
-    const days=Array.from({length:7},(_,i)=>{const key=shiftDate(date,i);return known.get(key)||{date:key,pending:true,entries:[],gaps:[],zones:[]};});
-    this.setWeek({...this.rawWeek,days},tasks);this.liveRange=true;this.render();
+    this.previewRange(date,this.rawWeek,this.rawTasks);
     if(record)this.route?.changed();
     this.loadRange(date);
   }
   async refreshRange(){
     await this.plugin.refreshDashboard();
     await this.fromSnapshot();
+    const date=this.week?.days[0]?.date;
+    if(date<this.localModel?.week?.days[0]?.date)await this.loadRange(date,true);
+  }
+  async loadHistory(date,version,force){
+    const history=this.plugin.calendarHistory;
+    const dayCount=this.rangeDayCount();
+    const cached=history.range(date,this.localModel.week,Date.now(),dayCount);
+    const current=()=>!this.disposed && this.version===version;
+    const display=(week,tasks)=>{
+      this.setWeek(week,tasks);this.liveRange=true;this.refreshGrid(true);
+    };
+    this.error="";this.loading=!cached.fresh||force;
+    display(cached.week,cached.tasks);
+    if(!this.loading)return;
+    try{
+      if(cached.week.days.some(d=>d.pending)){
+        try{
+          const preview=await this.plugin.command(["history-preview",date,String(dayCount)]);
+          if(!current())return;
+          const days=cached.week.days.map((d,i)=>d.pending?preview.days[i]:d);
+          display({...cached.week,days},{...preview.tasks,...cached.tasks});
+        }catch{/* The authenticated range can still load without desktop history. */}
+      }
+      // Rapid paging should only dispatch a network read for the final range.
+      await new Promise(resolve=>setTimeout(resolve,200));
+      if(!current())return;
+      const {tasks,...week}=await history.revalidate(date,()=>this.plugin.command(["week",date,String(dayCount)]),dayCount);
+      if(!current())return;
+      this.loading=false;display(week,tasks);
+    }catch{
+      if(!current())return;
+      this.loading=false;
+      this.error="TickTick could not confirm this range. Showing available local history.";
+      this.render();
+    }
   }
   async loadRange(date,force=false){
     this.historyNeedsRefresh=false;
     const version=++this.version;
+    if(date<this.localModel?.week?.days[0]?.date)return this.loadHistory(date,version,force);
     const saved=this.cache.get(date);
-    if(saved&&!force){
+    const dayCount=this.rangeDayCount();
+    if(saved && saved.week.days.length>=dayCount && !force){
       this.setWeek(saved.week,saved.tasks);this.loading=false;this.error="";this.render();return;
     }
     this.loading=true;
@@ -544,16 +647,8 @@ class WeekCalendar extends MarkdownRenderChild {
     const model=this.localModel;
     const local=!!model?.calendarSchema && date>=model.week.days[0].date;
     try{
-      const result=await this.plugin.command([local?"snapshot-week":"week",date]);
-      const {tasks:loaded,occurrenceLabels,...week}=result;
-      let tasks=loaded;
-      if(local){
-        tasks={};
-        for(const d of week.days)for(const {id} of d.entries){
-          const base=model.tasks[id];
-          if(base&&!tasks[id])tasks[id]={...base,occurrences:{...base.occurrences,...occurrenceLabels[id]}};
-        }
-      }
+      const result=await this.plugin.command([local?"snapshot-week":"week",date,String(dayCount)]);
+      const {tasks,...week}=result;
       if(version!==this.version)return;
       this.setWeek(week,tasks);this.liveRange=true;this.error="";this.remember();this.refreshGrid(true);
     }catch{
@@ -566,9 +661,7 @@ class WeekCalendar extends MarkdownRenderChild {
   fitColumns(){
     const root=this.panel,vp=root.querySelector(".wc-scroll");
     if(!vp?.clientWidth||!this.week)return;
-    const rem=parseFloat(getComputedStyle(root.ownerDocument.documentElement).fontSize);
-    const axis=root.querySelector(".wc-axis").getBoundingClientRect().width;
-    const count=Math.max(1,Math.min(this.week.days.length,Math.floor((vp.clientWidth-axis)/(12*rem))));
+    const count=Math.min(this.week.days.length,this.plugin.calendarRange.length(this.range));
     root.style.setProperty("--wc-visible-days",String(count));
     for(const selector of [".wc-date",".wc-all",".wc-day"]){
       root.querySelectorAll(selector).forEach((node,i)=>{node.hidden=i>=count;});
@@ -662,15 +755,15 @@ class WeekCalendar extends MarkdownRenderChild {
     if(!at||!Number.isFinite(Number(at))||!form?.base?.repeatFlag)
       throw Error("Select an occurrence in the calendar.");
     if(this.scopeDialog)return false;
-    const scope=await this.chooseSeriesScope(record,at,changes);
+    const scope=await this.chooseSeriesScope(record,entry,changes);
     if(!scope||this.disposed)return false;
     const req=this.plugin.calendarBulk.seriesEditRequest(this,record,entry,changes,form,scope,request);
     return this.enqueueEdit("series-edit",req);
   }
-  chooseSeriesScope(record,at,changes,selectionCount=1,allowSelected=false){
+  chooseSeriesScope(record,entry,changes,selectionCount=1,allowSelected=false){
     if(this.disposed||this.scopeDialog)return Promise.resolve(null);
     return new Promise(resolve=>{
-      this.scopeDialog=new CalendarSeriesScope(this,record,at,changes,resolve,selectionCount,allowSelected);
+      this.scopeDialog=new CalendarSeriesScope(this,record,entry,changes,resolve,selectionCount,allowSelected);
       this.scopeDialog.open();
     });
   }
@@ -713,7 +806,7 @@ class WeekCalendar extends MarkdownRenderChild {
       const handler=action.type==="duplicate"?this.plugin.calendarDuplicate.duplicateSelection:
         ["tags","parent","abandon","reopen"].includes(action.type)?this.plugin.calendarBulkExtra.applyExtra:this.plugin.calendarBulk.applyBulk;
       const result=await handler(this,items,action,{
-        chooseScope:(record,entry,changes,count)=>this.chooseSeriesScope(record,entry.sourceAt??entry.at,changes,count,action.type==="drag"&&count>1),
+        chooseScope:(record,entry,changes,count)=>this.chooseSeriesScope(record,entry,changes,count,action.type==="drag"&&count>1),
         confirmDelete:targets=>this.confirmBulk(targets,action),
         confirmStatus:(targets,a)=>this.confirmBulk(targets,a),
         confirmSeries:(targets,a)=>this.confirmBulk(targets,a),
@@ -728,7 +821,7 @@ class WeekCalendar extends MarkdownRenderChild {
         if(action.type==="drag"&&result.dragged&&!result.errors.length){
           this.setWeek(this.rawWeek,this.rawTasks);
           const moved=new Map(result.dragged.map(entry=>[entry.id+"/"+entry.at,entry]));
-          const visible=this.week.days.flatMap(day=>day.entries).filter(entry=>{
+          const visible=this.week.days.slice(0,this.visibleDays).flatMap(day=>day.entries).filter(entry=>{
             const target=moved.get(entry.id+"/"+entry.at);
             return target&&(target.sourceAt==null||String(target.sourceAt)===String(entry.sourceAt));
           });
@@ -748,8 +841,30 @@ class WeekCalendar extends MarkdownRenderChild {
   enqueueEdit(op,req){
     return this.plugin.calendarOutbox.enqueue(op,this.prepareEdit(op,req));
   }
-  enqueueEdits(edits){
-    return this.plugin.calendarOutbox.enqueueBatch(edits.map(({op,req})=>({op,req:this.prepareEdit(op,req)})));
+  enqueueEdits(edits, updateBlocks){
+    const batch=edits.map(({op,req})=>({op,req:this.prepareEdit(op,req)}));
+    const update=updateBlocks && (rows=>updateBlocks(rows ?? this.plugin.calendarBlocks.read(this.app,this.week.projects)));
+    const result=this.plugin.calendarOutbox.enqueueBatch(batch,update);
+    if(update)this.plugin.settleBlockFrames();
+    return result;
+  }
+  toggleArrange(){
+    if(!this.arrangePane)return;
+    this.arrangeOpen=!this.arrangeOpen;
+    this.arrangePane.hidden=!this.arrangeOpen;
+    if(!this.arrangeOpen)this.arranger.clearRecent();
+    this.arrangeButton?.setAttr("aria-pressed",String(this.arrangeOpen));
+    this.arranger.render();
+    this.fitColumns();
+  }
+  async moveBlock(zone,date,shift){
+    if(this.disposed||this.bulkBusy)return;
+    this.bulkBusy=true;this.holdGrid();
+    try{
+      const result=await this.plugin.calendarBlocks.moveBlock(this,zone,date,shift);
+      if(result.errors.length)new Notice(result.errors.join("\n"),8000);
+    }catch(error){new Notice(error.message||"Could not move the block.");}
+    finally{this.bulkBusy=false;this.releaseGrid();}
   }
   async moveTask(record,target,entry){
     const {delta,allDay,minutes}=target;
@@ -770,13 +885,14 @@ class WeekCalendar extends MarkdownRenderChild {
       }else this.enqueueEdit("move",req);
     }catch(error){new Notice(error.message||"Could not save the move on this Mac.");}
   }
-  manualBlocks(week=this.week){return this.plugin.calendarBlocks.read(this.app,week?.projects);}
+  manualBlocks(week=this.week){return this.plugin.calendarOutbox.state.blocks ?? this.plugin.calendarBlocks.read(this.app,week?.projects);}
   withCalendarBlocks(week,tasks){return this.plugin.calendarBlocks.project(week,this.manualBlocks(week),tasks,this.plugin.settings.ticktick?.lists?.english);}
   openBlock(date,id){new this.plugin.CalendarBlockEditor(this,date,id).open();}
   setWeek(week,tasks){
     this.rawWeek=week;this.rawTasks=tasks;
-    const projected=this.plugin.calendarProjection.projectCalendar(week,tasks,this.plugin.calendarOutbox.previewEntries());
+    const projected=this.plugin.calendarProjection.projectCalendar(week,tasks,this.plugin.calendarOutbox.previewEntries(week.updated));
     this.week=this.withCalendarBlocks(projected.week,projected.tasks);this.tasks=projected.tasks;
+    this.taskPopup?.refreshCompletion?.();
   }
   holdGrid(){this.pointerHolds=(this.pointerHolds||0)+1;}
   releaseGrid(){this.pointerHolds=Math.max(0,(this.pointerHolds||0)-1);this.resumeGrid();}
@@ -808,19 +924,59 @@ class WeekCalendar extends MarkdownRenderChild {
        this.gridDay!==today||this.gridFlags!==JSON.stringify([this.editMode,this.minGap,this.error||"",days.some(d=>d.forecast)])){
       this.render();return;
     }
-    this.needsGrid=false;this.paintSync();
+    this.needsGrid=false;this.paintSync();this.arranger?.render();
     for(const column of days)this.paintColumn(this.columns.get(column.date),column,today);
     this.marquee?.refresh();
     if(this.needsDesk){this.needsDesk=false;this.desk.render();}
     else this.desk.refreshPlanner?.();
   }
+  async refreshPrayers(){
+    const today=day(Date.now()),request=Symbol();
+    this.prayerRequest=request;
+    const {times}=await this.plugin.readPrayerSchedule(today);
+    if(this.disposed||this.prayerRequest!==request||today!==day(Date.now()))return;
+    const marks=Object.entries(this.plugin.prayerLabels).filter(([key])=>times?.[key]).map(([key,name])=>{
+      const time=times[key];
+      const [hour,minute]=time.split(":").map(Number);
+      return {name,time,minute:hour*60+minute};
+    }).sort((a,b)=>a.minute-b.minute);
+    const key=JSON.stringify([today,marks]);
+    if(this.prayers?.key===key)return;
+    this.prayers={date:today,marks,key};
+    for(const [date,parts] of this.columns||[])this.paintPrayerMarks(parts,date);
+  }
+  paintPrayerMarks(parts,date){
+    if(!parts.lane)return;
+    const schedule=this.prayers;
+    const key=schedule?.date===date?schedule.key:"";
+    if(parts.prayerKey===key)return;
+    parts.prayerKey=key;
+    parts.lane.querySelectorAll(".wc-prayer-mark").forEach(mark=>mark.remove());
+    if(!key)return;
+    for(const {name,time,minute} of schedule.marks){
+      const label=name+" "+time;
+      const mark=parts.lane.createEl("button",{cls:"wc-prayer-mark",attr:{type:"button","aria-label":label}});
+      mark.createSpan({cls:"wc-prayer-label",text:label,attr:{"aria-hidden":"true"}});
+      mark.onclick=event=>{
+        event.stopPropagation();
+        parts.lane.querySelector(".wc-prayer-mark[data-open]")?.removeAttribute("data-open");
+        mark.dataset.open="";
+        mark.focus({preventScroll:true});
+      };
+      mark.onblur=()=>mark.removeAttribute("data-open");
+      mark.onkeydown=event=>{
+        if(event.key==="Escape"){event.stopPropagation();mark.removeAttribute("data-open");mark.blur();}
+      };
+      mark.style.top=minute/1440*100+"%";
+    }
+  }
   paintColumn(parts,column,today){
-    const meta=column.pending?(this.loading||!this.error?"Loading…":"No snapshot"):column.forecast?"College schedule unverified":
+    const meta=column.pending?(this.loading||!this.error?"Loading…":"No snapshot"):column.historyPreview?"Partial local history":column.forecast?"College schedule unverified":
       column.date<today?"":spanLabel(column.gaps.reduce((sum,[a,b])=>sum+b-a,0))+" available";
     if(parts.meta.textContent!==meta)parts.meta.setText(meta);
     const fields=e=>{
       const t=this.tasks[e.id];
-      return [e.id,e.at,e.start,e.end,e.sourceAt,e.occurrenceMinutes,e.localStatus,!!t.seriesEditPending,t.title,t.status,t.priority,t.project,t.pid,t.desktopPid,
+      return [e.id,e.at,e.start,e.end,e.sourceAt,e.occurrenceMinutes,e.completed,e.historyOnly,t.historyOnly,e.localStatus,!!t.seriesEditPending,t.title,t.status,t.priority,t.project,t.pid,t.desktopPid,
         this.week.colors[t.pid],taskSchedule(t,e.at),!!(t.start||t.end)];
     };
     const all=column.entries.filter(e=>e.allDay);
@@ -833,8 +989,9 @@ class WeekCalendar extends MarkdownRenderChild {
     const timed=column.entries.filter(e=>!e.allDay);
     const key=JSON.stringify([timed.map(fields),column.zones,column.zones?.map(z=>this.week.colors[z.pid]),this.minGap?column.gaps:null]);
     if(parts.timedKey!==key){
-      parts.timedKey=key;parts.lane.empty();this.drawTimed(parts.lane,column);
+      parts.timedKey=key;parts.lane.empty();parts.prayerKey=null;this.drawTimed(parts.lane,column);
     }
+    this.paintPrayerMarks(parts,column.date);
     if(column.date===today){
       const [h,m]=clock(Date.now()).split(":").map(Number);
       const now=parts.lane.querySelector(".wc-now")||parts.lane.createDiv({cls:"wc-now"});
@@ -853,6 +1010,10 @@ class WeekCalendar extends MarkdownRenderChild {
         let el;
         if(entry.children){
           el=parent.createEl("section",{cls:"wc-zone"});
+          this.moveItems.set(el,{block:entry});
+          // At dense zoom, a header above the first short task can consume its entire row.
+          const firstEnd=Math.min(...entry.children.filter(child=>!child.children).map(child=>child.end-top));
+          if(firstEnd<=30)el.classList.add(firstEnd<=15?"wc-first-quarter":"wc-first-half-hour");
           const hours=(top-base)/60;
           const captionOffset=parentCaption==null?"0px":
             `max(0px, calc(${parentCaption} + var(--wc-zone-head) - var(--wc-hour) * ${hours}))`;
@@ -863,6 +1024,7 @@ class WeekCalendar extends MarkdownRenderChild {
           const color=this.week.colors[entry.pid];
           if(color&&CSS.supports("color",color))el.style.setProperty("--wc-zone-color",color);
           const caption=el.createEl(entry.blockId?"button":"div",{cls:"wc-zone-name",attr:{id:"wc-zone-"+randomUUID()}});
+          el.setAttr("aria-description","Drag the header or empty space to move the block and its tasks.");
           if(entry.blockId){
             caption.type="button";
             caption.setAttr("aria-label","Edit block: "+entry.label);
@@ -894,7 +1056,7 @@ class WeekCalendar extends MarkdownRenderChild {
         }
         el.style.top=(top-base)/span*100+"%";
         const height=(bottom-top)/span*100+"%";
-        el.style.height="max(1px, calc("+height+" - var(--wc-event-gap)))";
+        el.style.height=entry.children?height:"max(1px, calc("+height+" - var(--wc-event-gap)))";
         el.style.left="calc("+index/lanes*100+"% + 2px)";el.style.width="calc("+100/lanes+"% - 4px)";
       }
     };
@@ -922,6 +1084,10 @@ class WeekCalendar extends MarkdownRenderChild {
         btn(actions,"Discard changes",()=>{queue.discard(e.key);modal.close();this.plugin.refreshDashboard("calendar").catch(()=>{});});
       };
       if(e.status==="local")btn(actions,"Undo move",discard);
+      if(e.error && ["pending","conflict"].includes(e.status) && queue.listItemNeedsRecovery(e)){
+        btn(actions,"Retry sync",()=>{modal.close();return queue.retry(e.key);});
+        continue;
+      }
       if(e.op==="series-edit"&&/series split started|разделение серии начато/i.test(e.error)||e.req.duplicateOf&&/copy creation started|создание копии начато/i.test(e.error)){
         btn(actions,"Retry sync",()=>{modal.close();return queue.retry(e.key);});
         continue;
@@ -937,10 +1103,16 @@ class WeekCalendar extends MarkdownRenderChild {
       if(e.status==="pending"&&e.error)btn(actions,"Retry sync",()=>{modal.close();return queue.retry(e.key);});
     }
   }
+  taskCheckbox(parent,record,entry,options={}){
+    return this.plugin.calendarBulkExtra.mountCompletion(this,parent,record,entry,{
+      ...options,notify:message=>new Notice(message)
+    });
+  }
   eventButton(parent,entry){
     const record=this.tasks[entry.id],el=parent.createEl("button",{cls:"wc-event",attr:{type:"button"}});
-    if(!record.deleted&&!record.seriesEditPending&&[-1,0,2].includes(record.status))this.selectableEntries.set(el,entry);
-    if(record.status===0&&!record.seriesEditPending&&(record.start||record.end)){
+    const preview=!!(record.historyOnly||entry.historyOnly);
+    if(!preview&&!record.deleted&&!record.seriesEditPending&&[-1,0,2].includes(record.status))this.selectableEntries.set(el,entry);
+    if(!preview&&record.status===0&&!entry.completed&&!record.seriesEditPending&&(record.start||record.end)){
       const calendar=this;this.moveItems.set(el,{get record(){return calendar.tasks[entry.id]||record;},entry});el.addClass("wc-movable");
     }
     if(el.hasClass("wc-movable")&&!entry.allDay){
@@ -963,15 +1135,23 @@ class WeekCalendar extends MarkdownRenderChild {
     const local=entry.localStatus||(record.localStatus==="local"?null:record.localStatus);
     if(local){el.dataset.sync=local;el.title=detail+" · "+({local:"Local only",conflict:"Needs review",pending:"Saved on Mac",sending:"Sync",sent:"Sent to TickTick"}[local]||local);}
     el.setAttribute("aria-description",el.title||detail);
-    if(record.status===2)el.addClass("wc-completed");
+    if(record.status===2||entry.completed)el.addClass("wc-completed");
+    const previewCard=()=>this.plugin.taskBrowser.openCard(this.plugin,this.app.workspace.activeLeaf,
+      record,entry.at,this.week.colors[record.pid]);
     const edit=()=>{
+      if(preview){previewCard();return;}
       const current=this.tasks[entry.id]||record;
       if(current.seriesEditPending){new Notice("This series is waiting for confirmation from TickTick.");return;}
+      if(this.plugin.calendarBulkExtra.isNote(current)){
+        this.openCalendarTask({anchor:el,date:day(Number(entry.at)*1000),record:current,entry,editOnOpen:true});
+        return;
+      }
       new CalendarEditor(this,day(Number(entry.at)*1000),entry.start,current,entry).open();
     };
     el.oncontextmenu=event=>{event.preventDefault();edit();};
     el.onclick=event=>{
       const record=this.tasks[entry.id];if(!record)return;
+      if(preview){previewCard();return;}
       if(this.taskPopup?.anchor===el){this.taskPopup.close();return;}
       if(this.editMode){edit();return;}
       const newTab=event.metaKey||event.ctrlKey;
@@ -990,6 +1170,8 @@ class WeekCalendar extends MarkdownRenderChild {
     this.renderAfterTask=false;this.needsGrid=false;this.needsDesk=false;this.selectionController?.abort();this.selectionController=null;
     const root=this.panel,old=root.querySelector(".wc-scroll");
     const scroll=old?{x:old.scrollLeft,y:old.scrollTop}:null;
+    const rangeField=root.ownerDocument.activeElement;
+    const rangeLabel=root.contains(rangeField)&&rangeField.closest(".wc-range-controls")?rangeField.getAttribute("aria-label"):null;
     root.empty();
     const {days}=this.week,first=days[0].date,today=day(Date.now());
     const dateText=(date,opts)=>stamp(date+"T12:00:00Z",opts);
@@ -1008,20 +1190,49 @@ class WeekCalendar extends MarkdownRenderChild {
       b.setAttr("aria-label",label);
     }
     btn(paging,"Today",()=>this.showDate(day(Date.now())));
+    this.plugin.calendarRange.controls(nav,{
+      range:this.range,start:first,showDate:date=>this.showDate(date),fieldPicker:this.plugin.calendarField,
+      changeRange:range=>{
+        this.range=range;
+        this.app.saveLocalStorage(this.plugin.calendarRange.STORE,range);
+        const start=this.plugin.calendarRange.startDate(range,this.localModel?.week?.days[0]?.date||first,
+          day(Date.now()),this.chosenStart);
+        if(start!==first){this.showDate(start,true,false);return;}
+        this.marquee?.clear();
+        if(this.week.days.length<this.rangeDayCount()){
+          this.previewRange(first,this.rawWeek,this.rawTasks);
+          this.loadRange(first);
+        }else this.fitColumns();
+        this.desk.highlight();
+      }
+    });
     const filter=nav.createEl("select",{attr:{"aria-label":"Show free time"}});
     for(const n of [0,15,45,90])filter.createEl("option",{text:n?"Slots of at least "+n+" min":"Schedule",attr:{value:String(n)}});
     filter.value=String(this.minGap);filter.onchange=()=>{this.minGap=Number(filter.value);this.render();};
     btn(zoom,"−",()=>this.zoom(this.hour*.8)).setAttr("aria-label","Zoom out");
     this.zoomLabel=zoom.createEl("small",{cls:"wc-zoom-label"});
     btn(zoom,"+",()=>this.zoom(this.hour*1.25)).setAttr("aria-label","Zoom in");
-    btn(nav,"Add block",()=>this.openBlock(this.week.days.some(d=>d.date===this.desk.date)?this.desk.date:first));
-    btn(nav,"New task",()=>new CalendarEditor(this,first,null).open());
+    btn(nav,"Add block",()=>this.openBlock(this.week.days.slice(0,this.visibleDays).some(d=>d.date===this.desk.date)?this.desk.date:first));
+    const add=btn(nav,"",()=>this.openCalendarTask({anchor:add,date:this.desk.date||first,undated:true,resumeDraft:true,
+      pid:this.arrangeOpen && this.arrangeState?.mode==="List" ? this.arrangeState.choice : null}),"wc-icon");
+    add.setAttr("aria-label","New task or note");add.title="New task or note";setIcon(add,"plus");
+    this.arrangeButton=btn(nav,"Arrange tasks",()=>this.toggleArrange());
+    this.arrangeButton.setAttr("aria-pressed",String(!!this.arrangeOpen));
     const edit=btn(nav,"Edit",()=>{this.editMode=!this.editMode;this.render();});
     edit.setAttr("aria-pressed",String(this.editMode));
     this.expandButton=btn(nav,"",()=>this.setExpanded(!this.expanded),"wc-icon");
     this.updateExpandButton();
-    if(this.error)root.createEl("small",{cls:"wc-error",text:this.error});
-    const viewport=root.createDiv({cls:"wc-scroll",attr:{tabindex:"0",role:"region","aria-labelledby":heading.id}});
+    if(root.ownerDocument===this.app.workspace.containerEl.ownerDocument){
+      const popout=btn(nav,"",()=>this.plugin.openCalendarWindow(this),"wc-icon");
+      popout.setAttr("aria-label","Open calendar in new window");
+      setIcon(popout,"external-link");
+    }
+    if(this.error){
+      const error=root.createEl("small",{cls:"wc-error",text:this.error+" "});
+      btn(error,"Retry",()=>this.loadRange(this.week.days[0].date,true));
+    }
+    const workspace=root.createDiv({cls:"wc-grid-workspace"});
+    const viewport=workspace.createDiv({cls:"wc-scroll",attr:{tabindex:"0",role:"region","aria-labelledby":heading.id}});
     this.moveItems=new WeakMap();this.selectableEntries=new WeakMap();
     this.selectionController=new root.ownerDocument.defaultView.AbortController();
     this.plugin.calendarMoves.bindMoves(viewport,{signal:this.selectionController.signal,items:this.moveItems,
@@ -1034,12 +1245,14 @@ class WeekCalendar extends MarkdownRenderChild {
         return entry&&{entry,record:this.tasks[entry.id]};
       },
       dropGroup:(entries,{days,minutes})=>this.applyBulk({type:"drag",days,minutes:days*1440+minutes},entries),
+      dropBlock:(zone,date,shift)=>this.moveBlock(zone,date,shift),
       drop:(record,target,entry)=>this.moveTask(record,target,entry),formatTime:clock});
     const grid=viewport.createDiv({cls:"wc-grid"});
     const head=grid.createDiv({cls:"wc-head"});
     this.columns=new Map();this.gridDay=today;
     this.gridFlags=JSON.stringify([this.editMode,this.minGap,this.error||"",days.some(d=>d.forecast)]);
-    head.createDiv({cls:"wc-axis-head",text:zone.replaceAll("_"," ")});
+    const zoneLabel=zone==="Europe/Moscow"?"MSK":zone.split("/").pop().replaceAll("_"," ");
+    head.createDiv({cls:"wc-axis-head",text:zoneLabel,attr:{title:zone,"aria-label":zone}});
     for(const column of days){
       const h=head.createDiv({cls:"wc-date"});
       if(column.date===today){h.addClass("wc-today");h.setAttr("aria-current","date");}
@@ -1058,6 +1271,10 @@ class WeekCalendar extends MarkdownRenderChild {
     for(const column of days){
       const cell=head.createDiv({cls:"wc-all"});
       cell.dataset.date=column.date;
+      cell.ondblclick=event=>{
+        if(event.target.closest("button,a,input")||head.classList.contains("wc-all-collapsed"))return;
+        event.preventDefault();this.openCalendarTask({anchor:cell,date:column.date});
+      };
       const list=cell.createDiv({cls:"wc-all-tasks",attr:{id:"wc-all-"+randomUUID()}});
       const count=cell.createSpan({cls:"wc-all-count"});
       Object.assign(this.columns.get(column.date),{list,count});
@@ -1109,8 +1326,16 @@ class WeekCalendar extends MarkdownRenderChild {
       onEnd:()=>this.releaseGrid(),
       onChange:items=>{this.bulkSelection=items;bulkToolbar.update(items);}
     });
+    this.arrangePane=workspace.createEl("aside",{cls:"wc-arrange",attr:{"aria-label":"Arrange tasks"}});
+    this.arrangePane.hidden=!this.arrangeOpen;
+    this.arranger=this.plugin.calendarArrange.mount(this,this.arrangePane,viewport,{setIcon,Notice,day});
+    this.arranger.render();
     this.fitColumns();this.marquee.refresh();bulkToolbar.update(this.marquee.getSelection());this.desk.render();
     viewport.scrollTop=scroll?.y??8*this.hour;viewport.scrollLeft=scroll?.x??0;
+    if(rangeLabel){
+      const field=Array.from(nav.querySelectorAll(".wc-range-controls [aria-label]")).find(el=>el.getAttribute("aria-label")===rangeLabel);
+      if(field && !field.disabled && !field.closest("[hidden]"))field.focus({preventScroll:true});
+    }
     if(!this.routeReady){this.routeReady=true;this.route?.ready();}
   }
 }
@@ -1746,10 +1971,12 @@ class Desk extends MarkdownRenderChild {
 module.exports=class StudyPlugin extends Plugin {
   async command(args,origin="action"){
     const script=path.join(this.app.vault.adapter.getBasePath(),"JERY","refresh-dashboard.command");
-    try{const {stdout}=await exec(script,args,{timeout:180000,maxBuffer:16*1024*1024,env:{...process.env,JERY_SYNC_ORIGIN:origin}});
+    const env={...process.env,JERY_SYNC_ORIGIN:origin};
+    if(process.platform==="darwin")env.PATH=["/opt/homebrew/bin","/usr/local/bin",env.PATH].filter(Boolean).join(path.delimiter);
+    try{const {stdout}=await exec(script,args,{timeout:180000,maxBuffer:16*1024*1024,env});
       return args.length?JSON.parse(stdout):stdout;
     }catch(err){const msg=(err.stderr||"").trim();throw Error(msg&&!msg.includes("Traceback")?msg.slice(-360):"Could not refresh data. Check your TickTick connection.");}finally{
-      if(!["sync-history","snapshot-week","snapshot-sleep"].includes(args[0]))
+      if(!["sync-history","snapshot-week","snapshot-sleep","history-preview"].includes(args[0]))
         this.app.workspace.trigger("jery:sync-history");
     }
   }
@@ -1762,6 +1989,7 @@ module.exports=class StudyPlugin extends Plugin {
     },delay);
   }
   refreshDashboard(origin="manual"){
+    if(origin==="manual")this.sleepCache?.clear();
     if(this.refreshing){
       if(origin!=="manual")return this.refreshing;
       const ongoing=this.refreshing;
@@ -1943,6 +2171,31 @@ module.exports=class StudyPlugin extends Plugin {
     return this.openDestination(leaf,key,params[key],params.at||"",newTab)
       .catch(()=>new Notice("Could not open the card."));
   }
+  async openCalendarWindow(source){
+    if(this.openingCalendarWindow)return this.openingCalendarWindow;
+    const workspace=this.app.workspace;
+    const open=async()=>{
+      const mainDoc=workspace.containerEl.ownerDocument;
+      const existing=workspace.getLeavesOfType("markdown").find(leaf=>
+        leaf.view.file?.path===CALENDAR_PAGE&&leaf.view.containerEl.ownerDocument!==mainDoc);
+      if(existing){
+        await workspace.revealLeaf(existing);
+        existing.view.containerEl.ownerDocument.defaultView.focus();
+        return;
+      }
+      const file=this.app.vault.getFileByPath(CALENDAR_PAGE);
+      if(!file)throw Error("The calendar page is missing from this vault.");
+      const leaf=workspace.getLeaf("window");
+      try{
+        const route=source?.week&&{date:source.week.days[0].date,selected:source.desk.date};
+        await leaf.setViewState({type:"markdown",active:true,state:{file:file.path,mode:"preview",
+          ...(route?{jeryDashboardRoute:route}:{})}});
+        await workspace.revealLeaf(leaf);
+      }catch(error){leaf.detach();throw error;}
+    };
+    this.openingCalendarWindow=open();
+    try{await this.openingCalendarWindow;}finally{this.openingCalendarWindow=null;}
+  }
   setupWindowChrome(){
     const workspace=this.app.workspace;
     const windows=new Map();
@@ -1951,12 +2204,27 @@ module.exports=class StudyPlugin extends Plugin {
       win.document.body.classList.toggle("jery-compact-window",compact);
       if(nativeWindow&&!nativeWindow.isDestroyed())nativeWindow.setWindowButtonVisibility(!compact);
     }
-    function attach(win){
+    const attach=win=>{
       if(windows.has(win))return;
       const nativeWindow=process.platform==="darwin"?win.require?.("@electron/remote").getCurrentWindow():null;
       windows.set(win,nativeWindow);
+      // Let the topmost field consume Escape before Obsidian's modal or calendar hotkeys.
+      this.registerDomEvent(win,"keydown",event=>{
+        if(event.key!=="Escape"||event.isComposing)return;
+        const doc=win.document;
+        if(doc.querySelector(":is(.wc-calendar,.cw-desk,.wc-editor,.wc-duration-form,.wc-bulk-menu,.wc-field-picker) select:open")){
+          event.stopImmediatePropagation();
+          return;
+        }
+        const field=doc.querySelector(".wc-field-picker:popover-open");
+        if(field){
+          event.preventDefault();event.stopImmediatePropagation();
+          field.hidePopover();
+          field.previousElementSibling?.focus({preventScroll:true});
+        }
+      },true);
       apply(win,nativeWindow);
-    }
+    };
     attach(window);
     workspace.iterateAllLeaves(leaf=>attach(leaf.view.containerEl.ownerDocument.defaultView));
     this.registerEvent(workspace.on("window-open",(workspaceWindow,win)=>attach(win)));
@@ -1975,8 +2243,14 @@ module.exports=class StudyPlugin extends Plugin {
       windows.clear();
     });
   }
+  settleBlockFrames(){
+    try{this.calendarBlocks.settleFrames(this.app,this.calendarOutbox);}
+    catch{new Notice("Block saved in the calendar journal. Its local copy will be retried on restart.");}
+  }
   onload(){
     this.setupWindowChrome();
+    this.addCommand({id:"open-calendar-window",name:"Open calendar in new window",
+      callback:()=>this.openCalendarWindow().catch(error=>new Notice(error.message))});
     const deskPath=path.join(this.app.vault.adapter.getBasePath(),this.manifest.dir,"calendar-desk.js");
     const loadModule=window.require||require;
     const calendarModule=name=>{
@@ -1984,6 +2258,8 @@ module.exports=class StudyPlugin extends Plugin {
       delete loadModule.cache[loadModule.resolve(modulePath)];
       return loadModule(modulePath);
     };
+    const {attach}=calendarModule("calendar-field.js");
+    this.calendarField=(input,label)=>attach(input,label,setIcon);
     const runtime=calendarModule("vault-settings.js");
     this.settings=runtime.settings;
     zone=runtime.timeZone;localPath=runtime.localPath;
@@ -1996,7 +2272,11 @@ module.exports=class StudyPlugin extends Plugin {
     this.calendarBlocks=calendarModule("calendar-blocks.js");
     this.CalendarBlockEditor=this.calendarBlocks.editor({Modal,btn,Notice,projectName,weekTime,randomUUID,setIcon});
     const keyboard=calendarModule("keyboard.js").dashboardKeyboard(this,Modal);
+    this.calendarArrange=calendarModule("calendar-arrange.js");
+    const {CalendarHistory}=calendarModule("calendar-history.js");
+    this.calendarHistory=new CalendarHistory(this.app.vault.adapter.getBasePath());
     this.calendarMoves=calendarModule("calendar-move.js");
+    this.calendarRange=calendarModule("calendar-range.js");
     this.calendarMarquee=calendarModule("calendar-marquee.js");
     this.calendarBulkExtra=calendarModule("calendar-bulk-extra.js");
     this.calendarProjection=calendarModule("calendar-projection.js");
@@ -2025,6 +2305,7 @@ module.exports=class StudyPlugin extends Plugin {
         },250);
       }
     });
+    this.settleBlockFrames();
     this.calendarOutbox.start();
     const settleCalendar=async file=>{
       if(file&&file.path!==MODEL||!this.calendarOutbox.list().some(e=>e.status==="sent"))return;
@@ -2033,7 +2314,7 @@ module.exports=class StudyPlugin extends Plugin {
         if(!this.calendarOutbox.enabled)return;
         const keys=this.calendarProjection.acknowledgedCalendarEntries(model.week,model.tasks,this.calendarOutbox.list(),{complete:true});
         if(keys.length)this.calendarOutbox.acknowledge(keys,model.tasks);
-        await this.calendarOutbox.reconcileSnapshot(model.tasks);
+        await this.calendarOutbox.reconcileSnapshot(model.tasks,model.updated);
       }catch(error){console.warn("JERY postponed the calendar queue check.",error.message);}
     };
     for(const event of ["create","modify"])this.registerEvent(this.app.vault.on(event,settleCalendar));
@@ -2057,6 +2338,8 @@ module.exports=class StudyPlugin extends Plugin {
     const prayerPath=path.join(path.dirname(deskPath),"prayer-line.js");
     delete loadModule.cache[loadModule.resolve(prayerPath)];
     const prayerModule=loadModule(prayerPath);
+    this.readPrayerSchedule=prayerModule.readSchedule;
+    this.prayerLabels=prayerModule.labels;
     const PrayerLine=prayerModule({MarkdownRenderChild,day,workspace:this.app.workspace});
     class OverviewTaskList extends MarkdownRenderChild {
       onload(){
@@ -2227,7 +2510,7 @@ module.exports=class StudyPlugin extends Plugin {
     const pages=[
       ["Dashboard","dashboard.md","layout-dashboard"],
       ["Study & Projects",SOURCE,"book-open"],
-      ["Calendar","JERY/dashboard/views/calendar.md","calendar-days"],
+      ["Calendar",CALENDAR_PAGE,"calendar-days"],
       ["Tasks","JERY/dashboard/views/tasks.md","list-checks"],
       ["Goals","JERY/dashboard/views/goals.md","target"],
       ["References","JERY/dashboard/views/reference.md","library"]
@@ -2254,7 +2537,7 @@ module.exports=class StudyPlugin extends Plugin {
       }
     });
     this.registerMarkdownCodeBlockProcessor("jery-week",(_,el,ctx)=>{
-      if(ctx.sourcePath==="JERY/dashboard/views/calendar.md")ctx.addChild(new WeekCalendar(el.createDiv(),this));
+      if(ctx.sourcePath===CALENDAR_PAGE)ctx.addChild(new WeekCalendar(el.createDiv(),this));
     });
     this.registerMarkdownCodeBlockProcessor("jery-study",(_,el,ctx)=>{
       if(ctx.sourcePath===SOURCE)ctx.addChild(new Desk(el.createDiv({cls:"jd-desk"}),this));

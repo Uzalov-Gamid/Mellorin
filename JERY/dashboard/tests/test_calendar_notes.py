@@ -1,0 +1,135 @@
+"""Exercise the same create/update routes used by the calendar popover."""
+from pathlib import Path
+import tempfile
+import unittest
+import subprocess
+from unittest.mock import patch
+from uuid import uuid4
+
+from test_calendar_series import FakeTickTick, TZ, DATE, END, calendar
+
+
+class CalendarNotes(unittest.TestCase):
+    def setUp(self):
+        directory = self.enterContext(tempfile.TemporaryDirectory())
+        self.enterContext(patch.object(calendar, "STORE", Path(directory)))
+        self.fake = FakeTickTick()
+
+    def create(self, **fields):
+        return dict({"pid":"A", "title":"Untitled example", "body":"Text", "kind":"NOTE", "priority":0,
+                     "allDay":False, "start":None, "end":None, "request":str(uuid4())}, **fields)
+
+    def send(self, req, op="create"):
+        return calendar.calendar_edit(op, req, self.fake.read, "offline", TZ)
+
+    def test_create_resumes_after_uncertain_create_and_kind_update(self):
+        for write in (1, 2):
+            self.fake = FakeTickTick()
+            self.fake.lose_ack = write
+            req = self.create()
+            with self.assertRaisesRegex(ValueError, "List item creation started"):
+                self.send(req)
+            result = self.send(req)
+            live = self.fake.tasks[result["id"]]
+            self.assertEqual((live["kind"],live["title"],live["content"]),("NOTE",req["title"],req["body"]))
+            self.assertFalse(live.get("startDate") or live.get("dueDate"))
+            self.assertEqual(self.fake.writes, 2)
+            self.assertEqual(self.send(req), result)
+            self.assertEqual(len(self.fake.tasks), 2)
+
+    def test_definite_rejection_before_the_marker_does_not_lock_the_request(self):
+        req = self.create()
+        def denied(*args):
+            if args[:2] == ("task", "create"):
+                raise subprocess.CalledProcessError(1, ["ticktick"], stderr="403")
+            return self.fake.read(*args)
+        with self.assertRaisesRegex(ValueError, "List item was not created"):
+            calendar.calendar_edit("create", req, denied, "offline", TZ)
+        self.assertEqual(self.fake.writes, 0)
+        self.assertTrue(self.send(req)["id"])
+
+    def test_lost_final_ack_and_later_phone_edit_preserves_the_phone_text_and_identifies_item(self):
+        self.fake.lose_ack = 2
+        req = self.create()
+        with self.assertRaisesRegex(ValueError, "TickTick ID c1"):
+            self.send(req)
+        self.fake.tasks["c1"]["content"] = "New phone edit"
+        with self.assertRaisesRegex(ValueError, "List item creation started.*TickTick ID c1"):
+            self.send(req)
+        self.assertEqual(self.fake.tasks["c1"]["content"], "New phone edit")
+        self.assertEqual(self.fake.writes, 2)
+
+    def test_undated_task_stays_distinct_from_a_note_with_the_same_title(self):
+        note = self.send(self.create())
+        task_req = self.create()
+        del task_req["kind"]
+        task = self.send(task_req)
+        self.assertNotEqual(note["id"], task["id"])
+        self.assertEqual(self.fake.tasks[task["id"]]["kind"], "TEXT")
+        self.assertIsNone(self.fake.tasks[task["id"]].get("dueDate"))
+
+    def test_scheduled_task_cannot_be_confused_with_a_note_after_a_lost_create_ack(self):
+        req = self.create(start=DATE, end=END, repeatFlag="RRULE:FREQ=DAILY", reminders=["TRIGGER:-PT15M"])
+        del req["kind"]
+        row = dict(id="note", projectId="A", title=req["title"], content=req["body"], priority=0,
+                   startDate=DATE, dueDate=END, repeatFlag=req["repeatFlag"], reminders=req["reminders"], status=0)
+        self.fake.tasks["note"] = {**row, "kind":"NOTE"}
+        calls = []
+
+        def read(*args):
+            if args[:2] == ("task", "search"):
+                return [item for item in self.fake.tasks.values() if item["title"] == req["title"]]
+            if args[:2] == ("task", "create"):
+                calls.append(args)
+                self.assertEqual(args[args.index("--repeat")+1], req["repeatFlag"])
+                self.assertEqual(args[args.index("--reminders")+1], req["reminders"][0])
+                raise TimeoutError("Lost create response")
+            return self.fake.read(*args)
+
+        def send():
+            return calendar.calendar_edit("create", req, read, "offline", TZ)
+
+        with self.assertRaises(TimeoutError):
+            send()
+        with self.assertRaisesRegex(ValueError, "awaiting confirmation"):
+            send()
+        # Older TickTick records omit kind on regular text tasks.
+        self.fake.tasks["task"] = {**row, "id":"task"}
+        self.assertEqual(send()["id"], "task")
+        self.assertEqual(len(calls), 1)
+
+    def test_scheduled_note_keeps_its_interval_and_other_fields_after_edit(self):
+        req = self.create(start=DATE, end=END, priority=3, reminders=["TRIGGER:-PT15M"])
+        result = self.send(req)
+        live = self.fake.tasks[result["id"]]
+        live["tags"] = ["keep"]
+        update = dict(req, id=result["id"], request=str(uuid4()), body="Edited", version=calendar.version(live))
+        self.send(update, "update")
+        self.assertEqual([live[k] for k in ("kind","startDate","dueDate","reminders","tags","content")],
+                         ["NOTE",DATE,END,["TRIGGER:-PT15M"],["keep"],"Edited"])
+
+    def test_note_guard_after_phone_converts_a_record(self):
+        result = self.send(self.create())
+        rid = result["id"]
+        live = self.fake.tasks[rid]
+        task = self.create(id=rid, version=calendar.version(live), body="Mac text")
+        live["kind"] = "TEXT"
+        with self.assertRaisesRegex(ValueError, "changed type"):
+            self.send(task, "update")
+        self.assertEqual(live["content"], "Text")
+
+    def test_old_task_editor_cannot_write_after_the_phone_converts_to_a_note(self):
+        rid = self.send(self.create())["id"]
+        row = self.fake.tasks[rid]
+        req = self.create(id=rid, version=calendar.version(row), body="Stale task edit")
+        del req["kind"]
+        with self.assertRaisesRegex(ValueError, "now a note"):
+            self.send(req, "update")
+        self.assertEqual(row["content"], "Text")
+
+    def test_server_rejects_task_completion_even_if_opened_from_a_stale_task_card(self):
+        rid = self.send(self.create())["id"]
+        with self.assertRaisesRegex(ValueError, "notes have no completion"):
+            self.send(dict(pid="A", id=rid, confirmedId=rid, rule="", request=str(uuid4()),
+                           before={"status":0,"title":"Untitled example"},action={"type":"complete","at":None}), "metadata")
+        self.assertEqual(self.fake.tasks[rid]["status"], 0)

@@ -29,6 +29,17 @@ class MetadataTest(unittest.TestCase):
             return copy.deepcopy(self.rows[args[3]])
         if args[:2] == ("project","data"):
             return {"tasks": list(self.rows.values())}
+        if args[:2] == ("task", "complete"):
+            self.writes.append(args)
+            task = self.rows[args[3]]
+            if task.get("repeatFlag"):
+                task["startDate"] = "2026-03-02T09:00:00+00:00"
+            else:
+                task["status"] = 2
+            if self.drop:
+                self.drop = False
+                raise TimeoutError("Connection lost after completion")
+            return
         self.assertEqual(args[:2], ("task","update"))
         self.writes.append(args)
         row = self.rows[args[2]]
@@ -100,6 +111,74 @@ class MetadataTest(unittest.TestCase):
         req=self.req({"type":"reopen"}) | {"confirmedId":"a"}
         self.apply(req)
         self.assertEqual(0,self.rows["a"]["status"])
+
+    def test_completion_of_undated_task_replays_once(self):
+        req = self.req({"type":"complete", "at":None}) | {"confirmedId":"a"}
+        self.apply(req)
+        self.apply(req)
+        self.assertEqual(self.rows["a"]["status"], 2)
+        self.assertEqual(self.writes, [("task", "complete", "p", "a")])
+
+    def test_recurring_completion_requires_selected_live_date_and_never_completes_next(self):
+        self.rows["a"].update(repeatFlag="RRULE:FREQ=DAILY", startDate="2026-03-01T09:00:00+00:00")
+        req = self.req({"type":"complete", "at":1772355600}) | {"confirmedId":"a"}
+        future = {**req, "action":{"type":"complete", "at":1772442000}}
+        with self.assertRaisesRegex(ValueError, "occurrence changed"):
+            self.apply(future)
+        self.assertFalse(self.writes)
+        self.drop = True
+        with self.assertRaises(TimeoutError):
+            self.apply(req)
+        with self.assertRaisesRegex(ValueError, "occurrence changed"):
+            self.apply(req)
+        self.assertEqual(self.writes, [("task", "complete", "p", "a")])
+        self.assertEqual(self.rows["a"]["status"], 0)
+
+    def test_undo_reopens_confirmed_task_and_retries_after_lost_reply(self):
+        complete=self.req({"type":"complete", "at":None}) | {"confirmedId":"a"}
+        self.apply(complete)
+        undo=self.req({"type":"undo-complete","at":None,"completionRequest":complete["request"]}) | {"confirmedId":"a"}
+        self.drop=True
+        with self.assertRaises(TimeoutError): self.apply(undo)
+        self.assertEqual(self.rows["a"]["status"],0)
+        self.apply(undo)
+        self.apply(undo)
+        self.assertEqual(len(self.writes),2)
+
+    def test_undo_completed_history_requires_same_date_and_completion(self):
+        task=self.rows["a"]
+        task.update(status=2,completedTime="2026-03-01T10:00:00+00:00",startDate="2026-03-01T09:00:00+00:00")
+        undo=self.req({"type":"undo-complete","at":1772355600}) | {"confirmedId":"a"}
+        undo["before"]["completedTime"]=task["completedTime"]
+        task["completedTime"]="2026-03-01T11:00:00+00:00"
+        with self.assertRaisesRegex(ValueError,"completion time changed"): self.apply(undo)
+        self.assertFalse(self.writes)
+        undo["before"]["completedTime"]=task["completedTime"]
+        self.apply(undo)
+        self.assertEqual(task["status"],0)
+        self.assertEqual(len(self.writes),1)
+
+    def test_undo_compensates_only_the_completed_occurrence(self):
+        self.rows["a"].update(repeatFlag="RRULE:FREQ=DAILY",startDate="2026-03-01T09:00:00+00:00")
+        complete=self.req({"type":"complete","at":1772355600}) | {"confirmedId":"a"}
+        self.apply(complete)
+        advanced=copy.deepcopy(self.rows["a"])
+        undo=self.req({"type":"undo-complete","at":1772355600,"completionRequest":complete["request"]}) | {"confirmedId":"a"}
+        undo["before"]["status"]=2
+        with self.assertRaisesRegex(ValueError,"advanced beyond this occurrence"): self.apply(undo)
+        self.assertEqual(self.rows["a"],advanced)
+        self.assertEqual(len(self.writes),1)
+
+    def test_offline_completion_cannot_close_a_rescheduled_task_or_its_subtasks(self):
+        req = self.req({"type":"complete", "at":None}) | {"confirmedId":"a"}
+        self.rows["a"]["startDate"]="2026-03-01T09:00:00+00:00"
+        with self.assertRaisesRegex(ValueError,"changed"):
+            self.apply(req)
+        del self.rows["a"]["startDate"]
+        self.rows["parent"]["parentId"]="a"
+        with self.assertRaisesRegex(ValueError,"subtasks"):
+            self.apply(req)
+        self.assertFalse(self.writes)
 
     def test_server_rejection_and_unconfirmed_series(self):
         self.rows["a"]["repeatFlag"]="RRULE:FREQ=DAILY"

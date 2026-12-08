@@ -204,12 +204,12 @@ function createBulkToolbar(root,{setIcon,projectName,projects,apply,signal,calen
     focusFirst(menu);
   },true);
   win.addEventListener("keydown",e=>{
-    if(!popup||e.key!=="Escape")return;
+    if(!popup||e.key!=="Escape"||popup.querySelector(".wc-field-picker:popover-open,select:open"))return;
     e.preventDefault();e.stopImmediatePropagation();if(!popup.onBulkBack?.())closeMenu(true);
   },{capture:true,signal});
   bar.addEventListener("keydown",e=>{
     if(!popup||!popup.contains(e.target)||!["BUTTON","INPUT"].includes(e.target.tagName)||!["ArrowUp","ArrowDown","Home","End"].includes(e.key))return;
-    if(e.target.closest(".wc-bulk-date-picker")||e.target.tagName==="INPUT"&&e.key!=="ArrowDown")return;
+    if(e.target.closest(".wc-field-picker,.wc-bulk-date-picker")||e.target.tagName==="INPUT"&&e.key!=="ArrowDown")return;
     const choices=[...popup.querySelectorAll("button:not(:disabled),input:not(:disabled)")].filter(n=>n.getClientRects().length);
     const i=choices.indexOf(e.target);
     const next=e.key==="Home"?0:e.key==="End"?choices.length-1:(i+(e.key==="ArrowDown"?1:-1)+choices.length)%choices.length;

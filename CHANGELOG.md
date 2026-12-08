@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Browse 1–14 calendar days, including locally cached history, and open the calendar in its own Obsidian window. Trackpad swipes advance one day at a time.
+- Schedule tasks from Arrange, create tasks and notes in the calendar, and open prayer markers for their times.
+- Move task blocks, choose which occurrences of a series to edit, and complete or undo tasks with offline queuing and conflict recovery.
+
 ## 0.3.0 — Mellorin for Obsidian
 
 First release of the Obsidian implementation under the Mellorin name. The existing plugin ID is retained so an installed vault keeps its settings and drafts.

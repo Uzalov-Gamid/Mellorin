@@ -4,6 +4,7 @@ const {navigationKey} = require("./keyboard.js");
 const PRIORITIES = [[0,"No priority"],[1,"Low"],[3,"Medium"],[5,"High"]];
 const REPEATS = [["","Does not repeat"],["RRULE:FREQ=DAILY","Daily"],["RRULE:FREQ=WEEKLY","Weekly"],["RRULE:FREQ=MONTHLY","Monthly"],["RRULE:FREQ=YEARLY","Yearly"]];
 const {timeZone}=require("./vault-settings");
+const {isNote}=require("./calendar-bulk-extra");
 const {wallStamp}=require("./calendar-projection");
 const ALERTS = [["","No reminder"],["TRIGGER:PT0S","At the start"],["TRIGGER:-PT5M","5 minutes before"],["TRIGGER:-PT10M","10 minutes before"],["TRIGGER:-PT15M","15 minutes before"],["TRIGGER:-PT30M","30 minutes before"],["TRIGGER:-PT1H","1 hour before"],["TRIGGER:-P1D","1 day before"]];
 const UNCHANGED = "__original__";
@@ -29,7 +30,7 @@ function calendarTaskForm(record,tasks={}){
   return {...base,base,series:!!base.repeatFlag,version:record.version,children};
 }
 
-function openCalendarTask(calendar, {anchor,date,start,end,entry,record,onClose}, deps) {
+function openCalendarTask(calendar, {anchor,date,start,end,entry,record,kind,pid,undated=false,resumeDraft=false,editOnOpen=false,onClose}, deps) {
   const {setIcon,projectName,weekTime,day,clock,shiftDate,Notice,openEditor} = deps;
   const doc=calendar.panel.ownerDocument,win=doc.defaultView,events=new win.AbortController();
   const prior=doc.activeElement;
@@ -44,10 +45,15 @@ function openCalendarTask(calendar, {anchor,date,start,end,entry,record,onClose}
   const snapshot=record?structuredClone(record):null;
   const pending=!!snapshot?.seriesEditPending;
   if(snapshot&&!lists[snapshot.pid])lists[snapshot.pid]=snapshot.project||"Inbox";
-  const selectedPid=snapshot?.pid||Object.keys(lists).find(pid=>projectName(lists[pid])==="Personal")||Object.keys(lists)[0]||"";
+  let note=snapshot?isNote(snapshot):kind==="NOTE";
+  date ||= calendar.desk?.date || day(Date.now());
+  const selectedPid=snapshot?.pid||(Object.hasOwn(lists,pid)?pid:null)||Object.keys(lists).find(pid=>projectName(lists[pid])==="Personal")||Object.keys(lists)[0]||"";
   const begin=start??entry?.start??540,finish=end??entry?.end??(begin+30);
   let state=initialState(), original=null, closed=false, saving=false, editor=!record, scheduleOpen=false, frame=0;
-  let rowStatus, headingDate, datePanel, title, month, picker;
+  state.undated=snapshot?!snapshot.start&&!snapshot.end:undated;
+  const draft=!record && resumeDraft && calendar.creationDraft;
+  if(draft){state={...draft.state};note=draft.note;calendar.creationDraft=null;}
+  let rowStatus, headingDate, datePanel, title, month, picker, completion;
   function initialState() {
     const baseline=Date.parse(snapshot?.start||snapshot?.end),ending=Date.parse(snapshot?.end||snapshot?.start);
     const at=entry?.at?Number(entry.at)*1000:baseline;
@@ -59,7 +65,7 @@ function openCalendarTask(calendar, {anchor,date,start,end,entry,record,onClose}
     }
     return {pid:selectedPid,title:snapshot?.title||"",body:snapshot?.body||"",priority:snapshot?.priority||0,
       from:date,to:shiftDate(date,Math.floor(finish/1440)),fromTime:weekTime(begin%1440),toTime:weekTime(finish%1440),
-      allDay:entry?.allDay??(start==null),interval:finish>begin,repeat:"",alert:""};
+      allDay:entry?.allDay??(start==null&&!undated),interval:finish>begin,repeat:"",alert:""};
   }
   function button(parent,label,icon,handler,cls="",iconOnly=false) {
     const b=parent.createEl("button",{cls:"wcp-button "+cls,attr:{type:"button","aria-label":label}});
@@ -100,10 +106,17 @@ function openCalendarTask(calendar, {anchor,date,start,end,entry,record,onClose}
   doc.addEventListener("pointerdown",e=>{
     if(picker?.menu.contains(e.target)||picker?.trigger.contains(e.target))return;
     closePicker(false);
-    if(!saving&&!card.contains(e.target)&&!(record&&anchor?.contains?.(e.target)))close(false);
+    if(!saving&&!card.contains(e.target)&&!(record&&anchor?.contains?.(e.target))){
+      if(!snapshot && (state.title.trim()||state.body.trim()))calendar.creationDraft={note,state:{...state}};
+      close(false);
+    }
   },{...options,capture:true});
   win.addEventListener("keydown",e=>{
-    if(e.key!=="Escape"||e.isComposing||calendar.scopeDialog)return;
+    if(e.key==="Enter" && (e.metaKey||e.ctrlKey) && !e.shiftKey && !e.altKey &&
+        !e.isComposing && e.keyCode!==229 && e.target?.matches?.(".wcp-body-input") && card.contains(e.target)){
+      e.preventDefault();e.stopImmediatePropagation();if(!e.repeat)save();return;
+    }
+    if(e.key!=="Escape"||e.isComposing||calendar.scopeDialog||card.querySelector(".wc-field-picker:popover-open"))return;
     e.preventDefault();e.stopImmediatePropagation();
     if(saving)return;
     if(picker){closePicker();return;}
@@ -115,11 +128,16 @@ function openCalendarTask(calendar, {anchor,date,start,end,entry,record,onClose}
   win.visualViewport?.addEventListener("scroll",reposition,options);
   function stampDate(d){return dateFormat.format(new Date(d+"T12:00:00Z"));}
   function intervalLabel(){
+    if(state.undated)return "No date";
     const from=stampDate(state.from),to=state.interval&&state.to!==state.from?" — "+stampDate(state.to):"";
     if(state.allDay)return from+to+" · All day";
     return from+" · "+state.fromTime+(state.interval?(to||"")+" – "+state.toTime:"");
   }
-  function refreshDateLabel(){headingDate.lastElementChild.setText(intervalLabel());headingDate.setAttr("aria-expanded",String(scheduleOpen));}
+  function refreshDateLabel(){
+    if(note&&snapshot)return;
+    const label=intervalLabel();headingDate.lastElementChild.setText(label);
+    headingDate.setAttr("aria-label",label);headingDate.setAttr("aria-expanded",String(scheduleOpen));
+  }
   function projectColor(){
     const color=calendar.week.colors?.[state.pid];
     card.style.setProperty("--wcp-project",color&&win.CSS.supports("color",color)?color:"var(--text-muted)");
@@ -230,7 +248,9 @@ function openCalendarTask(calendar, {anchor,date,start,end,entry,record,onClose}
       fromTime:from?clock(from):"09:00",toTime:to?clock(to):"09:30",allDay:!!original.allDay,
       interval:!!(from&&to&&Date.parse(to)>Date.parse(from)),repeat:repeatChoice(original.repeatFlag),
       alert:alertChoice(original.reminders)});
-    calendarMode=state.interval?"interval":"date";editor=true;scheduleOpen=withDates;render();
+    calendarMode=state.interval?"interval":"date";editor=true;scheduleOpen=withDates;
+    if(withDates)state.undated=false;
+    render();
     if(!withDates)title.focus({preventScroll:true});
   }
   function repeatChoice(raw){
@@ -247,6 +267,7 @@ function openCalendarTask(calendar, {anchor,date,start,end,entry,record,onClose}
     const l=parent.createEl("label",{cls:"wcp-field"});
     l.createSpan({text:caption});
     const f=l.createEl("input",{attr:{type,required:"","aria-label":caption}});
+    calendar.plugin.calendarField(f,caption);
     f.value=state[key];f.onchange=()=>{if(!f.value){f.value=state[key];return;}if(callback)callback(f.value);else state[key]=f.value;refreshDateLabel();};
     return f;
   }
@@ -284,10 +305,16 @@ function openCalendarTask(calendar, {anchor,date,start,end,entry,record,onClose}
     datePanel.empty();datePanel.hidden=!scheduleOpen;refreshDateLabel();
     if(!scheduleOpen)return;
     const tabs=datePanel.createDiv({cls:"wcp-modes",attr:{role:"group","aria-label":"Time format"}});
-    for(const [key,label] of [["date","Date"],["interval","Time range"]]){
-      const b=button(tabs,label,null,()=>{calendarMode=key;state.interval=key==="interval";renderSchedule();});
-      b.setAttr("aria-pressed",String(key===calendarMode));
+    const choices=[["date","Date"],["interval","Time range"]];
+    if(!snapshot || !snapshot.start && !snapshot.end)choices.unshift(["none","No date"]);
+    for(const [key,label] of choices){
+      const b=button(tabs,label,null,()=>{
+        state.undated=key==="none";calendarMode=key;state.interval=key==="interval";
+        renderSchedule();datePanel.querySelector('[aria-pressed="true"]')?.focus({preventScroll:true});
+      });
+      b.setAttr("aria-pressed",String(key===(state.undated?"none":calendarMode)));
     }
+    if(state.undated)return;
     if(calendarMode==="date")monthPicker(datePanel);
     const grid=datePanel.createDiv({cls:"wcp-times"});
     input(grid,calendarMode==="interval"?"Start date":"Date","date","from",moveDate);
@@ -299,6 +326,7 @@ function openCalendarTask(calendar, {anchor,date,start,end,entry,record,onClose}
     const full=datePanel.createEl("label",{cls:"wcp-allday"});
     const toggle=full.createEl("input",{attr:{type:"checkbox"}});toggle.checked=state.allDay;
     full.appendText("All day");toggle.onchange=()=>{state.allDay=toggle.checked;renderSchedule();};
+    if(note){reposition();return;}
     const extras=datePanel.createDiv({cls:"wcp-settings"});
     const selectSetting=(name,icon,choices,current,changed)=>{
       const row=extras.createDiv({cls:"wcp-setting-row"});setIcon(row.createSpan({cls:"wcp-glyph",attr:{"aria-hidden":"true"}}),icon);
@@ -312,31 +340,61 @@ function openCalendarTask(calendar, {anchor,date,start,end,entry,record,onClose}
   function render(){
     closePicker(false);
     card.empty();projectColor();
+    const label=note?"Note":"Task";
+    card.setAttr("aria-label",snapshot?"Calendar "+label.toLowerCase():"New "+label.toLowerCase());
+    card.classList.toggle("wcp-create",!snapshot);
+    if(!snapshot){
+      const header=card.createDiv({cls:"wcp-create-header"});
+      const kinds=header.createDiv({cls:"wcp-kinds",attr:{role:"group","aria-label":"Create"}});
+      for(const [caption,glyph,isNoteDraft] of [["Task","circle-check",false],["Note","sticky-note",true]]){
+        const tab=button(kinds,caption,glyph,()=>{
+          if(note===isNoteDraft)return;
+          note=isNoteDraft;scheduleOpen=false;render();title.focus({preventScroll:true});
+        });
+        tab.setAttr("aria-pressed",String(note===isNoteDraft));
+      }
+      button(header,"Close","x",()=>close(),"wcp-icon",true);
+    }
     const top=card.createDiv({cls:"wcp-top"});
-    headingDate=button(top,intervalLabel(),"calendar-days",()=>{
-      if(editor){scheduleOpen=!scheduleOpen;renderSchedule();}
-      else edit(true);
-    },"wcp-date");
-    headingDate.setAttr("aria-expanded",String(scheduleOpen));headingDate.disabled=pending;
-    if(editor){
+    if(note&&snapshot){
+      const marker=top.createSpan({cls:"wcp-note-label"});
+      setIcon(marker.createSpan({cls:"wcp-glyph",attr:{"aria-hidden":"true"}}),"sticky-note");
+      marker.createSpan({text:intervalLabel()});
+    }else{
+      headingDate=button(top,intervalLabel(),"calendar-days",()=>{
+        if(editor){scheduleOpen=!scheduleOpen;renderSchedule();}
+        else edit(true);
+      },"wcp-date");
+      headingDate.setAttr("aria-expanded",String(scheduleOpen));headingDate.disabled=pending;
+    }
+    if(editor&&!note){
       const flag=top.createDiv({cls:"wcp-flag"});
       selectOptions(flag,"Priority",PRIORITIES,state.priority,v=>{state.priority=Number(v);flag.dataset.priority=v;},"priority");
       flag.dataset.priority=String(state.priority);
-    }else if(state.priority){
+    }else if(state.priority&&snapshot){
       const priorityName=PRIORITIES.find(([v])=>v===state.priority)?.[1]||"Priority";
       const flag=top.createSpan({cls:"wcp-static-flag",attr:{title:priorityName,"aria-label":priorityName}});
       flag.dataset.priority=String(state.priority);setIcon(flag,"flag");
     }
-    button(top,"Close","x",()=>close(),"wcp-icon",true);
+    if(snapshot)button(top,"Close","x",()=>close(),"wcp-icon",true);
     datePanel=card.createDiv({cls:"wcp-date-panel"});
     const main=card.createDiv({cls:"wcp-main"});
+    let submit;
+    const updateSubmit=()=>{if(submit)submit.disabled=!state.pid||!state.title.trim()||saving;};
     if(editor){
-      title=main.createEl("input",{cls:"wcp-title",attr:{"aria-label":"Task title",placeholder:"Task title",type:"text"}});
-      title.value=state.title;title.oninput=()=>{state.title=title.value;};
-      const body=main.createEl("textarea",{cls:"wcp-body-input",attr:{"aria-label":"Task description",placeholder:"Description",rows:"3"}});
+      title=main.createEl("input",{cls:"wcp-title",attr:{"aria-label":label+" title",placeholder:label+" title",type:"text"}});
+      title.value=state.title;title.oninput=()=>{state.title=title.value;updateSubmit();};
+      title.onkeydown=e=>{
+        if(e.key!=="Enter" || e.isComposing || e.keyCode===229 || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey)return;
+        e.preventDefault();e.stopPropagation();if(!e.repeat)save();
+      };
+      const body=main.createEl("textarea",{cls:"wcp-body-input",attr:{"aria-label":note?"Note text":"Task description",placeholder:note?"Note text":"Description",rows:"3"}});
       body.value=state.body;body.oninput=()=>{state.body=body.value;};
+
     }else{
-      main.createEl("h3",{cls:"wcp-title",text:state.title});
+      const heading=main.createDiv({cls:"wcp-task-heading"});
+      if(!note)completion=calendar.taskCheckbox(heading,snapshot,entry);
+      heading.createEl("h3",{cls:"wcp-title",text:state.title});
       calendar.plugin.renderTaskDescription(main,state.body,"wcp-description");
       if(snapshot.items?.length){
         const list=main.createEl("ul",{cls:"wcp-items"});
@@ -345,6 +403,7 @@ function openCalendarTask(calendar, {anchor,date,start,end,entry,record,onClose}
         }
       }
     }
+    if(!snapshot)card.append(top,datePanel);
     rowStatus=card.createDiv({cls:"wcp-status",attr:{role:"status","aria-live":"polite"}});
     if(pending)rowStatus.setText("This series is waiting for confirmation from TickTick.");
     else if(snapshot?.desktopPid && snapshot.desktopPid!==snapshot.pid && !snapshot.localStatus){
@@ -353,8 +412,8 @@ function openCalendarTask(calendar, {anchor,date,start,end,entry,record,onClose}
     }
     const footer=card.createDiv({cls:"wcp-footer"});
     const project=footer.createDiv({cls:"wcp-project"});project.createSpan({cls:"wcp-dot",attr:{"aria-hidden":"true"}});
-    if(!editor)project.createSpan({text:projectName(lists[state.pid])});
-    else selectOptions(project,"TickTick list",Object.entries(lists).map(([k,n])=>[k,projectName(n)]),state.pid,v=>{state.pid=v;projectColor();},"project");
+    if(!editor || note&&snapshot)project.createSpan({text:projectName(lists[state.pid])});
+    else selectOptions(project,"TickTick list",Object.entries(lists).map(([k,n])=>[k,projectName(n)]),state.pid,v=>{state.pid=v;projectColor();updateSubmit();},"project");
     if(record&&!editor&&!String(snapshot.id).startsWith("local-")){
       const route="/webapp/#p/"+encodeURIComponent(snapshot.pid)+"/tasks/"+encodeURIComponent(snapshot.id);
       const link=footer.createEl("a",{cls:"wcp-button wcp-icon external-link",attr:{
@@ -368,42 +427,64 @@ function openCalendarTask(calendar, {anchor,date,start,end,entry,record,onClose}
           .catch(()=>new Notice("Could not open the task in TickTick."));
       };
     }
-    if(record&&!editor&&!pending){
+    if(record&&!note&&!editor&&!pending){
       button(footer,"All actions","ellipsis",()=>{close(false);openEditor(calendar,date,start,record,entry);},"wcp-icon",true);
     }
     if(editor){
-      const submit=button(footer,record?"Save":"Create",null,save,"wcp-commit");
-      if(!state.pid)submit.disabled=true;
-    }else if(!pending)button(footer,"Edit","pencil",()=>edit(),"wcp-edit");
+      submit=button(footer,record?"Save":"Create",null,save,"wcp-commit");
+      updateSubmit();
+    }else if(!pending){
+      const unscheduled=!note&&!snapshot.start&&!snapshot.end;
+      button(footer,unscheduled?"Schedule":"Edit",unscheduled?"calendar-days":"pencil",()=>edit(unscheduled),"wcp-edit");
+    }
     refreshDateLabel();renderSchedule();reposition();
   }
   async function save(){
     if(saving||closed)return;
-    if(!state.title.trim()){rowStatus.setText("Enter a task title.");title.focus();return;}
-    const a=wallStamp(state.from,state.allDay?"00:00":state.fromTime);
-    const b=state.interval?wallStamp(state.to,state.allDay?"00:00":state.toTime):a;
-    if(!state.pid||!Number.isFinite(Date.parse(a))||!Number.isFinite(Date.parse(b))||Date.parse(b)<Date.parse(a)){
-      rowStatus.setText("Check the list, date and end time.");scheduleOpen=true;renderSchedule();return;
+    if(!state.title.trim()){rowStatus.setText(note?"Enter a note title.":"Enter a task title.");title.focus();return;}
+    if(!state.pid){rowStatus.setText("Choose a list.");return;}
+    const op=snapshot?"update":"create";
+    const fixed=note&&snapshot;
+    let a=null,b=null;
+    if(fixed){
+      a=snapshot.start||null;b=snapshot.end||null;
+    }else if(!state.undated){
+      a=wallStamp(state.from,state.allDay?"00:00":state.fromTime);
+      b=state.interval?wallStamp(state.to,state.allDay?"00:00":state.toTime):a;
+      if(!Number.isFinite(Date.parse(a))||!Number.isFinite(Date.parse(b))||Date.parse(b)<Date.parse(a)){
+        rowStatus.setText("Check the date and end time.");scheduleOpen=true;renderSchedule();return;
+      }
     }
-    const req={request,pid:snapshot?.pid||state.pid,id:snapshot?.id,base:original?.base,version:original?.version,series:false,
-      title:state.title.trim(),body:state.body,priority:state.priority,allDay:state.allDay,start:a,end:b};
-    if(snapshot&&state.pid!==snapshot.pid)req.targetPid=state.pid;
-    if(original&&original.allDay===state.allDay){
-      const unchanged=(stamp,date,time)=>stamp&&day(stamp)===date&&(state.allDay||clock(stamp)===time);
-      if(unchanged(original.start,state.from,state.fromTime))req.start=original.start;
-      if(unchanged(original.end,state.interval?state.to:state.from,state.interval?state.toTime:state.fromTime))req.end=original.end;
+    let req;
+    if(note){
+      req={kind:"NOTE",request,pid:state.pid,title:state.title.trim(),body:state.body,priority:snapshot?.priority||0,
+        allDay:fixed?!!snapshot.allDay:!state.undated&&state.allDay,start:a,end:b};
+      if(snapshot)Object.assign(req,{id:snapshot.id,base:original.base,version:original.version});
+    }else{
+      req={request,pid:snapshot?.pid||state.pid,id:snapshot?.id,base:original?.base,version:original?.version,series:false,
+        title:state.title.trim(),body:state.body,priority:state.priority,allDay:!state.undated&&state.allDay,start:a,end:b};
+      if(snapshot&&state.pid!==snapshot.pid)req.targetPid=state.pid;
+      if(!state.undated&&original&&original.allDay===state.allDay){
+        const unchanged=(stamp,date,time)=>stamp&&day(stamp)===date&&(state.allDay||clock(stamp)===time);
+        if(unchanged(original.start,state.from,state.fromTime))req.start=original.start;
+        if(unchanged(original.end,state.interval?state.to:state.from,state.interval?state.toTime:state.fromTime))req.end=original.end;
+      }
+      if(!state.undated&&state.repeat!==UNCHANGED&&state.repeat!==repeatChoice(original?.repeatFlag))req.repeatFlag=state.repeat;
+      if(!state.undated&&state.alert!==UNCHANGED&&(!original||state.alert!==alertChoice(original.reminders)))req.reminders=state.alert?[state.alert]:[];
     }
-    if(state.repeat!==UNCHANGED&&state.repeat!==repeatChoice(original?.repeatFlag))req.repeatFlag=state.repeat;
-    if(state.alert!==UNCHANGED&&(!original||state.alert!==alertChoice(original.reminders)))req.reminders=state.alert?[state.alert]:[];
     saving=true;
-    try{if(!await calendar.saveCalendarForm(record?"update":"create",req,snapshot,entry,original))return;}
-    catch(error){if(!closed)rowStatus.setText(error.message||"Could not save the task on this device.");return;}
+    try{
+      const saved=note?await calendar.enqueueEdit(op,req):await calendar.saveCalendarForm(op,req,snapshot,entry,original);
+      if(!saved)return;
+    }
+    catch(error){if(!closed)rowStatus.setText(error.message||"Could not save on this device.");return;}
     finally{saving=false;}
     close();
   }
-  if(!original&&!snapshot)state.alert=state.allDay?"":"TRIGGER:PT0S";
-  render();position();(editor?title:card).focus({preventScroll:true});
-  return {close,anchor};
+  if(!original&&!snapshot&&!draft)state.alert=state.allDay?"":"TRIGGER:PT0S";
+  if(snapshot&&editOnOpen&&!pending)edit();else render();
+  position();(editor?title:card).focus({preventScroll:true});
+  return {close,anchor,refreshCompletion:()=>completion?.refreshCompletion()};
 }
 
 module.exports={openCalendarTask,calendarTaskForm};

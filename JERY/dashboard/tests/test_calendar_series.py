@@ -99,6 +99,17 @@ class SeriesTest(unittest.TestCase):
         directory=self.enterContext(tempfile.TemporaryDirectory())
         self.enterContext(patch.object(calendar,"STORE",Path(directory)))
 
+    def test_inspect_hydrates_a_current_calendar_card_without_writing(self):
+        fake = FakeTickTick()
+        fake.tasks["first"]["title"] = "Updated on phone"
+        req = {"id":"first", "pid":"A", "calendarRecord":True}
+        live = calendar.calendar_edit("inspect", req, fake.read, "fake", TZ)
+        self.assertEqual(live["id"], live["record"]["id"])
+        self.assertEqual(live["version"], live["record"]["version"])
+        self.assertEqual(live["record"]["title"], "Updated on phone")
+        self.assertEqual(live["record"]["recurrence"]["timeZone"], str(TZ))
+        self.assertEqual(fake.writes, 0)
+
     def test_reschedule_single_keeps_the_task_timezone(self):
         fake = FakeTickTick()
         row = fake.tasks["first"]
@@ -122,6 +133,12 @@ class SeriesTest(unittest.TestCase):
                 self.assertEqual(result, fake.edit(req))
                 self.assertEqual(fake.writes, 5)
                 self.assertEqual(len(result["expected"]),3)
+                for part in result["expected"]:
+                    record = part["record"]
+                    self.assertEqual((record["id"], record["pid"], record["version"]),
+                                     (part["id"], part["pid"], part["remoteVersion"]))
+                    self.assertEqual(record["start"], fake.tasks[record["id"]]["startDate"])
+                    self.assertEqual(record["repeatFlag"], fake.tasks[record["id"]].get("repeatFlag", ""))
                 self.assertEqual(result["id"],"first")
                 self.assertNotEqual(result["branchId"],result["tailId"])
                 self.assertEqual(fake.dates(),[(f"2026-11-{d:02d}","Exam" if d==16 else "SQL") for d in (2,9,16,23,30)])

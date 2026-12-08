@@ -13,6 +13,7 @@ import uuid
 from dateutil.rrule import rrulestr
 
 from .calendar_edit import form, locate, verified_result, version
+from .task_cards import calendar_record
 
 
 FREQUENCIES = {"DAILY", "WEEKLY", "MONTHLY", "YEARLY"}
@@ -598,6 +599,9 @@ def apply_part(entry, read, save):
         raise RuntimeError("TickTick has not confirmed the series segment yet.")
     entry["done"] = True
     entry["verified"] = verified_result(row, "series-edit")
+    # Use the same task shape as the dashboard snapshot. The calendar can target
+    # a confirmed branch by its real ID before the full snapshot is refreshed.
+    entry["verified"]["record"] = calendar_record(row, {})
     save()
 
 
@@ -656,7 +660,8 @@ def edit_series(req, read, tz, store):
         # Non-terminal: the queue retries the identical payload and UUID.
         raise ValueError("TickTick has not confirmed the series split yet. " + str(exc)) from exc
     original = parts["original"]["verified"]
-    result = dict(original, expected=[dict(entry["verified"], role=role) for role,entry in parts.items()])
+    result = {k:v for k,v in original.items() if k != "record"}
+    result["expected"] = [dict(entry["verified"], role=role) for role,entry in parts.items()]
     branch_role = "branch"
     if "ranges" in state:
         result["branches"] = []

@@ -120,7 +120,7 @@ function apply(record,op,r,id){
   }
   if(op!=="create"&&op!=="update")return record;
   const next={...record,id};
-  for(const key of ["pid","title","priority","body","allDay","start","end","reminders","timeZone"])
+  for(const key of ["pid","title","priority","body","kind","allDay","start","end","reminders","timeZone"])
     if(own(r,key))next[key]=r[key];
   if(own(r,"body"))next.editBody=r.body;
   if(own(r,"repeatFlag")){
@@ -384,6 +384,20 @@ function expandSplits(tasks,entries) {
 
 function projectCalendar(week,tasks,entries){
   if(!week?.days||!entries?.length)return {week,tasks};
+  const verified=entries.filter(e=>e.op==="confirmed-row" && e.record);
+  if(verified.length){
+    const model={...tasks};
+    for(const {record,confirmedAt} of verified){
+      const snapshot=model[record.id];
+      if(snapshot?.version && snapshot.version===record.version || Date.parse(week.updated)>confirmedAt &&
+          Date.parse(snapshot?.modifiedTime)>Date.parse(record.modifiedTime))continue;
+      model[record.id]={...record,card:snapshot?.card,related:snapshot?.related};
+    }
+    // Rebuild days from real IDs and server recurrence rules before applying a
+    // subsequent edit. A split can replace an old occurrence with several IDs.
+    const base=projectCalendar(week,model,verified.map(e=>({op:model[e.req.id]?.deleted?"delete":"confirmed-row",req:e.req})));
+    return projectCalendar(base.week,base.tasks,entries.filter(e=>e.op!=="confirmed-row"));
+  }
   if(entries.some(e=>e.op==="series-edit")){
     const {model,ops}=expandSplits(tasks,entries);
     return projectCalendar(week,model,ops);
@@ -396,6 +410,12 @@ function projectCalendar(week,tasks,entries){
     let record=base?{...base,id}:{id,status:0,body:"",priority:0,items:[]};
     const exceptions=[], applicable=[];
     for(const e of chain){
+      if (["complete","undo-complete"].includes(e.req.action?.type)) {
+        // A rejected checkbox edit blocks its dependent redo in the sender as well.
+        if (e.status==="conflict") {applicable.push(e);break;}
+        if (!record || record.title!==e.req.before.title || record.pid!==e.req.pid ||
+            (Math.floor(first(record)/1000)||null)!==e.req.action.at) continue;
+      }
       if (e.req.history && (record?.status!==2 || own(record.ticktickSnapshot||{},"completedTime") &&
           own(e.req.history,"completedTime") && record.ticktickSnapshot.completedTime!==e.req.history.completedTime)) continue;
       if (record?.status===2 && e.req.baseTask?.status===0 &&
@@ -433,7 +453,7 @@ function projectCalendar(week,tasks,entries){
     record={...record,project:week.projects?.[record.pid]||record.project||"Inbox",
       listColor:week.colors?.[record.pid]||record.listColor||"",priorityLabel:priorities[record.priority]||"",
       localStatus:state.status,localError:state.error||"",schedule:Number.isFinite(from)?label(from,until,record.allDay):"No date",occurrences:{}};
-    if(!chain.every(e=>e.op==="occurrence-move"))delete record.version;
+    if(!chain.every(e=>e.op==="occurrence-move" || e.op==="confirmed-row"))delete record.version;
     next[id]=record;
     if(record.status===-1||!Number.isFinite(from)||!Number.isFinite(until))continue;
     const starts=startsFor(record,base,existing,days,college),duration=Math.max(0,until-from);
@@ -456,6 +476,12 @@ function projectCalendar(week,tasks,entries){
     const overridden=new Set([...overrides.keys()].map(v=>Math.floor(v/1000)));
     const occurrences=[...starts].filter(at=>!overridden.has(Math.floor(at/1000)))
       .map(at=>({at,length:duration,allDay:record.allDay}));
+    const finished=new Set();
+    for (const {req,status} of applicable) {
+      if (!req.series || status==="conflict") continue;
+      if (req.action?.type==="complete") finished.add(req.action.at);
+      if (req.action?.type==="undo-complete") finished.delete(req.action.at);
+    }
     for(const occurrence of [...occurrences,...overrides.values()]){
       const {at,length,allDay}=occurrence,end=at+length,stamp=String(Math.floor(at/1000));
       const sourceAt=occurrence.sourceAt??at;
@@ -465,6 +491,7 @@ function projectCalendar(week,tasks,entries){
         if(at>=nextMid(d.date)||end<midnight||end===midnight&&at<midnight)continue;
         const wallMidnight=Date.parse(d.date+"T00:00:00Z");
         const event={id,at:stamp,allDay:!!allDay,start:Math.max(0,(civil(at,timeZone)-wallMidnight)/MINUTE),end:Math.min(1440,(civil(end,timeZone)-wallMidnight)/MINUTE)};
+        if(finished.has(Math.floor(sourceAt/1000)))event.completed=true;
         if(occurrence.status){
           event.localStatus=occurrence.status;
           event.sourceAt=String(Math.floor(occurrence.sourceAt/1000));
@@ -520,14 +547,17 @@ function acknowledgedCalendarEntries(week,tasks,entries,{complete=false}={}){
           for(const name of action.add)tagExpect.set(name,true);
           for(const name of action.remove)tagExpect.set(name,false);
         }else if(action.type==="parent")expected.parent=action.value;
-        else expected.status=action.type==="reopen"?0:-1;
+        else if(action.type==="complete"){
+          if(!e.req.series)expected.status=2;
+          else if(remote?.status!==2 && Math.floor(first(remote||{})/1000)===action.at)break;
+        }else expected.status=["reopen","undo-complete"].includes(action.type)?0:-1;
       }
       else if(e.op==="delete")expected=null;
       else if(e.op==="unschedule"){
         expected={...expected,start:null,end:null,repeatFlag:""};delete expected.reminders;
       }
       else if(e.op==="move")expected={...expected,start:iso(first(r)+r.delta*MINUTE),end:iso(last(r)+r.delta*MINUTE),allDay:r.allDay};
-      else for(const k of ["pid","title","body","priority","allDay","start","end","repeatFlag","reminders","timeZone"])
+      else for(const k of ["pid","title","body","kind","priority","allDay","start","end","repeatFlag","reminders","timeZone"])
         if(own(r,k))expected[k]=r[k];
       if(e.req.history && expected) {
         expected.status=2;
@@ -552,7 +582,7 @@ function acknowledgedCalendarEntries(week,tasks,entries,{complete=false}={}){
       // A phone edit made after the verified remote write supersedes it. Compare
       // server timestamps only; snapshot generation time uses the Mac's clock.
       const newer=remote && e.remoteModified && Date.parse(remote.modifiedTime)>Date.parse(e.remoteModified);
-      if(matches || complete&&!remote&&expected?.status===-1 || newer || !tagExpect.size && !e.req.history && remote?.version && remote.version===e.remoteVersion)matched=prefix.length;
+      if(matches || complete&&!remote&&(expected?.status===-1 || expected?.status===2 && e.req.action?.type==="complete") || newer || !tagExpect.size && !e.req.history && remote?.version && remote.version===e.remoteVersion)matched=prefix.length;
     }
     keys.push(...prefix.slice(0,matched));
   }

@@ -27,7 +27,7 @@ def stamp(value, tz):
 
 
 def form(row, tz):
-    return dict(id=row["id"], pid=row["projectId"], title=row.get("title") or "",
+    return dict(id=row["id"], pid=row["projectId"], title=row.get("title") or "", kind=row.get("kind") or "TEXT",
                 body=(row.get("desc") if row.get("kind")=="CHECKLIST" else row.get("content")) or "",
                 priority=row.get("priority") or 0, allDay=bool(row.get("isAllDay")),
                 start=stamp(row.get("startDate"),tz), end=stamp(row.get("dueDate"),tz),
@@ -46,6 +46,12 @@ def write_json(path, value):
 
 def matches(row, op, req, tz):
     current = form(row, tz)
+    if op == "create" and current["kind"] != (req.get("kind") or "TEXT"):
+        return False
+    if op == "update" and current["kind"] == "NOTE" and req.get("kind") != "NOTE":
+        return False
+    if req.get("kind") == "NOTE" and current["kind"] != "NOTE":
+        return False
     if op == "move":
         delta = timedelta(minutes=req["delta"])
         def shifted(value):
@@ -222,6 +228,58 @@ def complete_lesson(req, read, cli, tz):
         return result
 
 
+def create_list_item(req, read, tz):
+    # The CLI accepts --kind on update. Reuse the same durable, identifiable
+    # create used by series splits, so a lost response cannot create two notes.
+    from .calendar_series import apply_part, checkpoint, spec, stage
+
+    rid = str(uuid.UUID(req["request"]))
+    receipt = STORE / ("list-item-" + rid + ".json")
+    fingerprint = hashlib.sha256(json.dumps(req, sort_keys=True).encode()).hexdigest()
+    if receipt.exists():
+        state = json.loads(receipt.read_text())
+        if state["fingerprint"] != fingerprint:
+            raise ValueError("Conflict: the creation request changed.")
+        if "result" in state:
+            return state["result"]
+    else:
+        title = req["title"].strip()
+        start, end = stamp(req["start"], tz), stamp(req["end"], tz)
+        if not title or not isinstance(req["body"], str) or req["priority"] not in (0, 1, 3, 5):
+            raise ValueError("List item was not created. Check the title and priority.")
+        if bool(start) != bool(end) or start and end < start:
+            raise ValueError("List item was not created. The end must be at or after the start.")
+        if req.get("repeatFlag"):
+            raise ValueError("List item was not created. Check the recurrence rule and date for this item.")
+        reminders = req.get("reminders") or []
+        if not isinstance(reminders, list) or any(not isinstance(r, str) or not r.startswith("TRIGGER:") or "," in r for r in reminders):
+            raise ValueError("List item was not created. Check the reminder time.")
+        wanted = spec(dict(id=rid, projectId=req["pid"], kind=req.get("kind") or "TEXT", title=title, content=req["body"],
+                           priority=req["priority"], startDate=start, dueDate=end, reminders=reminders,
+                           isAllDay=bool(start and req["allDay"])), tz)
+        state = {"fingerprint":fingerprint, "part":{"wanted":wanted}}
+        checkpoint(receipt, state)
+    def save():
+        checkpoint(receipt, state)
+
+    part = state["part"]
+    try:
+        if not part.get("id"):
+            stage(part, rid, "list-item", read, save)
+        apply_part(part, read, save)
+    except (ValueError, RuntimeError, subprocess.SubprocessError, OSError) as exc:
+        detail = str(exc) if isinstance(exc, (ValueError, RuntimeError)) else "TickTick did not confirm the action. Retry sync."
+        detail = detail.replace("series segment", "list item").replace("series fields", "item fields")
+        known_id = part.get("id") or part.get("stageId")
+        prefix = ("List item creation started. " + (f"TickTick ID {known_id}. " if known_id else "")
+                  if known_id or part.get("creating") else "List item was not created. ")
+        raise ValueError(prefix + detail) from exc
+    result = {k:v for k,v in part["verified"].items() if k != "record"}
+    result["operation"] = "create"
+    checkpoint(receipt, {"fingerprint":fingerprint, "result":result})
+    return result
+
+
 def calendar_edit(op, req, read, cli, tz):
     STORE.mkdir(mode=0o700, parents=True, exist_ok=True)
     if op not in ("metadata","inspect","create","update","unschedule","delete","move","series-edit"):
@@ -237,6 +295,8 @@ def calendar_edit(op, req, read, cli, tz):
         if op=="create" and "duplicateOf" in req:
             from .calendar_duplicate import duplicate_task
             return duplicate_task(req, read, tz, STORE)
+        if op=="create" and (req.get("kind")=="NOTE" or req.get("start") is None and req.get("end") is None):
+            return create_list_item(req, read, tz)
         if op=="series-edit":
             from .calendar_series import edit_series
             return edit_series(req, read, tz, STORE)
@@ -254,6 +314,9 @@ def calendar_edit(op, req, read, cli, tz):
                 project=read("project","data",current["projectId"])
                 children.update(t["id"] for t in project.get("tasks",[]) if t.get("parentId")==current["id"])
             data["children"]=len(children)
+            if req.get("calendarRecord") and not data["deleted"]:
+                from .task_cards import calendar_record
+                data["record"]=calendar_record(current, {}, children)
             return data
         token=str(uuid.UUID(req["request"]))
         receipt=STORE/(token+".json")
@@ -315,6 +378,10 @@ def calendar_edit(op, req, read, cli, tz):
         if row is None and op!="create":
             row=live()
         if row:
+            if op=="update" and row.get("kind")=="NOTE" and req.get("kind")!="NOTE":
+                raise ValueError("Conflict: this task is now a note in TickTick. Reopen it from the list.")
+            if req.get("kind")=="NOTE" and row.get("kind")!="NOTE":
+                raise ValueError("Conflict: this item changed type in TickTick.")
             check_edit_state(row, op, req)
         if op=="move":
             current=form(row,tz)
@@ -380,7 +447,7 @@ def calendar_edit(op, req, read, cli, tz):
                 start=stamp(req["start"],tz)
                 end=stamp(req["end"],tz)
                 old=form(row,tz) if row else {}
-                undated=(op=="update" and not start and not end and not old["start"] and not old["end"])
+                undated=not start and not end and not old.get("start") and not old.get("end")
                 if not undated and (not start or not end or end<start):
                     raise ValueError("The end must be at or after the start.")
                 if title!=old.get("title"):args+=["--title",title]
@@ -412,7 +479,7 @@ def calendar_edit(op, req, read, cli, tz):
                         args+=["--repeat",rule]
                 if not row:
                     existing=read("task","search",title,"--projects",pid,"--status","0")
-                    if any(t["title"]==title and stamp(t.get("startDate"),tz)==start for t in existing):
+                    if any(t.get("kind")!="NOTE" and t["title"]==title and stamp(t.get("startDate"),tz)==start for t in existing):
                         raise ValueError("This task already exists in this list at this time.")
             fields_done = row is not None and matches(row,op,req,tz)
             pending=dict(pending=True,op=op,pid=pid,id=row["id"] if row else None,fingerprint=fingerprint)

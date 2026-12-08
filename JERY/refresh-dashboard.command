@@ -40,8 +40,10 @@ def read_cli(*args):
     for attempt in range(2):
         result = subprocess.run(command, capture_output=True, text=True, timeout=45)
         if result.returncode == 0:
+            if args[:2] == ('task', 'complete'):
+                return None  # The CLI returns plain text on success.
             return json.loads(result.stdout)
-        if attempt == 0 and args[:2] not in {('task', 'update'), ('task','create'), ('task','delete'), ('task','move')} and "429" in result.stderr:
+        if attempt == 0 and args[:2] not in {('task', 'update'), ('task','create'), ('task','delete'), ('task','move'), ('task','complete')} and "429" in result.stderr:
             sleep(60)
             continue
         result.check_returncode()
@@ -78,9 +80,9 @@ def free_intervals(start, end, occupied):
         yield cursor, end
 
 
-def calendar(now, list_colors=None, pickers=None):
+def calendar(now, list_colors=None, pickers=None, *, day_count=7):
     today = now.date()
-    last_day = today + timedelta(days=6)
+    last_day = today + timedelta(days=day_count-1)
     start, end = midnight(today), midnight(last_day + DAY)
     project_list = read_cli("project", "list")
     colors = {p['id']:p['color'] for p in project_list if re.fullmatch(r'#[0-9a-fA-F]{6}', p.get('color') or '')}
@@ -151,9 +153,9 @@ def day_data(now, day, projects, events):
     return finish, left, day_events, timed, gaps
 
 
-def week_grid(first, now, projects, events, colors):
+def week_grid(first, now, projects, events, colors, day_count=7):
     days = []
-    for offset in range(7):
+    for offset in range(day_count):
         day = first + DAY * offset
         begin = midnight(day)
         finish, _, rows, timed, gaps = day_data(now, day, projects, events)
@@ -172,11 +174,11 @@ def week_grid(first, now, projects, events, colors):
     return dict(days=days, colors=colors, projects=projects, updated=now.isoformat())
 
 
-def read_week(start):
+def read_week(start, day_count=7):
     first = datetime.strptime(start, "%Y-%m-%d").date()
     colors = {}
-    projects, tasks, events, _ = calendar(midnight(first), colors)
-    week = week_grid(first, datetime.now(MOSCOW).replace(second=0,microsecond=0), projects, events, colors)
+    projects, tasks, events, _ = calendar(midnight(first), colors, day_count=day_count)
+    week = week_grid(first, datetime.now(MOSCOW), projects, events, colors, day_count)
     scheduled = {row["id"]: row for _,_,row in events}
     week["tasks"] = catalogue(scheduled, projects, events, {"sections": {}})
     return week
@@ -202,7 +204,7 @@ def forecast_occurrences(row, start, end):
     yield from occurrences(row, start, end)
 
 
-def from_snapshot(start, sleep_only=False):
+def from_snapshot(start, sleep_only=False, day_count=7):
     model = json.loads(study.MODEL.read_text())
     first = datetime.strptime(start, "%Y-%m-%d").date()
     rows = list(snapshot_rows(model))
@@ -213,21 +215,67 @@ def from_snapshot(start, sleep_only=False):
         return sleep_log.sleep_week(first, now, saved, forecast_occurrences)
     saved_week = model['week']
     saved_days = {d['date']: d for d in saved_week['days']}
-    events = [event for row in rows for event in forecast_occurrences(row, midnight(first), midnight(first+7*DAY))]
+    events = [event for row in rows for event in forecast_occurrences(row, midnight(first), midnight(first+day_count*DAY))]
     events.sort(key=lambda e: (e[0], e[1], e[2]['title']))
-    week = week_grid(first, now, saved_week['projects'], events, saved_week['colors'])
+    week = week_grid(first, now, saved_week['projects'], events, saved_week['colors'], day_count)
     for i, d in enumerate(week['days']):
         if d['date'] in saved_days:
             week['days'][i] = saved_days[d['date']]
         else:
             d.update(forecast=True, gaps=[])
     week['updated'] = model['updated']
-    # Return only occurrence-specific labels. Shared descriptions stay in the catalogue.
-    labels = {}
+    # Resolve each visible ID against the same snapshot used for its dates. A
+    # newly split branch may not exist in the renderer's previous catalogue.
+    ids = {e["id"] for d in week["days"] for e in d["entries"]}
+    tasks = {rid: {**model["tasks"][rid], "occurrences": dict(model["tasks"][rid].get("occurrences", {}))}
+             for rid in ids}
     for at, _, row in events:
-        labels.setdefault(row['id'], {})[str(int(at.timestamp()))] = schedule(row, at)
-    return {**week, 'occurrenceLabels': labels}
+        if row["id"] in tasks:
+            tasks[row["id"]]["occurrences"][str(int(at.timestamp()))] = schedule(row, at)
+    return {**week, "tasks": tasks}
 
+
+def historical_preview(start, day_count=7):
+    from dashboard.calendar_history import desktop_rows, completed_rows
+
+    model = json.loads(study.MODEL.read_text())
+    first = datetime.strptime(start, "%Y-%m-%d").date()
+    begin, end = midnight(first), midnight(first+day_count*DAY)
+    source = model["week"]
+    projects, colors = source["projects"], source["colors"]
+    cache = local_path("paths.completedCache", "JERY/dashboard/.local/completed-history.json")
+    events, verified, records = {}, set(), {}
+    # Reconstruct only explicitly dated rows. Today's recurrence rule does not
+    # prove that a historic occurrence was still scheduled on the same day.
+    for rows, confirmed in ((completed_rows(projects, cache), False),
+                            (desktop_rows(projects, begin, end), False),
+                            (snapshot_rows(model), True)):
+        for row in rows:
+            try:
+                for left, right, _ in occurrences({**row, "repeatFlag": None}, begin, end):
+                    key = (row["id"], str(int(left.timestamp())))
+                    events[key] = (left, right, row)
+                    if confirmed:
+                        records[row["id"]] = model["tasks"][row["id"]]
+                        verified.add(key)
+                    else:
+                        records[row["id"]] = dict(id=row["id"], pid=row["projectId"], title=row["title"],
+                            start=row.get("startDate") or row.get("dueDate"), end=row.get("dueDate"),
+                            status=row["status"], priority=row.get("priority") or 0, body=row.get("content") or "",
+                            project=projects.get(row["projectId"], "Inbox"), historyOnly=True,
+                            schedule=schedule(row), allDay=bool(row.get("isAllDay")), occurrences={})
+            except (TypeError, ValueError, KeyError):
+                continue
+    ordered = sorted(events.values(), key=lambda event:(event[0], event[1], event[2]["title"]))
+    week = week_grid(first, datetime.now(MOSCOW), projects, ordered, colors, day_count)
+    for day in week["days"]:
+        day.update(historyPreview=True, gaps=[])
+        for entry in day["entries"]:
+            key = entry["id"], entry["at"]
+            if key not in verified:
+                entry["historyOnly"] = True
+                entry["completed"] = events[key][2].get("status") == 2
+    return {**week, "tasks": records}
 
 def report(now):
     today = now.date()
@@ -450,10 +498,14 @@ def run():
     elif len(sys.argv)==3 and sys.argv[1]=="sleep-week":
         first=datetime.strptime(sys.argv[2],"%Y-%m-%d").date()
         print(json.dumps(sleep_log.sleep_week(first,datetime.now(MOSCOW),read_cli,occurrences),ensure_ascii=False))
-    elif len(sys.argv)==3 and sys.argv[1] in ("snapshot-week","snapshot-sleep"):
-        print(json.dumps(from_snapshot(sys.argv[2], sys.argv[1]=="snapshot-sleep"), ensure_ascii=False))
-    elif len(sys.argv)==3 and sys.argv[1]=="week":
-        print(json.dumps(read_week(sys.argv[2]), ensure_ascii=False))
+    elif len(sys.argv)==3 and sys.argv[1]=="snapshot-sleep":
+        print(json.dumps(from_snapshot(sys.argv[2], sleep_only=True), ensure_ascii=False))
+    elif len(sys.argv) in (3, 4) and sys.argv[1] in ("week", "snapshot-week", "history-preview"):
+        day_count = int(sys.argv[3]) if len(sys.argv)==4 else 7
+        if not 1 <= day_count <= 14:
+            sys.exit("Calendar range must be between 1 and 14 days.")
+        reader = {"week": read_week, "snapshot-week": from_snapshot, "history-preview": historical_preview}[sys.argv[1]]
+        print(json.dumps(reader(sys.argv[2], day_count=day_count), ensure_ascii=False))
     elif len(sys.argv)>1:
         from dashboard.actions import action
         try:

@@ -90,7 +90,7 @@ function dateMenu(menu,{run,setIcon,items,calendar}){
   }
   menu.onBulkBack=back;
   function localEscape(event){
-    if(event.key==="Escape"&&back()){event.preventDefault();event.stopPropagation();}
+    if(event.key==="Escape"&&!menu.querySelector(".wc-field-picker:popover-open,select:open")&&back()){event.preventDefault();event.stopPropagation();}
   }
   function clear(){
     if(!series.size){run({type:"unschedule"});return;}
@@ -172,6 +172,8 @@ function dateMenu(menu,{run,setIcon,items,calendar}){
       time.value=patch[timeKey]??(same("time")?orig.time:"");time.disabled=all;
       time.required=Object.hasOwn(patch,timeKey);
       time.oninput=()=>{patch[timeKey]=time.value;time.required=true;};
+      calendar.plugin.calendarField(date,label+" date");
+      calendar.plugin.calendarField(time,label+" time");
     }
     row("Start","fromDay","fromTime",origFrom);row("End","toDay","toTime",origTo);
     const line=fields.createEl("label",{cls:"wc-bd-label",text:"All day"});

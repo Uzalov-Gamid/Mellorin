@@ -37,3 +37,4 @@ module.exports=({MarkdownRenderChild,day,workspace})=>class PrayerLine extends M
   }
 };
 module.exports.readSchedule=readSchedule;
+module.exports.labels=labels;

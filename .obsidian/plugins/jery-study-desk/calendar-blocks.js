@@ -1,4 +1,5 @@
 // Manual calendar blocks are vault-local. TickTick owns the list palette and tasks.
+const {wallTime} = require("./calendar-projection");
 const STORE = "jery-calendar-blocks";
 const LEGACY_STORE = "jery-school21-visits";
 const CHANGED = "jery:calendar-blocks-changed";
@@ -15,6 +16,19 @@ function read(app, projects = {}) {
 function write(app, blocks) {
   app.saveLocalStorage(STORE, blocks);
   app.workspace.trigger(CHANGED);
+}
+
+// The journal was committed before this copy. A restart can replay the
+// absolute frames if Obsidian closed between the two local storage writes.
+function settleFrames(app, outbox) {
+  if (!outbox.state.blocks) return;
+  const settled = outbox.change(state => {
+    if (!state.blocks) return false;
+    app.saveLocalStorage(STORE, state.blocks);
+    delete state.blocks;
+    return true;
+  }, "silent");
+  if (settled) app.workspace.trigger(CHANGED);
 }
 
 function englishSessions(entries, tasks, pid) {
@@ -85,6 +99,73 @@ function timedTree(day) {
   return roots;
 }
 
+function blockContents(zone) {
+  const zones = [], entries = [];
+  function visit(node) {
+    if (node.children) {
+      zones.push(node);
+      node.children.forEach(visit);
+    } else entries.push(node);
+  }
+  visit(zone);
+  return {zones, entries};
+}
+
+async function moveBlock(calendar, zone, date, {days, minutes}) {
+  const unchanged = {applied:0, cancelled:!!calendar.disposed, errors:[]};
+  if (calendar.disposed || (!days && !minutes)) return unchanged;
+  if (!Number.isSafeInteger(days) || !Number.isSafeInteger(minutes) ||
+      zone.start + minutes < 0 || zone.end + minutes > 1440)
+    throw Error("Keep the block within a single calendar day.");
+  const target = new Date(date + "T12:00:00Z");
+  target.setUTCDate(target.getUTCDate() + days);
+  const targetDate = target.toISOString().slice(0, 10);
+  const atMinute = (day, offset) => wallTime(day,
+    String(Math.floor(offset / 60)).padStart(2, "0") + ":" + String(Math.floor(offset) % 60).padStart(2, "0"));
+  const elapsed = (atMinute(targetDate, zone.start + minutes) - atMinute(date, zone.start)) / 60000;
+  if (!Number.isSafeInteger(elapsed)) throw Error("Choose an existing time on that day.");
+  const contents = blockContents(zone);
+  const manual = new Map(contents.zones.filter(row => row.blockId).map(row => [row.blockId,row]));
+  const stale = () => Error("The block changed. Pick it up again.");
+  // A refresh may replace the projection while the user is holding the caption.
+  function checkContents() {
+    const currentDay = calendar.week.days.find(row => row.date === date);
+    if (!currentDay) throw stale();
+    const nodes = timedTree(currentDay).filter(row => row.children).flatMap(root => blockContents(root).zones);
+    const current = nodes.find(row => row.blockId === zone.blockId && row.label === zone.label &&
+      row.pid === zone.pid && row.start === zone.start && row.end === zone.end);
+    if (!current || JSON.stringify(current) !== JSON.stringify(zone)) throw stale();
+  }
+  function shiftFrames(rows) {
+    const shifted = new Set();
+    const next = rows.map(row => {
+      const expected = manual.get(row.id);
+      if (!expected) return row;
+      if (row.date !== date || row.start !== expected.start || row.end !== expected.end) throw stale();
+      shifted.add(row.id);
+      return {...row, date:targetDate, start:row.start + minutes, end:row.end + minutes};
+    });
+    if (shifted.size !== manual.size) throw stale();
+    return next;
+  }
+  function commit(edits) {
+    checkContents();
+    calendar.enqueueEdits(edits, manual.size ? shiftFrames : undefined);
+  }
+  if (!contents.entries.length) {
+    if (manual.size) commit([]);
+    return unchanged;
+  }
+  checkContents();
+  const selection = contents.entries.map(entry => ({entry, record:calendar.tasks[entry.id]}));
+  const action = {type:"drag", days, minutes:elapsed};
+  return calendar.plugin.calendarBulk.applyBulk(calendar, selection, action, {
+    // A block owns only the occurrences displayed inside it.
+    chooseScope: (_record, _entry, _changes, count) => count > 1 ? "selected" : "one",
+    commitDrag: commit
+  });
+}
+
 function editor({Modal, btn, Notice, projectName, weekTime, randomUUID, setIcon}) {
   return class CalendarBlockEditor extends Modal {
     constructor(calendar, date, id) {
@@ -96,7 +177,8 @@ function editor({Modal, btn, Notice, projectName, weekTime, randomUUID, setIcon}
     onOpen() {
       this.modalEl.addClass("wc-block-dialog");
       const {projects, colors} = this.calendar.week;
-      const blocks = () => read(this.app, projects);
+      const blocks = () => this.calendar.manualBlocks();
+      const saveBlocks = update => this.calendar.enqueueEdits([], update);
       const form = this.contentEl.createEl("form", {cls: "wc-block-form"});
       const field = (parent, label, type, name) => {
         const wrapper = parent.createEl("label", {cls: "wc-block-field"});
@@ -112,6 +194,7 @@ function editor({Modal, btn, Notice, projectName, weekTime, randomUUID, setIcon}
       const start = field(schedule, "Start", "time", "start");
       const end = field(schedule, "End", "time", "end");
       start.step = end.step = "900";
+      for(const [input,label] of [[date,"Date"],[start,"Start time"],[end,"End time"]])this.calendar.plugin.calendarField(input,label);
 
       const palette = form.createEl("fieldset", {cls: "wc-block-colors"});
       palette.createEl("legend", {text: "List color"});
@@ -173,7 +256,7 @@ function editor({Modal, btn, Notice, projectName, weekTime, randomUUID, setIcon}
           edit.createSpan({cls: "wc-block-row-name", text: block.label});
           edit.createSpan({cls: "wc-block-row-time", text: weekTime(block.start) + "–" + weekTime(block.end)});
           const remove = btn(row, "", () => {
-            write(this.app, blocks().filter(record => record.id !== block.id));
+            saveBlocks(rows => rows.filter(record => record.id !== block.id));
             if (editing?.id === block.id) select();
             else { renderList(); (list.querySelector("button") || title).focus(); }
           }, "wc-block-remove");
@@ -199,11 +282,11 @@ function editor({Modal, btn, Notice, projectName, weekTime, randomUUID, setIcon}
           new Notice("This block has already been removed."); select(); return;
         }
         const block = {id: editing?.id || randomUUID(), label: title.value.trim(), pid: form.elements.list.value, date: date.value, start: from, end: to};
-        write(this.app, [...rows.filter(record => record.id !== block.id), block]);
+        saveBlocks(current => [...current.filter(record => record.id !== block.id), block]);
         this.close();
       };
     }
   };
 }
 
-module.exports = {CHANGED, read, write, project, timedTree, editor};
+module.exports = {CHANGED, read, write, settleFrames, project, timedTree, moveBlock, editor};

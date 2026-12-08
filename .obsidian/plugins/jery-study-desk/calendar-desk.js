@@ -8,6 +8,12 @@ module.exports=({btn,day,clock,stamp,weekTime,shiftDate,Notice,Modal,setIcon,tas
   constructor(calendar,root){
     this.calendar=calendar;this.root=root;this.app=calendar.app;
     this.date=day(Date.now());this.journal={days:{},durations:{}};
+    // Scrolling the time grid should not fetch a second, off-screen week for the sleep widget.
+    const observer=new root.ownerDocument.defaultView.IntersectionObserver(([entry])=>{
+      this.deskVisible=entry.isIntersecting;
+      if(this.deskVisible&&this.sleepDeferred&&!calendar.expanded)this.render();
+    });
+    observer.observe(root);calendar.register(()=>observer.disconnect());
   }
   async read(){
     const file=this.app.vault.getAbstractFileByPath(JOURNAL);
@@ -57,7 +63,7 @@ module.exports=({btn,day,clock,stamp,weekTime,shiftDate,Notice,Modal,setIcon,tas
   plannerView(){
     const c=this.calendar,model=c.localModel,today=day(Date.now()),base=this.planData;
     if(base?.date!==today)return null;
-    const entries=c.plugin.calendarOutbox?.list()||[];
+    const entries=c.plugin.calendarOutbox?.previewEntries(model?.week?.updated)||[];
     if(!entries.length&&base.windows&&!c.manualBlocks(model?.week).some(v=>v.date===today))return base;
     let source=c.week,tasks=c.tasks;
     if((!source?.days.some(d=>d.date===today)||!c.rawWeek)&&model?.week?.days.some(d=>d.date===today)){
@@ -260,6 +266,7 @@ module.exports=({btn,day,clock,stamp,weekTime,shiftDate,Notice,Modal,setIcon,tas
   }
   estimate(t){
     const m=new Modal(this.app);m.open();const el=m.contentEl;
+    el.addClass("wc-duration-form");
     el.createEl("h3",{text:t.title});const field=el.createEl("label",{text:"Duration, min "});
     const input=field.createEl("select");
     for(const [minutes,label] of [[15,"15 min"],[30,"30 min"],[60,"1 hr"],[90,"1 hr 30 min"],[120,"2 hr"],["custom","Custom, at least one hour"]]){
@@ -290,10 +297,13 @@ module.exports=({btn,day,clock,stamp,weekTime,shiftDate,Notice,Modal,setIcon,tas
     const next=btn(nav,"›",()=>{this.sleepDate=shiftDate(date,7);this.render();});next.setAttr("aria-label","Next week of sleep");
     const target=this.calendar.plugin.settings.plugin?.sleepTarget;
     if (target?.bed && target?.wake) box.createEl("small",{text:"Goal · bedtime "+target.bed+" · wake up "+target.wake});
-    const key=first+"/"+(c.localModel?.updated||c.week.updated);
+    const today=day(Date.now()), historical=last<today;
+    const key=first+"/"+(historical?today:(c.localModel?.updated||c.week.updated));
+    const cache=c.plugin.sleepCache||=new Map();
+    this.sleepDeferred=historical && !cache.has(key) && (!this.deskVisible || c.expanded);
+    if(this.sleepDeferred)return;
     if(this.sleepKey!==key){
       this.sleepKey=key;this.sleepData=null;this.sleepError=null;
-      const cache=c.plugin.sleepCache||=new Map();
       if(c.localModel?.sleepWeek?.monday===first)cache.set(key,Promise.resolve(c.localModel.sleepWeek));
       if(!cache.has(key)){
         if(cache.size>=10)cache.delete(cache.keys().next().value);

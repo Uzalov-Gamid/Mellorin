@@ -4,7 +4,14 @@ const clamp=(value,min,max)=>Math.max(min,Math.min(max,value));
 const {wallTime}=require("./calendar-projection");
 const midnight=date=>wallTime(date,"00:00");
 
-function bindMoves(viewport,{signal,items,begin,finish,drop,formatTime,defaultMinutes,hold,release,getSelection,groupItem,dropGroup}){
+function blockMoveTarget(block,sourceDate,targetDate,distance){
+  const days=(Date.parse(targetDate)-Date.parse(sourceDate))/(DAY*MINUTE);
+  const low=-block.start,high=DAY-block.end;
+  const steps=clamp(Math.round(distance/STEP),Math.ceil(low/STEP),Math.floor(high/STEP));
+  return {days,minutes:steps*STEP||0,drawMinutes:clamp(distance,low,high)};
+}
+
+function bindMoves(viewport,{signal,items,begin,finish,drop,formatTime,defaultMinutes,hold,release,getSelection,groupItem,dropGroup,dropBlock}){
   const doc=viewport.ownerDocument,win=doc.defaultView;
   let drag=null,blockClick=false;
 
@@ -88,10 +95,16 @@ function bindMoves(viewport,{signal,items,begin,finish,drop,formatTime,defaultMi
     const column=g.resizeEdge ? m.columns.find(c=>c.lane===g.cell) : m.columns.find(c=>g.x>=c.left&&g.x<c.right);
     if(!column)return null;
     const allDay=g.y<m.head.bottom;
-    if(g.resizeEdge&&allDay)return null;
+    if((g.resizeEdge||g.block)&&allDay)return null;
     const cell=allDay?column.all:column.lane;
     if(!cell)return null;
     const minute=clamp((g.y-m.bodyTop+viewport.scrollTop)*DAY/m.dayHeight,0,DAY);
+    if(g.block){
+      const shift=blockMoveTarget(g.block,g.cell.dataset.date,column.lane.dataset.date,minute-g.origin);
+      const dayDelta=(column.base-g.base)/MINUTE;
+      return {cell,base:column.base,allDay:false,minutes:g.duration,delta:dayDelta+shift.minutes,
+        drawDelta:dayDelta+shift.drawMinutes,blockShift:shift};
+    }
     if(g.group){
       const days=(column.base-g.base)/(DAY*MINUTE);
       // Header cells have a day but no time. All-day members always keep their type.
@@ -144,8 +157,8 @@ function bindMoves(viewport,{signal,items,begin,finish,drop,formatTime,defaultMi
     }
     if(delta!==g.lastDelta||allDay!==g.lastAllDay||minutes!==g.lastMinutes){
       const start=g.at+delta*MINUTE;
-      g.label.textContent=allDay?g.record.title:
-        formatTime(start)+(minutes>0?"–"+formatTime(start+minutes*MINUTE):"")+" · "+g.record.title;
+      g.label.textContent=allDay?g.title:
+        formatTime(start)+(minutes>0?"–"+formatTime(start+minutes*MINUTE):"")+" · "+g.title;
       g.lastDelta=delta;g.lastAllDay=allDay;g.lastMinutes=minutes;
     }
     if(g.preview.parentElement!==cell)cell.append(g.preview);
@@ -225,26 +238,29 @@ function bindMoves(viewport,{signal,items,begin,finish,drop,formatTime,defaultMi
   viewport.addEventListener("pointerdown",e=>{
     if(drag)return;
     blockClick=false;
-    const button=e.target.closest(".wc-event");
+    const button=e.target.closest(".wc-event,.wc-zone");
     if(!button||!e.isPrimary||e.button!==0||e.ctrlKey||e.metaKey||e.altKey)return;
     const picked=dropGroup&&button.classList.contains("wc-marquee-selected")&&!e.target.closest(".wc-task-edge") ? getSelection?.() : null;
     const group=picked?.length>1?picked:null;
     const item=items.get(button)||(group&&groupItem?.(button));
     if(!item)return;
-    const {record,entry}=item,cell=button.closest(".wc-all[data-date],.wc-day[data-date]");
+    const {record,entry,block}=item,cell=button.closest(".wc-all[data-date],.wc-day[data-date]");
     if(!cell)return;
-    const allDay=!!entry.allDay,at=Number(entry.at)*1000,base=midnight(cell.dataset.date);
-    const duration=entry.occurrenceMinutes??(Date.parse(record.end||record.start)-Date.parse(record.start||record.end))/MINUTE;
+    const base=midnight(cell.dataset.date),allDay=!!entry?.allDay;
+    const at=block?base+block.start*MINUTE:Number(entry.at)*1000;
+    const duration=block?block.end-block.start:
+      entry.occurrenceMinutes??(Date.parse(record.end||record.start)-Date.parse(record.start||record.end))/MINUTE;
     if(!Number.isFinite(at)||!Number.isFinite(duration)||duration<0)return;
     const rect=cell.getBoundingClientRect();
     const origin=allDay?0:(e.clientY-rect.top)*DAY/rect.height;
     const listeners=new win.AbortController(),local={signal:listeners.signal,capture:true};
     const preview=doc.createElement("div");preview.className="wc-range-preview wc-move-preview";
     preview.setAttribute("aria-hidden","true");
-    const color=button.style.getPropertyValue("--wc-color");if(color)preview.style.setProperty("--wc-color",color);
+    const color=button.style.getPropertyValue(block?"--wc-zone-color":"--wc-color");if(color)preview.style.setProperty("--wc-color",color);
     const label=doc.createElement("span");preview.append(label);
     const resizeEdge=allDay?null:e.target.closest(".wc-task-edge")?.dataset.edge;
-    const g=drag={button,record,cell,allDay,at,base,duration,origin,resizeEdge,group,estimate:defaultMinutes?.(record)||30,id:e.pointerId,
+    const g=drag={button,title:block?block.label:record.title,block,cell,allDay,at,base,duration,origin,resizeEdge,group,
+      estimate:record&&defaultMinutes?.(record)||30,id:e.pointerId,
       x:e.clientX,y:e.clientY,startX:e.clientX,startY:e.clientY,touch:e.pointerType==="touch",active:false,
       holdTimer:0,edge:0,edgeTimer:0,frame:0,moved:false,listeners,preview,label};
     if(group)viewport.classList.add("wc-group-press");
@@ -273,7 +289,10 @@ function bindMoves(viewport,{signal,items,begin,finish,drop,formatTime,defaultMi
       const target=g.active&&targetAt(g);
       stop();
       if(!target)return;
-      if(g.group){
+      if(g.block){
+        const {days,minutes}=target.blockShift;
+        if(days||minutes)dropBlock(block,cell.dataset.date,{days,minutes});
+      }else if(g.group){
         if(target.days||target.minutes)dropGroup(g.group,{days:target.days,minutes:target.minutes});
       }else if(target.delta||target.allDay!==allDay||target.minutes!==duration)drop(record,target,entry);
     },local);
@@ -291,4 +310,4 @@ function bindMoves(viewport,{signal,items,begin,finish,drop,formatTime,defaultMi
   },opts);
   signal.addEventListener("abort",stop,{once:true});
 }
-module.exports={bindMoves};
+module.exports={bindMoves,blockMoveTarget};

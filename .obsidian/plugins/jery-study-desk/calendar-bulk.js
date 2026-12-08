@@ -8,6 +8,16 @@ const DAY = 1440 * MINUTE;
 const repeatAt = entry => entry?.sourceAt ?? entry?.at;
 const taskId = item => item.entry?.id ?? item.record?.id;
 
+function seriesScopes(record, entry, allowSelected = false) {
+  const source = Number(repeatAt(entry));
+  const first = Math.floor(Date.parse(record.start || record.end) / 1000);
+  const choices = [allowSelected ? "selected" : "one"];
+  // Compare occurrence identities. A moved occurrence can be displayed on either side of the anchor.
+  if (!Number.isSafeInteger(source) || source !== first) choices.push("future");
+  choices.push("all");
+  return choices;
+}
+
 function seriesEditRequest(calendar, record, entry, changes, form, scope, request = randomUUID()) {
   if (!["one", "selected", "future", "all"].includes(scope)) throw Error("Choose which occurrences to change.");
   const pending = calendar.plugin.calendarOutbox.list().some(item => item.status !== "local" &&
@@ -108,6 +118,7 @@ function draggedEntries(items,byId) {
 
 function currentForm(calendar, group) {
   const item = group[0], record = calendar.tasks[taskId(item)];
+  if (record?.historyOnly || item.entry?.historyOnly) throw Error("Wait for TickTick to confirm this historical occurrence.");
   if (!record || record.deleted || ![0,2].includes(record.status)) throw Error("This task is no longer active.");
   if (item.record && item.record.status !== record.status)
     throw Error("The task status changed. Check your selection.");
@@ -249,7 +260,9 @@ async function applyBulk(calendar, selection, action, hooks = {}) {
   const dragged=action.type==="drag" ? draggedEntries(items,byId) : null;
   if (dragged && calendar.enqueueEdits) {
     try {
-      calendar.enqueueEdits(plans.map(({op,req})=>({op,req})));
+      const edits=plans.map(({op,req})=>({op,req}));
+      if(hooks.commitDrag) hooks.commitDrag(edits);
+      else calendar.enqueueEdits(edits);
       result.applied=plans.reduce((count,plan)=>count+plan.group.length,0);
       result.remaining=[];
       result.dragged=dragged;
@@ -276,4 +289,4 @@ async function applyBulk(calendar, selection, action, hooks = {}) {
   return result;
 }
 
-module.exports = {applyBulk, seriesEditRequest};
+module.exports = {applyBulk, seriesEditRequest, seriesScopes};
