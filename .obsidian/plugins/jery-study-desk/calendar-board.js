@@ -132,7 +132,7 @@ function reconcile(app,pid,sections,records){
   }
 }
 
-function controller(app,pid,columns,command){
+function controller(app,pid,columns,command,manualOrder=true){
   async function once(key,run){
     let active=locks.get(app);
     if(!active){active=new Set();locks.set(app,active);}
@@ -171,22 +171,21 @@ function controller(app,pid,columns,command){
     },
     async moveCard(record,source,target,anchor=null,after=false){
       const col=section(target),id=record.id,raw=detailValue(record,"columnId");
-      if(!col||!section(source)||source===target&&id===anchor||record.pid!==pid||!movable(record))return;
+      if(!col||!section(source)||source===target&&(!manualOrder||id===anchor)||record.pid!==pid||!movable(record))return;
       // The unnamed placeholder has no TickTick ID. Only a real section can accept a transfer.
       if(source!==target&&!target)throw Error("Choose a named section for this task.");
       const current=col.roots.map(n=>n.record.id),desired=place(current,id,anchor,after);
       if(source===target&&current.length===desired.length&&current.every((v,i)=>desired[i]===v))return;
       await once("task/"+id,async()=>{
-        const sortOrder=placedSort(col,record,anchor,after,visibleLayout(app,pid));
+        const sortOrder=manualOrder?placedSort(col,record,anchor,after,visibleLayout(app,pid)):null;
         const apply=s=>{
-          const order=retainedOrder(col.roots.map(n=>n.record.id),s.ranks[target]||[]);
           const ranks={...s.ranks},sorts={...s.sorts};
-          if(sortOrder===null)ranks[target]=place(order,id,anchor,after);
-          else{
-            sorts[id]=rowEcho(sorts[id],sortOrder,rawSort(record),record.version);
-            if(ranks[target])ranks[target]=place(order,id,anchor,after);
+          if(manualOrder){
+            const order=retainedOrder(col.roots.map(n=>n.record.id),s.ranks[target]||[]);
+            if(sortOrder===null||ranks[target])ranks[target]=place(order,id,anchor,after);
+            if(sortOrder!==null)sorts[id]=rowEcho(sorts[id],sortOrder,rawSort(record),record.version);
+            if(source!==target&&ranks[source])ranks[source]=ranks[source].filter(key=>key!==id);
           }
-          if(source!==target&&ranks[source])ranks[source]=ranks[source].filter(key=>key!==id);
           const cards={...s.cards},detached={...s.detached};
           if(source!==target){
             cards[id]=rowEcho(cards[id],target,raw,record.version);
@@ -221,9 +220,9 @@ function controller(app,pid,columns,command){
   };
 }
 
-function renderBoard(feed,{columns,state,calendar,iconButton,drawRow,projectId,showInputBox,command,redraw,notify}){
+function renderBoard(feed,{columns,state,calendar,iconButton,drawRow,projectId,derived=false,manualOrder=true,showInputBox,command,redraw,notify}){
   const doc=feed.ownerDocument,win=doc.defaultView;
-  const actions=projectId?controller(calendar.app,projectId,columns,command):null;
+  const actions=projectId&&!derived?controller(calendar.app,projectId,columns,command,manualOrder):null;
   const editable=!!(actions&&command);
   let dragging=null,marked=null,markClass="";
   function clearMark(){
@@ -323,7 +322,7 @@ function renderBoard(feed,{columns,state,calendar,iconButton,drawRow,projectId,s
       editor.focus=false;delete editor.caret;
     }
   }
-  const editor=state.boardEditor?.projectId===projectId?state.boardEditor:null;
+  const editor=!derived&&state.boardEditor?.projectId===projectId?state.boardEditor:null;
   function newColumn(){
     const col=feed.createEl("section",{cls:"wc-board-column wc-board-draft",attr:{"aria-label":"New section"}});
     drawEditor(col,editor);
@@ -359,6 +358,10 @@ function renderBoard(feed,{columns,state,calendar,iconButton,drawRow,projectId,s
   }
   function attachCard(row,node,depth,column){
     row.dataset.boardRoot=depth===0?"true":"false";
+    if(derived){
+      row.querySelector(".wc-list-task-name").draggable=false;
+      row.ondragstart=e=>{e.preventDefault();e.stopPropagation();};return;
+    }
     if(!editable||!movable(node.record))return;
     row.draggable=true;
     row.ondragstart=e=>{
@@ -378,6 +381,7 @@ function renderBoard(feed,{columns,state,calendar,iconButton,drawRow,projectId,s
         return {target:element,cls:after?"wc-board-right":"wc-board-left",after};
       }
       if(!editable||!column.key&&column.key!==dragging.source||dragging.nested&&column.key===dragging.source)return null;
+      if(!manualOrder)return column.key!==dragging.source?{target:body,cls:"wc-board-drop-empty",anchor:null,after:false}:null;
       let target=e.target.closest(".wc-list-task");
       // A subtask's visible siblings travel with their parent. Drop before/after that whole card.
       while(target&&target.dataset.boardRoot!=="true")target=target.previousElementSibling;
@@ -415,25 +419,26 @@ function renderBoard(feed,{columns,state,calendar,iconButton,drawRow,projectId,s
     if(newAt===index&&!editor.side)newColumn();
     const {pid,key,title,roots}=column;
     const element=feed.createEl("section",{cls:"wc-board-column",attr:{"aria-label":title}});
-    element.dataset.boardSection=key;
+    if(derived)element.dataset.boardGroup=column.groupKey;
+    else element.dataset.boardSection=key;
     const head=element.createDiv({cls:"wc-board-heading"}),body=element.createDiv({cls:"wc-board-body"});
     if(editor?.kind==="rename"&&key===editor.anchor)drawEditor(head,editor);
     else{
       const heading=head.createEl("strong",{text:title,attr:{title}});
       if(editable&&key)heading.ondblclick=()=>edit("rename",key);
       head.createEl("small",{text:String(roots.length)});
-      if(pid)iconButton(head,"Add task in "+title,"plus",()=>edit("task",key,true,pid));
+      if(!derived&&pid)iconButton(head,"Add task in "+title,"plus",()=>edit("task",key,true,pid));
       if(editable)sectionMenu(head,column);
       attachHeaderDrag(head,column);
     }
     if(editor?.kind==="task"&&editor.sectionPid===pid&&editor.anchor===key)taskEditor(body,editor);
-    else if(showInputBox&&projectId){
+    else if(!derived&&showInputBox&&projectId){
       const input=body.createEl("input",{cls:"wc-board-quick-input",attr:{type:"text",placeholder:"Add task","aria-label":"Add task to "+title}});
       input.onfocus=()=>edit("task",key,true,pid);
     }
     for(const node of roots)drawRow(node,0,body,(row,n,depth)=>attachCard(row,n,depth,column));
     if(actions)attachDrop(element,column,body);
-    const columnKey=pid+"/"+key;state.boardScroll||={};
+    const columnKey=derived?column.groupKey:pid+"/"+key;state.boardScroll||={};
     element.scrollTop=state.boardScroll[columnKey]||0;
     element.onscroll=()=>{state.boardScroll[columnKey]=element.scrollTop;};
     if(newAt===index&&editor.side)newColumn();

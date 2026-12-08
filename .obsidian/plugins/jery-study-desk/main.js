@@ -2554,6 +2554,7 @@ module.exports=class StudyPlugin extends Plugin {
     this.calendarDuplicate=calendarModule("calendar-duplicate.js");
     calendarModule("calendar-board-gestures.js");
     calendarModule("calendar-board-menu.js");
+    calendarModule("calendar-board-sort.js");
     this.calendarArrange=calendarModule("calendar-arrange.js");
     this.calendarListTimeline=calendarModule("calendar-list-timeline.js");
     this.calendarPages={

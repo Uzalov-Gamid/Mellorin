@@ -9,8 +9,8 @@ test("list views honor TickTick defaults and keep each scope's explicit display 
   assert.equal(viewOptions(old,"f/work",directory).mode,"board");
   assert.equal(viewOptions(old,"all",directory).mode,"list");
   const restored=preference({listOptions:{"p/a":{mode:"list",showCompleted:true,hideDetails:true},"p/b":{mode:"unknown"}}});
-  assert.deepEqual(viewOptions(restored,"p/a",directory),{mode:"list",showCompleted:true,hideDetails:true,boardWidth:"medium",showInputBox:false});
-  assert.deepEqual(viewOptions(restored,"p/b",directory),{mode:"timeline",showCompleted:false,hideDetails:false,boardWidth:"medium",showInputBox:false});
+  assert.deepEqual(viewOptions(restored,"p/a",directory),{mode:"list",showCompleted:true,hideDetails:true,boardWidth:"medium",showInputBox:false,boardSort:{field:"manual"},boardGroup:"custom"});
+  assert.deepEqual(viewOptions(restored,"p/b",directory),{mode:"timeline",showCompleted:false,hideDetails:false,boardWidth:"medium",showInputBox:false,boardSort:{field:"manual"},boardGroup:"custom"});
 });
 
 test("board preserves the ordered empty columns and combines unassigned tasks with the first column",()=>{
