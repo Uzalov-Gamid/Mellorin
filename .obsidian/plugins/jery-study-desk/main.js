@@ -1005,9 +1005,16 @@ class WeekCalendar extends MarkdownRenderChild {
       const gap=lane.createDiv({cls:"wc-gap",text:label,attr:{title:"Free "+label}});
       gap.style.top=start/1440*100+"%";gap.style.height="max(1px, calc("+(end-start)/1440*100+"% - var(--wc-event-gap)))";
     }
-    const draw=(parent,entries,base,span,parentCaption=null)=>{
-      for(const {entry,top,bottom,lane:index,lanes} of placeWeekEvents(withBriefTasks(entries))){
-        let el;
+    const draw=(parent,entries,base,span,parentCaption=null,blockEnd=null)=>{
+      const layout=placeWeekEvents(withBriefTasks(entries));
+      const blockEnds=new Map();
+      for(const slot of layout){
+        if(!slot.entry.children)continue;
+        if(!blockEnds.has(slot.bottom))blockEnds.set(slot.bottom,[]);
+        blockEnds.get(slot.bottom).push(slot);
+      }
+      for(const {entry,top,bottom,lane:index,lanes} of layout){
+        let el,card;
         if(entry.children){
           el=parent.createEl("section",{cls:"wc-zone"});
           this.moveItems.set(el,{block:entry});
@@ -1034,18 +1041,18 @@ class WeekCalendar extends MarkdownRenderChild {
           caption.createEl("small",{text:weekTime(top)+"–"+weekTime(bottom)});
           el.setAttr("aria-labelledby",caption.id);
           const inner=el.createDiv({cls:"wc-zone-events"});
-          draw(inner,entry.children,top,bottom-top,captionOffset);
+          draw(inner,entry.children,top,bottom-top,captionOffset,bottom);
         }else if(entry.brief){
           el=parent.createDiv({cls:"wc-host"});
-          const host=this.eventButton(el,entry);
+          const host=card=this.eventButton(el,entry);
           host.addClass("wc-host-task");host.style.setProperty("--wc-slot-hours",String((bottom-top)/60));
           // A sibling layer keeps every nested button independently operable.
           const inset=el.createDiv({cls:"wc-brief-events"});
-          draw(inset,entry.brief,top,bottom-top);
+          draw(inset,entry.brief,top,bottom-top,null,blockEnd);
           if(parent.hasClass("wc-zone-events"))host.style.setProperty("--wc-from-zone",String((top-base)/60));
           if(entry.brief.some(t=>t.start-top<15))el.addClass("wc-shared-start");
         }else{
-          el=this.eventButton(parent,entry);
+          card=el=this.eventButton(parent,entry);
           el.style.setProperty("--wc-slot-hours",String((entry.end-entry.start)/60));
           if(parent.hasClass("wc-brief-events")){
             el.addClass("wc-brief-task");
@@ -1053,6 +1060,11 @@ class WeekCalendar extends MarkdownRenderChild {
           }
           if(parent.hasClass("wc-zone-events"))el.style.setProperty("--wc-from-zone",String((top-base)/60));
           if(entry.end===entry.start)el.addClass("wc-point");
+        }
+        if(card && bottom===blockEnd)card.addClass("wc-at-block-end");
+        // Adjacent time slots may use different overlap lanes. Separate only touching faces.
+        if(blockEnds.get(top)?.some(slot=>slot.lane/slot.lanes<(index+1)/lanes && index/lanes<(slot.lane+1)/slot.lanes)){
+          (card||el).addClass("wc-after-block");
         }
         el.style.top=(top-base)/span*100+"%";
         const height=(bottom-top)/span*100+"%";

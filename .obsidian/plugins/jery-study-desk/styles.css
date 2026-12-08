@@ -118,7 +118,7 @@
 .wc-day,.wc-date,.wc-all{transform:translateX(var(--wc-slide,0px))}
 .wc-scroll{overflow-anchor:none}
 .wc-day .wc-zone{position:absolute;box-sizing:border-box;overflow:hidden;border-radius:5px;
-  --wc-zone-color:#4f3f8f;background:color-mix(in srgb,var(--wc-zone-color) 10%,var(--wc-surface));box-shadow:inset 2px 0 var(--wc-zone-color),inset 0 -1px color-mix(in srgb,var(--wc-zone-color) 55%,var(--wc-surface)),inset 0 0 0 1px color-mix(in srgb,var(--wc-zone-color) 25%,transparent)}
+  --wc-zone-color:#4f3f8f;background:color-mix(in srgb,var(--wc-zone-color) 10%,var(--wc-surface));box-shadow:inset 2px 0 var(--wc-zone-color),inset 0 -1px color-mix(in srgb,var(--wc-zone-color) 75%,var(--text-normal)),inset 0 0 0 1px color-mix(in srgb,var(--wc-zone-color) 25%,transparent)}
 .wc-zone{--wc-zone-head:1.15rem;--wc-caption-offset:0px;cursor:grab;user-select:none;-webkit-touch-callout:none}
 .wc-zone-events > .wc-zone {border-radius:3px}
 .wc-zone-name{position:absolute;inset:var(--wc-caption-offset) 2px auto 3px;z-index:1;height:var(--wc-zone-head);box-sizing:border-box;
@@ -173,6 +173,21 @@
 @container wcslot (max-height:26px){.wc-event small{display:none}}
 @container wcslot (max-height:17px){
   .wc-event .wc-title{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:min(.8rem,100cqh);line-height:1}
+}
+
+/* Paint the boundary inside the hit targets. Keep the end handle and the clock minute fixed. */
+.wc-day button.wc-event.wc-at-block-end {
+  --wc-tail:clamp(0px,calc(var(--wc-slot-hours) * var(--wc-hour) - 13px),3px);
+  padding-block-end:max(var(--wc-task-padding),var(--wc-tail));
+  background-image:linear-gradient(to top,var(--wc-surface) var(--wc-tail),transparent var(--wc-tail));
+}
+.wc-day button.wc-event.wc-after-block {
+  border-block-start:2px solid transparent;
+  background-clip:padding-box;
+}
+.wc-zone.wc-after-block::before {
+  content:"";position:absolute;inset:0 0 auto;height:2px;
+  background:var(--wc-surface);z-index:2;pointer-events:none;
 }
 
 /* Share the row horizontally when a block header and its first task cannot stack. */
