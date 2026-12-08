@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Drag short scheduled tasks by their titles and resize them using the right-hand grips. Calendar popouts show local moves immediately and retain the target while choosing which occurrences to move.
 - Browse lists, folders, Inbox, Today and undated tasks beside the calendar. Filter the Arrange drawer by overdue status and hierarchy.
 - Switch days by reusing visible columns. The compact toolbar and separate window retain the selected date, task and scroll position.
 - Keep short task titles and the edge of a surrounding block visible when the next task starts at the same time.

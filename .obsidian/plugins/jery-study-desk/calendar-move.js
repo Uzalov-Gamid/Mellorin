@@ -13,7 +13,7 @@ function blockMoveTarget(block,sourceDate,targetDate,distance){
 
 function bindMoves(viewport,{signal,items,begin,finish,drop,formatTime,defaultMinutes,hold,release,getSelection,groupItem,dropGroup,dropBlock}){
   const doc=viewport.ownerDocument,win=doc.defaultView;
-  let drag=null,blockClick=false;
+  let drag=null,pendingDrop=null,blockClick=false;
 
   // Button hit-testing is only for picking up the task. On drop, a nested host
   // block, another task or the handle below the sticky header is still a valid day.
@@ -140,8 +140,7 @@ function bindMoves(viewport,{signal,items,begin,finish,drop,formatTime,defaultMi
     return {cell,base:column.base,allDay,minutes,delta,drawDelta};
   }
 
-  function paint(g){
-    const target=targetAt(g);
+  function paint(g,target=targetAt(g)){
     if(g.group){paintGroup(g,target);return;}
     if(!target){g.preview.remove();return;}
     const {cell,base,delta,drawDelta,allDay,minutes}=target;
@@ -191,6 +190,15 @@ function bindMoves(viewport,{signal,items,begin,finish,drop,formatTime,defaultMi
     });
   }
 
+  function removePreview(g){
+    viewport.classList.remove("wc-moving","wc-resizing");
+    g.button.classList.remove("wc-move-source");g.preview.remove();
+  }
+  function settleDrop(){
+    if(!pendingDrop)return;
+    const g=pendingDrop;pendingDrop=null;
+    removePreview(g);release?.();
+  }
   function stop(){
     const g=drag;if(!g)return;
     drag=null;
@@ -198,12 +206,12 @@ function bindMoves(viewport,{signal,items,begin,finish,drop,formatTime,defaultMi
     win.clearTimeout(g.holdTimer);win.clearTimeout(g.edgeTimer);win.cancelAnimationFrame(g.frame);
     g.listeners.abort();g.observer?.disconnect();
     if(g.button.hasPointerCapture(g.id))g.button.releasePointerCapture(g.id);
-    viewport.classList.remove("wc-moving","wc-resizing","wc-group-press","wc-group-moving");
+    viewport.classList.remove("wc-group-press","wc-group-moving");
     if(g.members)paintGroup(g,null);
-    g.button.classList.remove("wc-move-source");g.preview.remove();
+    if(g!==pendingDrop)removePreview(g);
     if(g.active)finish();
     // Native click/tap and the synchronous drop handler need the original target.
-    if(release)win.setTimeout(release,0);
+    if(release&&g!==pendingDrop)win.setTimeout(release,0);
   }
 
   function activate(g){
@@ -236,7 +244,7 @@ function bindMoves(viewport,{signal,items,begin,finish,drop,formatTime,defaultMi
     if(drag?.touch){e.preventDefault();e.stopImmediatePropagation();}
   },opts);
   viewport.addEventListener("pointerdown",e=>{
-    if(drag)return;
+    if(drag||pendingDrop)return;
     blockClick=false;
     const button=e.target.closest(".wc-event,.wc-zone");
     if(!button||!e.isPrimary||e.button!==0||e.ctrlKey||e.metaKey||e.altKey)return;
@@ -281,12 +289,17 @@ function bindMoves(viewport,{signal,items,begin,finish,drop,formatTime,defaultMi
       }
       g.moved=true;ev.preventDefault();draw();
     },local);
-    doc.addEventListener("pointerup",ev=>{
+    doc.addEventListener("pointerup",async ev=>{
       if(ev.pointerId!==g.id)return;
       g.x=ev.clientX;g.y=ev.clientY;
       // Platforms can coalesce a quick move and release without a pointermove.
       if(!g.active&&(!g.touch||g.resizeEdge)&&Math.hypot(g.x-g.startX,g.y-g.startY)>=5)activate(g);
       const target=g.active&&targetAt(g);
+      const movingTask=target&&!g.block&&!g.group&&(target.delta||target.allDay!==allDay||target.minutes!==duration);
+      if(movingTask&&(record.recurrence?.repeatFlag||record.repeatFlag)){
+        // Keep the intended slot visible until the user chooses the recurrence scope.
+        pendingDrop=g;paint(g,{...target,drawDelta:target.delta,drawMinutes:target.minutes});
+      }
       stop();
       if(!target)return;
       if(g.block){
@@ -294,7 +307,10 @@ function bindMoves(viewport,{signal,items,begin,finish,drop,formatTime,defaultMi
         if(days||minutes)dropBlock(block,cell.dataset.date,{days,minutes});
       }else if(g.group){
         if(target.days||target.minutes)dropGroup(g.group,{days:target.days,minutes:target.minutes});
-      }else if(target.delta||target.allDay!==allDay||target.minutes!==duration)drop(record,target,entry);
+      }else if(movingTask){
+        try{await drop(record,target,entry);}
+        finally{if(pendingDrop===g)settleDrop();}
+      }
     },local);
     doc.addEventListener("fullscreenchange",stop,local);
     doc.addEventListener("pointercancel",ev=>{if(ev.pointerId===g.id)stop();},local);
@@ -308,6 +324,6 @@ function bindMoves(viewport,{signal,items,begin,finish,drop,formatTime,defaultMi
       draw();
     },{...local,passive:true});
   },opts);
-  signal.addEventListener("abort",stop,{once:true});
+  signal.addEventListener("abort",()=>{stop();settleDrop();},{once:true});
 }
 module.exports={bindMoves,blockMoveTarget};

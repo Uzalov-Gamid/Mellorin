@@ -1603,6 +1603,10 @@ body.jery-compact-window .workspace-tabs.mod-stacked .workspace-tab-header {
 .wc-task-edge::after {content:"";position:absolute;left:50%;top:50%;width:min(22px,40%);height:2px;
   transform:translate(-50%,-50%);border-radius:2px;background:var(--wc-color);opacity:0}
 .wc-task-edge:hover::after {opacity:1}
+/* Short tasks are often only one line high. Keep the title draggable up to either edge. */
+.wc-event.wc-compact-grips > .wc-task-edge {inset-inline:auto 0;width:min(24px,24%);height:min(7px,50%)}
+.wc-compact-grips:is(:hover,:focus-visible) > .wc-task-edge::after {opacity:.65}
+.wc-compact-grips > .wc-task-edge:hover::after {opacity:1}
 .wc-calendar .wc-resizing,.wc-calendar .wc-resizing * {cursor:ns-resize}
 .wc-all:has(> .wc-move-preview) {position:relative}
 .wc-all > .wc-move-preview {position:absolute;inset:0;pointer-events:none;background:var(--background-primary);

@@ -1262,6 +1262,7 @@ class WeekCalendar extends MarkdownRenderChild {
       const calendar=this;this.moveItems.set(el,{get record(){return calendar.tasks[entry.id]||record;},entry});el.addClass("wc-movable");
     }
     if(el.hasClass("wc-movable")&&!entry.allDay){
+      if(entry.end-entry.start<=30)el.addClass("wc-compact-grips");
       const date=parent.closest(".wc-day")?.dataset.date,at=Number(entry.at)*1000;
       const length=entry.occurrenceMinutes!=null?entry.occurrenceMinutes*60000:
         Date.parse(record.end||record.start)-Date.parse(record.start||record.end);
@@ -2088,6 +2089,19 @@ module.exports=class StudyPlugin extends Plugin {
         this.app.workspace.trigger("jery:sync-history");
     }
   }
+  notifyCalendarChange(kind){
+    // Fullscreen popouts can remain visible while the main window stops producing animation frames.
+    if(this.pendingCalendarChange){
+      if(kind!=="status")this.pendingCalendarChange="data";
+      return;
+    }
+    this.pendingCalendarChange=kind==="status"?"status":"data";
+    queueMicrotask(()=>{
+      const change=this.pendingCalendarChange;
+      this.pendingCalendarChange=null;
+      if(change)this.app.workspace.trigger("jery:calendar-local",change);
+    });
+  }
   scheduleAutoRefresh(delay=REFRESH_INTERVAL_MS){
     if(!this.autoRefreshEnabled)return;
     window.clearTimeout(this.refreshTimer);
@@ -2406,14 +2420,9 @@ module.exports=class StudyPlugin extends Plugin {
     const popover=calendarModule("calendar-popover.js");
     this.calendarTaskPopover=popover.openCalendarTask;this.calendarTaskForm=popover.calendarTaskForm;
     const {CalendarOutbox}=calendarModule("calendar-outbox.js");
-    let localFrame=0,calendarRefreshTimer=0,localChange="status";
+    let calendarRefreshTimer=0;
     this.calendarOutbox=new CalendarOutbox(this,{
-      onChange:kind=>{
-        if(kind!=="status")localChange="data";
-        if(!localFrame)localFrame=window.requestAnimationFrame(()=>{
-          localFrame=0;const change=localChange;localChange="status";this.app.workspace.trigger("jery:calendar-local",change);
-        });
-      },
+      onChange:kind=>this.notifyCalendarChange(kind),
       onSynced:()=>{
         // The snapshot covers every list. Let the next local write sync while it refreshes.
         window.clearTimeout(calendarRefreshTimer);
@@ -2437,7 +2446,7 @@ module.exports=class StudyPlugin extends Plugin {
     };
     for(const event of ["create","modify"])this.registerEvent(this.app.vault.on(event,settleCalendar));
     settleCalendar();
-    this.register(()=>{this.calendarOutbox.stop();window.cancelAnimationFrame(localFrame);window.clearTimeout(calendarRefreshTimer);});
+    this.register(()=>{this.calendarOutbox.stop();this.pendingCalendarChange=null;window.clearTimeout(calendarRefreshTimer);});
     const routesPath=path.join(path.dirname(deskPath),"routes.js");
     delete loadModule.cache[loadModule.resolve(routesPath)];
     this.routes=loadModule(routesPath)(this,keyboard);
