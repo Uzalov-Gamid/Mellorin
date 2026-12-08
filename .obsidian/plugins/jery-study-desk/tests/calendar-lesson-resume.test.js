@@ -66,3 +66,39 @@ test("click revalidates the note and preserves the calendar in a separate window
   f.files[0].text="## "+stop+"\n—";
   assert.equal(await openTarget(calendar,current,false),false);assert.equal(f.calls.length,4);
 });
+
+test("an unknown later or equally dated lesson cannot resurrect an older keyed or published session",async()=>{
+  for (const date of ["2027-01-03","2027-01-04"]) {
+    const f=fixture(),text="## "+stop+"\nFinish the paragraph.";
+    const source=f.add("2027-01-03-plan.md",null,text);
+    f.item("exercise",source);f.add("2027-01-01-old.md","exercise",text);
+    f.add(date+"-unknown.md",null,"# Independent session");
+    assert.deepEqual(await targets(f.app,f.data),[]);
+    f.add("2027-01-05-new.md","exercise",text);
+    assert.equal((await targets(f.app,f.data))[0].path.includes("2027-01-05-new.md#"),true);
+    f.add("2027-01-05-closed.md","exercise","# Result only");
+    assert.deepEqual(await targets(f.app,f.data),[]);
+  }
+});
+
+test("a reassigned SQL note waits for the refreshed map and a closed map entry stays hidden",async()=>{
+  const {createHash}=require("node:crypto"),f=fixture(),text="## "+stop+"\n- **ex06** — finish.";
+  const source=f.add("2027-01-03-sql.md",null,text);
+  source.contentHash=createHash("sha256").update(text).digest("hex");
+  const item=f.item("exercise",source,{resumeOpen:true});
+  assert.equal((await targets(f.app,f.data)).length,1);
+  f.files[0].text=text.replace("ex06","ex07");
+  assert.deepEqual(await targets(f.app,f.data),[]);
+  item.resumeOpen=false;
+  f.add("2027-01-05-log.md","exercise",text);
+  assert.deepEqual(await targets(f.app,f.data),[]);
+});
+
+test("an older SQL snapshot with no assignment evidence cannot offer its hard-coded link",async()=>{
+  const f=fixture(),text="## "+stop+"\n- ex07: try again.";
+  const old=f.add("2027-01-03-ex.md",null,text);
+  f.item("sqlb1-ex04",old);
+  assert.deepEqual(await targets(f.app,f.data),[]);
+  f.add("2027-01-05-new.md","sqlb1-ex04","## "+stop+"\nComplete the exercise.");
+  assert.equal((await targets(f.app,f.data)).length,1);
+});

@@ -1,3 +1,4 @@
+const {createHash} = require("node:crypto");
 const STOP = /^Где остановились(?:\s*\([^)]*\))?$/i;
 
 function recorded(value) {
@@ -20,7 +21,7 @@ async function targets(app, model) {
   const results = new Map(), contents = new Map(), folders = new Map();
   for (const [group, items] of Object.entries(model?.sections || {})) {
     for (const item of items) {
-      if (!item.folder || !item.key || item.unverified || item.initial || item.tick?.status > 0) continue;
+      if (!item.folder || !item.key || item.unverified || item.initial || item.resumeOpen === false || item.tick?.status > 0) continue;
       if (!folders.has(item.folder)) {
         const folder = app.vault.getAbstractFileByPath(item.folder);
         const files = (folder?.children || []).filter(file => file.extension === "md").map(file => {
@@ -32,28 +33,36 @@ async function targets(app, model) {
         folders.set(item.folder,files);
       }
       const files = folders.get(item.folder);
-      const source = item.resumeSource;
+      // Earlier SQL snapshots attached every stop to a fixed exercise. Wait for
+      // a refreshed assignment, or resolve an independently keyed lesson note.
+      const legacySql = /^sqlb1-ex\d{2}$/.test(item.key) && !item.resumeSource?.contentHash;
+      const source = legacySql ? null : item.resumeSource;
       // The snapshot names an exact ordinary lesson. Newer unkeyed sessions in the
       // same folder invalidate a stale snapshot but cannot create a new link.
       const published = source && files.find(row => row.file.path === source.path && (!row.key || row.key === item.key));
       const publishedTime = published && (published.time ?? recorded(source.date));
-      const newerLesson = published && files.some(row => !row.key && /^\d{4}-\d{2}-\d{2}-/.test(row.file.name) && row.time > publishedTime);
-      const rows = files.filter(row => row.key === item.key && row.time != null && (!newerLesson || row !== published));
-      if (published && publishedTime != null && !newerLesson && !rows.includes(published)) rows.push({...published,time:publishedTime});
+      const unknownDates = files.filter(row => row !== published && !row.key && row.time != null &&
+        /^\d{4}-\d{2}-\d{2}-/.test(row.file.name)).map(row => row.time);
+      const cutoff = Math.max(-Infinity, ...unknownDates);
+      const rows = files.filter(row => row.key === item.key && row.time != null);
+      if (published && publishedTime != null && !rows.includes(published)) rows.push({...published,time:publishedTime});
       if (!rows.length) continue;
       const latest = Math.max(...rows.map(row => row.time));
+      // An unassigned session at or after the last known one may supersede it.
+      // An exact tie for the same exercise has no trustworthy order either.
       const current = rows.filter(row => row.time === latest);
-      // A newer keyed entry without a continuation closes the older lesson. For
-      // equally dated sessions use only explicit targets, without guessing order.
-      for (const row of current) {
-        const headings = row.headings.filter(h => STOP.test(h.heading));
-        const heading = row.file.path === source?.path ? headings.find(h => h.heading === source.heading) : headings.at(-1);
-        if (!heading || row.headings.filter(h => h.heading === heading.heading).length !== 1) continue;
-        if (!contents.has(row.file.path)) contents.set(row.file.path,app.vault.cachedRead(row.file));
-        if (!sectionBody(await contents.get(row.file.path),row.headings,heading)) continue;
-        const path = row.file.path + "#" + heading.heading;
-        results.set(path,{path, group, title:item.title, time:row.time});
-      }
+      if (latest <= cutoff || current.length !== 1) continue;
+      const row = current[0];
+      const headings = row.headings.filter(h => STOP.test(h.heading));
+      const heading = row.file.path === source?.path ? headings.find(h => h.heading === source.heading) : headings.at(-1);
+      if (!heading || row.headings.filter(h => h.heading === heading.heading).length !== 1) continue;
+      if (!contents.has(row.file.path)) contents.set(row.file.path,app.vault.cachedRead(row.file));
+      const text = await contents.get(row.file.path);
+      if (row.file.path === source?.path && source.contentHash &&
+        createHash("sha256").update(text.replace(/\r\n?/g,"\n")).digest("hex") !== source.contentHash) continue;
+      if (!sectionBody(text,row.headings,heading)) continue;
+      const path = row.file.path + "#" + heading.heading;
+      results.set(path,{path, group, title:item.title, time:row.time});
     }
   }
   return [...results.values()].sort((a,b) => b.time - a.time);

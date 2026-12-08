@@ -2,6 +2,7 @@
 from datetime import datetime, timedelta
 from pathlib import Path
 import json
+from hashlib import sha256
 import re
 from subprocess import SubprocessError
 from .widgets import VAULT
@@ -68,17 +69,47 @@ def c_reviews():
     return reviews
 
 
+def stopping_section(body):
+    matches = list(re.finditer(r'^#{2,3} (Где остановились(?: \([^\n)]*\))?)[ \t]*\n(.*?)(?=^#{1,3} |\Z)',
+                               body, re.M | re.S))
+    return matches[-1].groups() if matches else ('', '')
+
+
 def continuation(path):
     if path:
-        # Keep the heading exactly as written so Obsidian can resolve a dated section.
-        matches = list(re.finditer(r'^#{2,3} (Где остановились(?: \([^\n)]*\))?)[ \t]*\n(.*?)(?=^#{1,3} |\Z)',
-                                   rows(path), re.M | re.S))
-        if matches:
-            heading, section = matches[-1].groups()
-            excerpt = next((line.strip()[:420] for line in section.splitlines() if line.strip()), '')
-            if excerpt:
-                return dict(resume=excerpt, resumeSource=dict(path=path, heading=heading, date=note_date(VAULT/path)))
+        heading, section = stopping_section(rows(path))
+        excerpt = next((line.strip()[:420] for line in section.splitlines() if line.strip()), '')
+        if excerpt:
+            return dict(resume=excerpt, resumeSource=dict(path=path, heading=heading, date=note_date(VAULT/path)))
     return dict(resume='')
+
+
+def sql_continuation(path, opened):
+    """Only attach a continuation to an explicitly identified, open exercise."""
+    if not path or not opened:
+        return None
+    body = rows(path)
+    _, section = stopping_section(body)
+    # Plain references in commentary, code examples and checked list items are
+    # not assignments. An exercise must lead its own Markdown list item.
+    visible = re.sub(r'<!--.*?-->|^[ \t]*(`{3,}|~{3,})[^\n]*\n.*?^[ \t]*\1[ \t]*$', '', section, flags=re.M | re.S)
+    numbers = set(re.findall(r'^\s*(?:[-*+]|\d+[.)])\s+(?:\[ \]\s+)?(?:\*\*|`)?ex(\d{2})(?:\*\*|`)?'
+                             r'(?=\s*(?:[—–:-]|$))', visible, re.M | re.I)) & opened
+    front = re.match(r'^---\n(.*?)\n---(?:\n|$)', body, re.S)
+    key = re.search(r'^study_key:[ \t]*[\x27"]?([^\x27"\s#]+)', front[1], re.M) if front else None
+    if key:
+        match = re.fullmatch(r'sqlb1-ex(\d{2})', key[1])
+        if not match or match[1] not in opened or numbers - {match[1]}:
+            return None
+        numbers = {match[1]}
+    if len(numbers) != 1:
+        return None
+    info = continuation(path)
+    if 'resumeSource' not in info:
+        return None
+    # Until the next snapshot, an edited note must not keep its old exercise link.
+    info['resumeSource']['contentHash'] = sha256(body.encode()).hexdigest()
+    return numbers.pop(), info
 
 
 def resource(path, label):
@@ -192,15 +223,22 @@ def build(now,projects,tasks,events,lessons_done,read_cli):
     sections['DevOps'].sort(key=lambda o:o['step'])
     connect_practice(sections['DevOps'])
     sql_map=SQL+'/map.md'
-    sql_resume=latest(SQL)
+    open_sql = {}
     for line in rows(sql_map).splitlines():
         m=re.match(r'^\| (\d\d) \| ([^|]+) \| (.*) \| ([^|]+) \|$',line)
         if m:
             n,task,topic,status=m.groups()
-            sections['SQL'].append(obj('sqlb1-ex'+n,'ex'+n+' · '+task,'Упражнение',SQL,
-                topic.replace('\\|','|'),[resource(sql_map+'#Задания и этапы плана','Exercise map')],
-                initial='Verified in the database' if '✓' in status else '',
-                **continuation(sql_resume if n=='04' else None)))
+            item = obj('sqlb1-ex'+n,'ex'+n+' · '+task,'Упражнение',SQL,
+                       topic.replace('\\|','|'),[resource(sql_map+'#Задания и этапы плана','Exercise map')],
+                       initial='Verified in the database' if '✓' in status else '', resume='',
+                       resumeOpen=status.strip().startswith('⏳'))
+            sections['SQL'].append(item)
+            if item['resumeOpen']:
+                open_sql[n] = item
+    assignment = sql_continuation(latest(SQL), set(open_sql))
+    if assignment:
+        number, info = assignment
+        open_sql[number].update(info)
     retake='Learning/C/retake.md'
     scores=dict(re.findall(r'^\| ([^|]+?) \| ([^|]+?) \|$',rows(retake),re.M))
     cols=sections['Колледж']
