@@ -85,3 +85,11 @@ test("Recently completed occurrences stay actionable without inflating the open-
   assert.deepEqual(viewData(closed,nextWeek,dir,today,"today","").results,[]);
   assert.deepEqual(viewData({...closed,rec:{...previous,deleted:true}},nextWeek,dir,today,"all","",[],recent).results.map(r=>r.id),["other","in"]);
 });
+
+test("opening a tag from global search shows active tagged records across lists",()=>{
+  const marked={...tasks,rec:{...tasks.rec,ticktickSnapshot:{tags:["demo"]}},other:{...tasks.other,tags:["demo"]}};
+  const result=viewData(marked,week,dir,today,"t/demo","");
+  assert.equal(result.selected,"t/demo");assert.deepEqual(result.results.map(r=>r.id),["rec","other"]);
+  assert.equal(result.counts.get("t/demo"),2);
+  assert.deepEqual(viewData(marked,week,{...dir,tags:{empty:{}}},today,"t/empty","").results,[]);
+});

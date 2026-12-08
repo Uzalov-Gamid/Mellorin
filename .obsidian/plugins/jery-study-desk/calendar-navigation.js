@@ -9,14 +9,22 @@ function clampWidth(n){return Math.max(MIN_WIDTH,Math.min(MAX_WIDTH,Math.round(n
 function preference(raw={}){
   return {open:raw?.open===true,selected:typeof raw?.selected==="string"?raw.selected:"all",
     width:clampWidth(Number(raw?.width)||240),collapsed:new Set(Array.isArray(raw?.collapsed)?raw.collapsed:[]),
-    folded:new Set(Array.isArray(raw?.folded)?raw.folded:[]),query:""};
+    folded:new Set(Array.isArray(raw?.folded)?raw.folded:[]),listOptions:{...raw?.listOptions}};
+}
+
+const listModes=["list","board","timeline"];
+function viewOptions(state,scope,directory){
+  const saved=state.listOptions?.[scope]||{},raw=scope.startsWith("f/")?directory?.folderViews?.[scope.slice(2)]:directory?.listViews?.[scope.startsWith("p/")?scope.slice(2):scope];
+  const imported=raw==="kanban"?"board":raw;
+  const mode=listModes.includes(saved.mode)?saved.mode:listModes.includes(imported)?imported:"list";
+  return {mode,showCompleted:saved.showCompleted===true,hideDetails:saved.hideDetails===true};
 }
 
 function inboxId(projects,directory){
   return directory?.inbox || Object.keys(projects).find(key=>/^inbox\d+$/.test(key)) || null;
 }
 
-function sectionGroups(records, sections, todayEntries){
+function sectionGroups(records, sections, todayEntries,firstSectionAsDefault=false){
   const roots=taskTree(records);
   if(todayEntries){
     const sortByTime=nodes=>{
@@ -30,7 +38,7 @@ function sectionGroups(records, sections, todayEntries){
     const record=node.record,id=detailValue(record,"columnId");
     if(id&&!names.has(id)&&record.ticktickSnapshot?.columnName)names.set(id,record.ticktickSnapshot.columnName);
     // Keep a visible child with its parent, even when the child has no section of its own.
-    const key=names.has(id)?id:"";
+    const key=names.has(id)?id:firstSectionAsDefault&&!id?(names.keys().next().value||""):"";
     if(!buckets.has(key))buckets.set(key,[]);
     buckets.get(key).push(node);
   }
@@ -38,18 +46,30 @@ function sectionGroups(records, sections, todayEntries){
     .map(key=>({key,label:names.get(key)||"",roots:buckets.get(key)}));
 }
 
-function viewData(tasks,week,directory,today,selected,query,listOrder=[],recent=new Map()){
+function boardColumns(records,pid,sections={}){
+  const groups=sectionGroups(records,sections,null,true);
+  const names=new Map(Object.entries(sections));
+  for(const section of groups)if(!names.has(section.key))names.set(section.key,section.label||"Unsectioned");
+  if(!names.size)names.set("","Unsectioned");
+  return Array.from(names,([key,title])=>({pid,key,title,roots:groups.find(s=>s.key===key)?.roots||[]}));
+}
+
+function viewData(tasks,week,directory,today,selected,query,listOrder=[],recent=new Map(),showCompleted=false){
   const projects={...week.projects}, folders=directory.folders||{}, membership=directory.projectFolders||{};
   const records=new Map(Object.entries(tasks));
   for(const [id,held] of recent)if(!tasks[id]?.deleted)records.set(id,held.record);
-  const rows=[...records.values()].filter(r=>r.status===0&&!r.deleted&&!r.historyOnly);
+  const rows=[...records.values()].filter(r=>(r.status===0||showCompleted&&r.status===2)&&!r.deleted&&!r.historyOnly);
+  const tags=new Set(Object.keys(directory.tags||{}));
+  if(selected.startsWith("t/"))for(const record of rows)for(const tag of detailValue(record,"tags"))tags.add(tag);
   for(const record of rows)if(record.pid)projects[record.pid]??=record.project||"Unknown list";
   const inbox=inboxId(projects,directory),entries=new Map(),counts=new Map();
-  for(const e of week.days.find(d=>d.date===today)?.entries||[])
-    if(!e.completed&&!e.historyOnly&&!entries.has(e.id))entries.set(e.id,e);
+  for(const e of week.days.find(d=>d.date===today)?.entries||[]){
+    if(e.historyOnly||e.completed&&!showCompleted)continue;
+    if(!entries.has(e.id)||entries.get(e.id).completed&&!e.completed)entries.set(e.id,e);
+  }
   for(const [id,held] of recent)if(held.today===today&&held.entry)entries.set(id,held.entry);
   const scope=key=>key==="all"||key==="today"||key==="undated"||key==="inbox"||
-    (key.startsWith("p/")&&Object.hasOwn(projects,key.slice(2)))||(key.startsWith("f/")&&Object.hasOwn(folders,key.slice(2)));
+    (key.startsWith("t/")&&tags.has(key.slice(2)))||(key.startsWith("p/")&&Object.hasOwn(projects,key.slice(2)))||(key.startsWith("f/")&&Object.hasOwn(folders,key.slice(2)));
   if(!scope(selected))selected="all";
   const results=[],q=searchText(query);
   for(const record of rows){
@@ -58,10 +78,13 @@ function viewData(tasks,week,directory,today,selected,query,listOrder=[],recent=
     if(membership[record.pid]&&Object.hasOwn(folders,membership[record.pid]))keys.push("f/"+membership[record.pid]);
     if(!record.start&&!record.end)keys.push("undated");
     if(entries.has(record.id))keys.push("today");
-    if(!recent.has(record.id))for(const key of keys)counts.set(key,(counts.get(key)||0)+1);
+    if(selected.startsWith("t/")&&detailValue(record,"tags").includes(selected.slice(2)))keys.push(selected);
+    if(record.status===0&&!recent.has(record.id))for(const key of keys){
+      if(key!=="today"||!entries.get(record.id)?.completed)counts.set(key,(counts.get(key)||0)+1);
+    }
     if(keys.includes(selected) && (!q || searchText(record.title).includes(q)))results.push(record);
   }
-  const rank=new Map(listOrder.map((id,i)=>[id,i]));
+  const rank=new Map((directory.projectOrder||listOrder).map((id,i)=>[id,i]));
   const lists=Object.keys(projects).filter(pid=>pid!==inbox).sort((a,b)=>
     (rank.get(a)??Infinity)-(rank.get(b)??Infinity)||projects[a].localeCompare(projects[b]));
   const byProject=new Map();
@@ -85,53 +108,133 @@ function mount(calendar,pane,{setIcon,day,projectName}){
   let previous,previousWeek,previousDirectory,previousDay,data;
   state.folded ||= new Set();
   state.recentCompletions ||= new Map();
-  const head=pane.createDiv({cls:"wc-list-header"});head.createEl("strong",{text:"Task lists"});
+  state.listOptions ||= {};
+  const browser=pane.createDiv({cls:"wc-list-browser"}),content=pane.createDiv({cls:"wc-list-feed"});
+  const detail=pane.createEl("aside",{cls:"wc-list-detail",attr:{"aria-label":"Task details"}});
+  const emptyDetail=detail.createDiv({cls:"wc-list-empty-detail",text:"Select a task"});
+  const head=browser.createDiv({cls:"wc-list-header"});head.createEl("strong",{text:"Task lists"});
+  pane.dataset.listPage=state.listPage||"feed";
   function iconButton(parent,label,glyph,action){
     const button=parent.createEl("button",{cls:"wc-list-icon",attr:{type:"button","aria-label":label,title:label}});
     setIcon(button,glyph);button.onclick=action;return button;
   }
   const close=()=>{calendar.toggleListNavigation();calendar.navigationButton?.focus({preventScroll:true});};
   iconButton(head,"Close task lists","x",close);
-  const search=pane.createEl("input",{cls:"wc-list-search",attr:{type:"search","aria-label":"Search tasks and lists",placeholder:"Search tasks and lists"}});
-  search.value=state.query;
-  const tree=pane.createEl("nav",{cls:"wc-list-tree",attr:{"aria-label":"Choose a list"}});
-  const resultHead=pane.createDiv({cls:"wc-list-header wc-list-result-header"});
-  const label=resultHead.createEl("strong");
+  const tree=browser.createEl("nav",{cls:"wc-list-tree",attr:{"aria-label":"Choose a list"}});
+  const resultHead=content.createDiv({cls:"wc-list-header wc-list-result-header"});
+  const back=iconButton(resultHead,"Choose a list","panel-left",()=>{setPage("tree");focusTree();});
+  back.addClass("wc-list-back-tree");
+  const label=resultHead.createEl("strong",{attr:{tabindex:"-1"}});
   const add=iconButton(resultHead,"Add task in this list","plus",()=>{
     if(!data)return;
     const today=day(Date.now()),pid=selectedProject();
-    calendar.openCalendarTask({anchor:add,date:state.selected==="today"?today:(calendar.desk.date||today),
-      pid,undated:state.selected!=="today"});
+    calendar.openCalendarTask({anchor:add,date:data.selected==="today"?today:(calendar.desk.date||today),
+      pid,undated:data.selected!=="today"});
   });
-  const feed=pane.createEl("div",{cls:"wc-list-results",attr:{role:"region","aria-label":"Tasks in selected list"}});
+  const more=iconButton(resultHead,"List view options","ellipsis",null);
+  const menu=resultHead.createDiv({cls:"wc-list-options",attr:{popover:"auto",role:"group","aria-label":"List view options"}});
+  more.popoverTargetElement=menu;more.setAttribute("aria-haspopup","dialog");
+  menu.addEventListener("toggle",e=>more.setAttribute("aria-expanded",String(e.newState==="open")));
+  function updateOptions(patch){
+    state.listOptions[state.selected]={...state.listOptions[state.selected],...patch};
+    persist({listOptions:state.listOptions});menu.hidePopover();render(true);more.focus({preventScroll:true});
+  }
+  const menuItems=new Map();
+  for(const [key,title,icon] of [["list","List","list"],["board","Board","columns-3"],["timeline","Timeline","gantt-chart"],["showCompleted","Show completed","list-checks"],["hideDetails","Hide details","text"]]){
+    const button=menu.createEl("button",{attr:{type:"button"}});
+    setIcon(button.createSpan({attr:{"aria-hidden":"true"}}),icon);button.createSpan({text:title});
+    button.onclick=()=>{
+      const current=viewOptions(state,state.selected,calendar.localModel?.calendarPickers);
+      if(listModes.includes(key)){closeDetail();updateOptions({mode:key});}
+      else updateOptions({[key]:!current[key]});
+    };
+    menuItems.set(key,button);
+  }
+  const feed=content.createEl("div",{cls:"wc-list-results",attr:{role:"region","aria-label":"Tasks in selected list"}});
   function selectedProject(){
     if(state.selected==="inbox")return data?.inbox||null;
     return state.selected.startsWith("p/")?state.selected.slice(2):null;
   }
+  function setPage(page){pane.dataset.listPage=page;state.listPage=page;}
+  let popup=null,mountedRecord=null,mountedAt=null;
+  function unmountDetail(){
+    const old=popup;popup=null;mountedRecord=null;old?.close(false);
+  }
+  function markSelected(){
+    for(const row of feed.querySelectorAll(".wc-list-task[data-task]")){
+      const selected=row.dataset.task===state.detailId;
+      row.classList.toggle("is-selected",selected);
+      row.querySelector(".wc-list-task-name")?.setAttribute("aria-pressed",String(selected));
+    }
+  }
+  function closeDetail(restore=false){
+    const id=state.detailId;
+    delete state.detailId;delete state.detailEntry;
+    unmountDetail();emptyDetail.hidden=false;setPage("feed");markSelected();
+    if(restore)Array.from(feed.querySelectorAll(".wc-list-task")).find(row=>row.dataset.task===id)?.querySelector(".wc-list-task-name")?.focus({preventScroll:true});
+  }
+  function completionOptions(record,entry){
+    return {completionKey:state.recentCompletions.get(record.id)?.key,onToggle:(done,key)=>{
+      if(done)state.recentCompletions.set(record.id,{record,entry,key,today:data.selected==="today"?day(Date.now()):null});
+      else state.recentCompletions.delete(record.id);
+      render(true);
+    }};
+  }
+  function openDetail(record,entry,anchor){
+    const at=entry?.at||null;emptyDetail.hidden=true;
+    state.detailId=record.id;state.detailEntry=entry;setPage("detail");markSelected();
+    if(popup&&mountedRecord===record&&mountedAt===at){popup.refreshCompletion?.();return;}
+    unmountDetail();mountedRecord=record;mountedAt=at;
+    const date=at?day(Number(at)*1000):record.start||record.end?day(record.start||record.end):calendar.desk.date||day(Date.now());
+    const opened=calendar.openCalendarTask({record,entry,date,anchor,dock:detail,completionOptions:completionOptions(record,entry),onClose:saved=>{
+      if(opened!==popup)return;
+      popup=null;mountedRecord=null;
+      if(saved){
+        delete state.detailEntry;
+        queueMicrotask(()=>{if(!signal.aborted)render(true);});
+      }else closeDetail(true);
+    }});
+    popup=opened;
+  }
+  function openRecord(record,entry){
+    if(!record)return;
+    if(pane.hidden)calendar.toggleListNavigation(true);
+    if(!data?.results.some(row=>row.id===record.id)){
+      const key=record.pid===data?.inbox?"inbox":"p/"+record.pid;
+      if(record.status===2)state.listOptions[key]={...state.listOptions[key],showCompleted:true};
+      select(key);
+    }
+    openDetail(record,entry||calendar.arranger.occurrence(record));
+  }
   function select(key,event){
-    state.recentCompletions.clear();state.selected=key;state.query="";search.value="";state.listScroll=0;
+    closeDetail();
+    state.recentCompletions.clear();state.selected=key;state.listScroll=0;state.listScrollX=0;state.boardScroll={};
     persist({selected:key});render(true);
-    if(event?.detail===0)Array.from(tree.querySelectorAll("[data-scope]")).find(el=>el.dataset.scope===key)?.focus({preventScroll:true});
+    if(event?.detail===0)label.focus({preventScroll:true});
   }
   function render(force=false){
     if(pane.hidden)return;
     const {tasks,week}=calendar.arranger.catalogue(),directory=calendar.localModel?.calendarPickers,today=day(Date.now());
     if(!force && tasks===previous && week===previousWeek && directory===previousDirectory && today===previousDay)return;
     previous=tasks;previousWeek=week;previousDirectory=directory;previousDay=today;
-    data=viewData(tasks,week,directory||{},today,state.selected,state.query,calendar.plugin.settings?.plugin?.listOrder,state.recentCompletions);
-    state.selected=data.selected;
-    const {projects,folders,membership,counts,results,inbox,lists}=data;
+    const options=viewOptions(state,state.selected,directory);
+    pane.dataset.listView=options.mode;feed.classList.toggle("wc-list-board",options.mode==="board");
+    for(const [key,button] of menuItems)button.setAttribute("aria-pressed",String(listModes.includes(key)?options.mode===key:!!options[key]));
+    data=viewData(tasks,week,directory||{},today,state.selected,"",calendar.plugin.settings?.plugin?.listOrder,state.recentCompletions,options.showCompleted);
+    const {projects,folders,membership,counts,results,inbox,lists,selected}=data;
+    state.selected=selected;
     const smart={all:"All tasks",today:"Today",undated:"No date",inbox:"Inbox"};
-    const query=searchText(state.query),active=pane.getRootNode().activeElement;
+    if(selected.startsWith("t/"))smart[selected]="#"+selected.slice(2);
+    const active=pane.getRootNode().activeElement;
     const prior=feed.contains(active)?active.dataset.listFocus:null;
     const focusTargets=new Map();
     function focusKey(el,key){
       if(el){el.dataset.listFocus=key;focusTargets.set(key,el);}
     }
-    const treeScroll=state.treeScroll||0,listScroll=state.listScroll||0;
+    const treeScroll=state.treeScroll||0,listScroll=state.listScroll||0,listScrollX=state.listScrollX||0;
     tree.empty();feed.empty();
     function item(parent,key,text,glyph,color){
-      const b=parent.createEl("button",{cls:"wc-list-choice",attr:{type:"button","aria-pressed":String(key===state.selected)}});
+      const b=parent.createEl("button",{cls:"wc-list-choice",attr:{type:"button","aria-pressed":String(key===selected)}});
       b.dataset.scope=key;
       if(glyph)setIcon(b.createSpan({cls:"wc-list-glyph",attr:{"aria-hidden":"true"}}),glyph);
       else {const dot=b.createSpan({cls:"wc-list-dot",attr:{"aria-hidden":"true"}});if(color)dot.style.backgroundColor=color;}
@@ -140,44 +243,42 @@ function mount(calendar,pane,{setIcon,day,projectName}){
     }
     for(const [key,glyph] of [["all","list"],["today","calendar-days"],["undated","calendar-off"],["inbox","inbox"]])
       item(tree,key,smart[key],glyph);
+    if(selected.startsWith("t/"))item(tree,selected,smart[selected],"tag");
     const allLists=new Map();
     for(const pid of lists){
       const f=Object.hasOwn(folders,membership[pid])?membership[pid]:"";
       if(!allLists.has(f))allLists.set(f,[]);allLists.get(f).push(pid);
     }
     function listRow(parent,pid){item(parent,"p/"+pid,projectName(projects[pid])||projects[pid],null,week.colors?.[pid]);}
-    for(const [id,title] of Object.entries(folders)){
-      const members=allLists.get(id)||[],folderMatch=searchText(title).includes(query);
-      const shown=members.filter(pid=>folderMatch||searchText(projects[pid]).includes(query));
-      if(query&&!folderMatch&&!shown.length)continue;
+    for(const id of new Set([...(directory?.folderOrder||[]),...Object.keys(folders)])){
+      const title=folders[id];if(!title)continue;
+      const members=allLists.get(id)||[];
       const group=tree.createDiv({cls:"wc-list-folder"}),header=group.createDiv({cls:"wc-list-folder-head"});
-      const expanded=!!query||!state.collapsed.has(id);
+      const expanded=!state.collapsed.has(id);
       const toggle=iconButton(header,(expanded?"Collapse ":"Expand ")+title,expanded?"chevron-down":"chevron-right",e=>{
         if(state.collapsed.has(id))state.collapsed.delete(id);else state.collapsed.add(id);
         persist({collapsed:[...state.collapsed]});render(true);
         if(e.detail===0)Array.from(tree.querySelectorAll("[data-folder]")).find(el=>el.dataset.folder===id)?.focus({preventScroll:true});
       });
-      toggle.dataset.folder=id;toggle.setAttribute("aria-expanded",String(expanded));toggle.disabled=!!query;
+      toggle.dataset.folder=id;toggle.setAttribute("aria-expanded",String(expanded));
       item(header,"f/"+id,projectName(title)||title,"folder");
-      if(expanded)for(const pid of shown)listRow(group,pid);
+      if(expanded)for(const pid of members)listRow(group,pid);
     }
-    for(const pid of allLists.get("")||[])if(!query||searchText(projects[pid]).includes(query))listRow(tree,pid);
-    const selectedLabel=smart[state.selected] || projectName((state.selected.startsWith("p/")?projects:folders)[state.selected.slice(2)]);
+    for(const pid of allLists.get("")||[])listRow(tree,pid);
+    const selectedLabel=smart[selected] || projectName((selected.startsWith("p/")?projects:folders)[selected.slice(2)]);
     label.setText(selectedLabel);
-    add.disabled=state.selected==="inbox"&&!inbox;
-    const inProject=state.selected.startsWith("p/")||state.selected==="inbox";
+    add.disabled=selected==="inbox"&&!inbox;
+    const inProject=selected.startsWith("p/")||selected==="inbox";
     function disclosure(button,key,expanded){
       button.setAttribute("aria-expanded",String(expanded));
       focusKey(button,key);
       button.onclick=()=>{
-        if(query)return;
         if(expanded)state.folded.add(key);else state.folded.delete(key);
         persist({folded:[...state.folded]});render(true);
       };
-      if(query)button.disabled=true;
     }
     function heading(key,title,cls,color,count){
-      const expanded=!!query||!state.folded.has(key);
+      const expanded=!state.folded.has(key);
       const h=feed.createEl("button",{cls:"wc-list-heading "+cls,attr:{type:"button"}});
       setIcon(h.createSpan({cls:"wc-list-glyph",attr:{"aria-hidden":"true"}}),expanded?"chevron-down":"chevron-right");
       if(color){const dot=h.createSpan({cls:"wc-list-dot",attr:{"aria-hidden":"true"}});dot.style.backgroundColor=color;}
@@ -185,51 +286,89 @@ function mount(calendar,pane,{setIcon,day,projectName}){
       if(count!=null)h.createEl("small",{text:String(count)});
       disclosure(h,key,expanded);return expanded;
     }
-    function drawRow(node,depth){
+    const recordEntry=record=>state.recentCompletions.get(record.id)?.entry||(selected==="today"?data.entries.get(record.id):calendar.arranger.occurrence(record));
+    function drawRow(node,depth,destination=feed){
       const {record,children}=node;
-      const line=feed.createDiv({cls:"wc-list-task"});line.dataset.task=record.id;
+      const line=destination.createDiv({cls:"wc-list-task"});line.dataset.task=record.id;
+      line.classList.toggle("is-completed",record.status===2||state.recentCompletions.has(record.id));
       line.style.setProperty("--list-depth",String(Math.min(depth,4)));
-      const held=state.recentCompletions.get(record.id);
-      const entry=held?.entry||(state.selected==="today"?data.entries.get(record.id):calendar.arranger.occurrence(record));
+      const entry=recordEntry(record);
       line.calendarEntry=entry;
       let check;
       if(isNote(record))setIcon(line.createSpan({cls:"wc-list-glyph",attr:{"aria-label":"Note",role:"img"}}),"sticky-note");
-      else check=calendar.taskCheckbox(line,record,entry,{completionKey:held?.key,onToggle:(done,key)=>{
-        if(done)state.recentCompletions.set(record.id,{record,entry,key,today:state.selected==="today"?today:null});
-        else state.recentCompletions.delete(record.id);
-        render(true);
-      }});
+      else check=calendar.taskCheckbox(line,record,entry,completionOptions(record,entry));
       focusKey(check,"complete/"+record.id);
       const name=line.createEl("button",{cls:"wc-list-task-name",text:record.title,attr:{type:"button",title:record.title}});
       name.draggable=!record.seriesEditPending&&!check?.checked;
-      name.onclick=()=>calendar.arranger.open(record,name,entry);
-      line.onclick=e=>{if(e.target===line)name.click();};
+      name.onclick=()=>openDetail(record,entry,name);
+      if(!options.hideDetails){
+        const schedule=(record.start||record.end)?(record.occurrences?.[entry?.at]||record.schedule):"";
+        const tags=detailValue(record,"tags").map(tag=>"#"+tag).join(" ");
+        const meta=line.createSpan({cls:"wc-list-task-meta"});
+        if(schedule)meta.createSpan({text:schedule,attr:{title:schedule}});
+        const color=week.colors?.[record.pid];
+        if(color){
+          const dot=meta.createSpan({cls:"wc-list-dot",attr:{title:projectName(projects[record.pid]),"aria-hidden":"true"}});
+          dot.style.backgroundColor=color;
+        }
+        const excerpt=String(record.body||"").split("\n").find(t=>t.trim());
+        if(excerpt||tags)line.createSpan({cls:"wc-list-task-excerpt",text:[excerpt,tags].filter(Boolean).join(" · ")});
+      }
+      line.onclick=e=>{if(!e.target.closest("button,input"))name.click();};
       focusKey(name,"open/"+record.id);
       if(!children.length)return;
-      const key="task/"+record.id,expanded=!!query||!state.folded.has(key);
+      const key="task/"+record.id,expanded=!state.folded.has(key);
       const toggle=iconButton(line,(expanded?"Collapse ":"Expand ")+record.title,expanded?"chevron-down":"chevron-right",null);
       disclosure(toggle,key,expanded);
-      if(expanded)for(const child of children)drawRow(child,depth+1);
+      if(expanded)for(const child of children)drawRow(child,depth+1,destination);
     }
-    for(const group of data.groups){
-      const pid=group.pid;
-      if(!inProject&&!heading("list/"+pid,projectName(projects[pid])||"Inbox","wc-list-group",week.colors?.[pid],group.count))continue;
-      for(const section of group.sections){
-        if(section.key&&!heading("section/"+pid+"/"+section.key,section.label,"wc-list-section",null,null))continue;
-        for(const node of section.roots)drawRow(node,0);
+    if(options.mode==="timeline"){
+      calendar.plugin.calendarListTimeline.render(feed,{rows:results.map(record=>({record,entry:recordEntry(record)})),open:openDetail,day,scope:selected});
+    }else if(options.mode==="board"){
+      const columns=[];
+      if(inProject){
+        const pid=selectedProject();
+        columns.push(...boardColumns(results,pid,directory?.sections?.[pid]));
+      }else{
+        for(const group of data.groups)columns.push({pid:group.pid,key:"",title:projectName(projects[group.pid]),roots:group.sections.flatMap(s=>s.roots)});
+      }
+      for(const {pid,key,title,roots} of columns){
+        const column=feed.createEl("section",{cls:"wc-board-column",attr:{"aria-label":title}});
+        const head=column.createDiv({cls:"wc-board-heading"});head.createEl("strong",{text:title});
+        head.createEl("small",{text:String(roots.length)});
+        const plus=iconButton(head,"Add task in "+title,"plus",()=>calendar.openCalendarTask({anchor:plus,pid,columnId:key,date:calendar.desk.date||today,undated:true}));
+        for(const node of roots)drawRow(node,0,column);
+        const columnKey=pid+"/"+key;state.boardScroll||={};
+        column.scrollTop=state.boardScroll[columnKey]||0;
+        column.onscroll=()=>{state.boardScroll[columnKey]=column.scrollTop;};
+      }
+    }else{
+      for(const group of data.groups){
+        const pid=group.pid;
+        if(!inProject&&!heading("list/"+pid,projectName(projects[pid])||"Inbox","wc-list-group",week.colors?.[pid],group.count))continue;
+        for(const section of group.sections){
+          if(section.key&&!heading("section/"+pid+"/"+section.key,section.label,"wc-list-section",null,null))continue;
+          for(const node of section.roots)drawRow(node,0);
+        }
       }
     }
-    if(state.selected==="inbox" && (add.disabled || directory?.inboxComplete===false))
+    if(selected==="inbox" && (add.disabled || directory?.inboxComplete===false))
       feed.createEl("p",{cls:"wc-arrange-empty",text:results.length?"The Inbox snapshot is incomplete.":"Inbox unavailable in this snapshot"});
-    else if(!results.length)feed.createEl("p",{cls:"wc-arrange-empty",text:"No matching tasks"});
-    tree.scrollTop=treeScroll;feed.scrollTop=listScroll;
+    else if(!results.length&&options.mode==="list")feed.createEl("p",{cls:"wc-arrange-empty",text:"No matching tasks"});
+    tree.scrollTop=treeScroll;feed.scrollTop=listScroll;feed.scrollLeft=listScrollX;
+    if(state.detailId){
+      const record=results.find(row=>row.id===state.detailId);
+      if(!record)closeDetail();
+      else if(!popup?.editing)openDetail(record,state.detailEntry||recordEntry(record),focusTargets.get("open/"+record.id));
+    }
+    markSelected();
     if(prior)focusTargets.get(prior)?.focus({preventScroll:true});
   }
-  search.oninput=()=>{state.recentCompletions.clear();state.query=search.value;state.listScroll=0;render(true);};
-  tree.onscroll=()=>{state.treeScroll=tree.scrollTop;};feed.onscroll=()=>{state.listScroll=feed.scrollTop;};
-  pane.onkeydown=event=>{if(event.key!=="Escape"||calendar.taskPopup)return;event.stopPropagation();event.preventDefault();
-    if(state.query){search.value=state.query="";state.recentCompletions.clear();search.focus();render(true);}else close();};
-  const grip=pane.createDiv({cls:"wc-list-grip",attr:{role:"separator",tabindex:"0","aria-label":"Task lists width","aria-orientation":"vertical","aria-valuemin":String(MIN_WIDTH),"aria-valuemax":String(MAX_WIDTH)}});
+  tree.onscroll=()=>{state.treeScroll=tree.scrollTop;};feed.onscroll=()=>{state.listScroll=feed.scrollTop;state.listScrollX=feed.scrollLeft;};
+  pane.onkeydown=event=>{if(event.key!=="Escape"||event.isComposing||calendar.taskPopup)return;event.stopPropagation();event.preventDefault();
+    if(menu.matches(":popover-open")){menu.hidePopover();more.focus({preventScroll:true});}
+    else if(state.detailId)closeDetail(true);else close();};
+  const grip=browser.createDiv({cls:"wc-list-grip",attr:{role:"separator",tabindex:"0","aria-label":"Task lists width","aria-orientation":"vertical","aria-valuemin":String(MIN_WIDTH),"aria-valuemax":String(MAX_WIDTH)}});
   function width(px){state.width=clampWidth(px);pane.style.setProperty("--wc-list-width",state.width+"px");grip.setAttribute("aria-valuenow",String(state.width));}
   width(state.width);
   let drag;
@@ -242,14 +381,13 @@ function mount(calendar,pane,{setIcon,day,projectName}){
     width(e.key==="Home"?MIN_WIDTH:e.key==="End"?MAX_WIDTH:state.width+(e.key==="ArrowLeft"?-12:12));
     persist({width:state.width});
   };
-  signal.addEventListener("abort",()=>{drag=null;},{once:true});
-  function focusSearch(global=false){
-    if(global && state.selected!=="all")select("all");
-    search.focus({preventScroll:true});
+  signal.addEventListener("abort",()=>{drag=null;unmountDetail();},{once:true});
+  function focusTree(){
+    if(pane.clientWidth && pane.parentElement.clientWidth<=600)setPage("tree");
+    (tree.querySelector('[aria-pressed="true"]')||tree.querySelector("[data-scope]"))?.focus({preventScroll:true});
   }
-  return {render,selectedProject,focusSearch,
-    focusTree:()=>(tree.querySelector('[aria-pressed="true"]')||tree.querySelector("[data-scope]"))?.focus({preventScroll:true}),
-    clearRecent(){state.recentCompletions.clear();previous=undefined;}};
+  return {render,selectedProject,openRecord,selectScope:key=>select(key,{detail:0}),focusTree,
+    clearRecent(){closeDetail();state.recentCompletions.clear();previous=undefined;}};
 }
 
-module.exports={STORE,preference,mount,viewData,inboxId};
+module.exports={STORE,preference,mount,viewData,viewOptions,boardColumns,inboxId};

@@ -57,14 +57,14 @@ function calendarTaskForm(record,tasks={}){
   return {...base,base,series:!!base.repeatFlag,version:record.version,children};
 }
 
-function openCalendarTask(calendar, {anchor,date,start,end,entry,record,kind,pid,columnId,undated=false,resumeDraft=false,editOnOpen=false,onClose}, deps) {
+function openCalendarTask(calendar, {anchor,date,start,end,entry,record,kind,pid,columnId,undated=false,resumeDraft=false,editOnOpen=false,dock,completionOptions,onClose}, deps) {
   const {setIcon,projectName,weekTime,day,clock,shiftDate,Notice,openEditor} = deps;
   const doc=calendar.panel.ownerDocument,win=doc.defaultView,events=new win.AbortController();
   const prior=doc.activeElement;
-  // Fullscreen on <html> still paints <body>; theme variables live on body.
+  // Menus are positioned in the owning window, including those opened by the docked card.
   const host=doc.fullscreenElement&&doc.fullscreenElement!==doc.documentElement?doc.fullscreenElement:doc.body;
-  const card=host.createEl("section",{cls:"wc-task-popover",
-    attr:{role:"dialog","aria-label":record?"Calendar task":"New task",tabindex:"-1"}});
+  const card=(dock||host).createEl("section",{cls:dock?"wc-task-popover wcp-docked":"wc-task-popover",
+    attr:{role:dock?"region":"dialog","aria-label":record?"Calendar task":"New task",tabindex:"-1"}});
   const options={signal:events.signal};
   const request=randomUUID();
   const initialRect=anchor?.getBoundingClientRect?.()||anchor;
@@ -79,7 +79,7 @@ function openCalendarTask(calendar, {anchor,date,start,end,entry,record,kind,pid
   let state=initialState(), original=null, closed=false, saving=false, editor=!record, scheduleOpen=false, frame=0;
   Object.assign(state,initialDetails(snapshot));
   if(!snapshot&&columnId)state.columnId=columnId;
-  let templatesOpen=false;
+  let templatesOpen=false,holdingGrid=false;
   state.undated=snapshot?!snapshot.start&&!snapshot.end:undated;
   const draft=!record && resumeDraft && calendar.creationDraft;
   if(draft){state={...state,...draft.state};note=draft.note;calendar.creationDraft=null;}
@@ -107,6 +107,7 @@ function openCalendarTask(calendar, {anchor,date,start,end,entry,record,kind,pid
   }
   function position() {
     if(closed)return;
+    if(dock){picker?.position();return;}
     const {width,height}=card.getBoundingClientRect(),vw=doc.documentElement.clientWidth,vh=win.innerHeight;
     const rect=anchor?.isConnected?anchor.getBoundingClientRect():initialRect;
     let left=(vw-width)/2,top=(vh-height)/2;
@@ -127,21 +128,23 @@ function openCalendarTask(calendar, {anchor,date,start,end,entry,record,kind,pid
     if(!frame)frame=win.requestAnimationFrame(()=>{frame=0;position();});
   }
   const observer=new win.ResizeObserver(reposition);observer.observe(card);
-  function close(restore=true){
+  function close(restore=true,saved=false){
     if(closed)return;
     closed=true;closePicker(false);events.abort();observer.disconnect();win.cancelAnimationFrame(frame);card.remove();
     if(restore&&prior?.isConnected&&(!doc.activeElement||doc.activeElement===doc.body))prior.focus?.({preventScroll:true});
-    onClose?.();
+    onClose?.(saved);
+    if(holdingGrid)queueMicrotask(()=>calendar.releaseGrid());
   }
   doc.addEventListener("pointerdown",e=>{
     if(picker?.menu.contains(e.target)||picker?.trigger.contains(e.target))return;
     closePicker(false);
-    if(!saving&&!card.contains(e.target)&&!(record&&anchor?.contains?.(e.target))){
+    if(!dock&&!saving&&!card.contains(e.target)&&!(record&&anchor?.contains?.(e.target))){
       if(!snapshot && (state.title.trim()||state.body.trim()||state.tags.length||state.checklist.length||state.columnId))calendar.creationDraft={note,state:{...state}};
       close(false);
     }
   },{...options,capture:true});
   win.addEventListener("keydown",e=>{
+    if(dock&&!card.contains(e.target))return;
     if(e.key==="Enter" && (e.metaKey||e.ctrlKey) && !e.shiftKey && !e.altKey &&
         !e.isComposing && e.keyCode!==229 && e.target?.matches?.(".wcp-body-input") && card.contains(e.target)){
       e.preventDefault();e.stopImmediatePropagation();if(!e.repeat)save();return;
@@ -282,6 +285,7 @@ function openCalendarTask(calendar, {anchor,date,start,end,entry,record,kind,pid
       fromTime:from?clock(from):"09:00",toTime:to?clock(to):"09:30",allDay:!!original.allDay,
       interval:!!(from&&to&&Date.parse(to)>Date.parse(from)),repeat:repeatChoice(original.repeatFlag),
       alert:alertChoice(original.reminders),...editableRecurrence(original.repeatFlag),...editableReminder(original.reminders)});
+    if(dock&&!holdingGrid){calendar.holdGrid();holdingGrid=true;}
     calendarMode=state.interval?"interval":"date";editor=true;scheduleOpen=withDates;
     if(withDates)state.undated=false;
     render();
@@ -468,9 +472,20 @@ function openCalendarTask(calendar, {anchor,date,start,end,entry,record,kind,pid
 
     }else{
       const heading=main.createDiv({cls:"wcp-task-heading"});
-      if(!note)completion=calendar.taskCheckbox(heading,snapshot,entry);
-      heading.createEl("h3",{cls:"wcp-title",text:state.title});
-      calendar.plugin.renderTaskDescription(main,state.body,"wcp-description");
+      if(!note)completion=calendar.taskCheckbox(heading,snapshot,entry,completionOptions);
+      const name=heading.createEl("h3",{cls:"wcp-title"});
+      if(dock&&!pending){
+        const trigger=name.createEl("button",{cls:"wcp-title-edit",text:state.title,attr:{type:"button","aria-label":"Edit "+label.toLowerCase()+" title"}});
+        trigger.onclick=()=>edit();
+      }else name.setText(state.title);
+      if(dock&&!pending){
+        const description=main.createDiv({cls:"wcp-dock-description"});
+        const editBody=()=>{edit();card.querySelector(".wcp-body-input").focus({preventScroll:true});};
+        if(state.body){
+          calendar.plugin.renderTaskDescription(description,state.body,"wcp-description");
+          description.onclick=e=>{if(!e.target.closest("a,button,input")&&!doc.getSelection()?.toString())editBody();};
+        }else button(description,"Description",null,editBody,"wcp-body-prompt");
+      }else calendar.plugin.renderTaskDescription(main,state.body,"wcp-description");
       if(snapshot.items?.length){
         const list=main.createEl("ul",{cls:"wcp-items"});
         for(const item of snapshot.items){
@@ -567,12 +582,12 @@ function openCalendarTask(calendar, {anchor,date,start,end,entry,record,kind,pid
     }
     catch(error){if(!closed)rowStatus.setText(error.message||"Could not save on this device.");return;}
     finally{saving=false;}
-    close();
+    close(true,true);
   }
   if(!original&&!snapshot&&!draft)state.alert=state.allDay?"":"TRIGGER:PT0S";
   if(snapshot&&editOnOpen&&!pending)edit();else render();
-  position();(editor?title:card).focus({preventScroll:true});
-  return {close,anchor,refreshCompletion:()=>completion?.refreshCompletion()};
+  position();if(editor||!dock)(editor?title:card).focus({preventScroll:true});
+  return {close,anchor,get editing(){return editor;},refreshCompletion:()=>completion?.refreshCompletion()};
 }
 
 module.exports={openCalendarTask,calendarTaskForm,customReminder,customRule,editableReminder,editableRecurrence};

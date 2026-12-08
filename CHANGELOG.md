@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Open task lists as a workspace with list, board and timeline views. Respect saved list modes and section order, including empty board columns. Select a task to view or edit it beside the list.
+- Search tasks, notes, lists and tags from a centered search window. Return to the same calendar or list when it closes.
 - Keep the block name legible in narrow time lanes and show the time range alongside it when space permits.
 - Show the block color across the day for its full duration, including behind separate tasks scheduled in parallel.
 - Fill the current Obsidian window with the calendar, or open a calendar window that starts filled. Use the side rail for the grid, task lists, search and scheduling. List results now show sections, subtasks and aligned checkboxes.

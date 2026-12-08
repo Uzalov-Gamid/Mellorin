@@ -80,19 +80,18 @@ function render(calendar,root,{btn,setIcon,day,shiftDate}){
       setIcon(button,glyph);button.onclick=action;return button;
     }
     calendar.gridButton=tool("Calendar grid","calendar-days",()=>{
-      if(calendar.navigationState.open)calendar.toggleListNavigation(false);
-      if(calendar.arrangeOpen)calendar.toggleArrange(false);
+      calendar.toggleListNavigation(false);
       workspace.querySelector(".wc-scroll")?.focus({preventScroll:true});
     });
+    calendar.gridButton.addEventListener("dragenter",()=>{
+      if(calendar.navigationState.open && workspace.classList.contains("wc-sidebar-dragging"))calendar.toggleListNavigation(false);
+    });
     calendar.navigationButton=tool("Task lists","list-todo",()=>{
-      calendar.toggleListNavigation();
-      if(!calendar.navigationPane.hidden)calendar.listNavigation.focusTree();
+      calendar.toggleListNavigation(true);
+      calendar.listNavigation.focusTree();
     });
-    tool("Search all tasks","search",()=>{
-      if(calendar.navigationPane.hidden)calendar.toggleListNavigation(true);
-      calendar.listNavigation.focusSearch(true);
-    });
-    calendar.arrangeRailButton=tool("Arrange tasks","calendar-plus",()=>calendar.toggleArrange());
+    calendar.searchButton=tool("Search all tasks","search",()=>calendar.searchOverlay?.toggle());
+    calendar.searchButton.setAttr("aria-haspopup","dialog");
     calendar.fillRailButton=tool("Fill window","maximize",()=>calendar.setExpanded(!calendar.expanded,false));
     calendar.fillRailButton.addClass("wc-rail-fill");
     calendar.updateExpandButton();

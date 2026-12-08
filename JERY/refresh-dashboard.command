@@ -149,9 +149,19 @@ def calendar(now, list_colors=None, pickers=None, *, day_count=7):
         if pickers is not None:
             pickers["inbox"] = inbox
             pickers["inboxComplete"] = result is not None
-            pickers["sections"] = {pid: catalogue_labels(row.get("columns"), "id") for pid, row in data.items()}
+            def ordered(rows):
+                return sorted((r for r in (rows or []) if isinstance(r, dict)), key=lambda r: r.get("sortOrder") or 0)
+            def view_modes(rows):
+                modes = {"list": "list", "kanban": "board", "timeline": "timeline"}
+                return {r["id"]: modes[r["viewMode"]] for r in rows if r.get("id") and r.get("viewMode") in modes}
+            groups = [g for g in ordered(folders.result()) if isinstance(g.get("id"), str) and g["id"]]
+            pickers["sections"] = {pid: catalogue_labels(ordered(row.get("columns")), "id") for pid, row in data.items()}
+            pickers["listViews"] = view_modes(project_list)
+            pickers["folderViews"] = view_modes(groups)
+            pickers["projectOrder"] = [p["id"] for p in ordered(project_list)]
+            pickers["folderOrder"] = [g["id"] for g in groups]
             pickers["projectFolders"] = {p["id"]: p["groupId"] for p in project_list if p.get("groupId")}
-            pickers["folders"] = catalogue_labels(folders.result(), "id")
+            pickers["folders"] = catalogue_labels(groups, "id")
             pickers["tags"] = catalogue_labels(tags.result(), "name")
     dated = read_cli("task", "filter", "--start-date", (today-DAY).isoformat(),
                      "--end-date", (last_day+2*DAY).isoformat(), "--status", "0,2")

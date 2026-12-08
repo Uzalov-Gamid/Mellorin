@@ -17,10 +17,10 @@ class CatalogueTests(unittest.TestCase):
         def read(*args, optional=False):
             requests.append(args)
             if args == ("project", "list"):
-                return [{"id": key, "name": key} for key in projects]
+                return [{"id": key, "name": key, "viewMode": "kanban" if key=="work" else "list"} for key in projects]
             if args == ("project", "data", "work"):
                 return {"tasks":[{"id":"one","projectId":"work","status":0,"title":"Test"}],
-                        "columns":[None, {"name":"Missing ID"}, {"id":"ok","name":"One"}]}
+                        "columns":[None, {"name":"Missing ID"}, {"id":"last","name":"Two","sortOrder":20}, {"id":"ok","name":"One","sortOrder":10}]}
             if args[:2] == ("project","members"):
                 return [{"self": False, "username":"other@example.test"},
                         {"self": True, "username":"user@example.test"}]
@@ -40,7 +40,9 @@ class CatalogueTests(unittest.TestCase):
         projects,tasks,pickers,_=self.snapshot(["work"],lambda identity: None)
         self.assertIn("work",projects)
         self.assertIn("one",tasks)
-        self.assertEqual(pickers["sections"],{"work":{"ok":"One"}})
+        self.assertEqual(list(pickers["sections"]["work"].items()), [("ok","One"), ("last","Two")])
+        self.assertEqual(pickers["listViews"], {"work":"board"})
+        self.assertEqual(pickers["projectOrder"], ["work"])
         self.assertEqual((pickers["folders"],pickers["tags"]), ({},{}))
         self.assertFalse(pickers["inboxComplete"])
         self.assertIsNone(pickers["inbox"])
