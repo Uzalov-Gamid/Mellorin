@@ -1657,6 +1657,16 @@ body.jery-compact-window .workspace-tabs.mod-stacked .workspace-tab-header {
 .wc-day > .wc-move-preview {will-change:transform;z-index:5;border-color:var(--wc-color,var(--text-accent));
   background:color-mix(in srgb,var(--wc-color,var(--text-accent)) 22%,var(--wc-surface));}
 .wc-move-preview > span{background:var(--wc-surface);color:var(--text-normal);font-weight:650}
+.wc-resizing .wc-event.wc-resize-overlap > .wc-title {text-decoration:underline;
+  text-decoration-color:var(--color-orange,var(--text-accent));text-underline-offset:.16em}
+.wc-resize-report {position:fixed;z-index:var(--layer-tooltip,9999);pointer-events:none;box-sizing:border-box;
+  width:max-content;padding:.4rem .6rem;border:1px solid var(--background-modifier-border);border-radius:var(--radius-s,5px);
+  background:var(--background-primary);color:var(--text-normal);box-shadow:var(--shadow-s);
+  font:var(--font-ui-small)/1.35 var(--font-interface)}
+.wc-resize-report > strong {display:block;font-size:var(--font-ui-smaller);color:var(--text-muted)}
+.wc-resize-report > div {display:flex;align-items:baseline;gap:.65rem;justify-content:space-between}
+.wc-resize-report > div > span:first-child {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wc-resize-report > div > span:last-child,.wc-resize-report > small {flex:none;color:var(--text-muted);font-variant-numeric:tabular-nums}
 .cw-plan-body {display:contents}
 
 .wc-queue-entry {padding:.6rem 0;border-top:1px solid var(--background-modifier-border)}

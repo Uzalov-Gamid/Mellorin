@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Preview the overlap in minutes with nearby tasks while extending a timed calendar card.
 - Show the next available time slot in a prayer marker, taking classes and overlapping tasks into account.
 - Group board cards by date, creation time, priority or tag and sort within each group. Each list remembers its grouping and sort direction.
 - Insert a section at the left edge from the board toolbar. Use per-column quick input, horizontal wheel scrolling, and a card context menu for dates, priority, list changes and duplication.

@@ -17,7 +17,7 @@ PLUGIN_FILES = """
 calendar-board.js calendar-board-gestures.js calendar-board-menu.js calendar-board-sort.js calendar-countdown.js calendar-focus.js calendar-navigation.js calendar-search.js calendar-list-timeline.js calendar-details.js calendar-templates.js calendar-toolbar.js
 calendar-arrange.js calendar-blocks.js calendar-bulk-dates.js calendar-bulk-extra.js calendar-bulk-toolbar.js
 calendar-bulk.js calendar-desk.js calendar-duplicate.js calendar-field.js calendar-history.js calendar-marquee.js calendar-move.js
-calendar-outbox.js calendar-popover.js calendar-projection.js calendar-range.js calendar-selection.js
+calendar-outbox.js calendar-popover.js calendar-projection.js calendar-range.js calendar-resize-overlap.js calendar-selection.js
 english-practice.js english-result.js goals.js grammar-errors.js grammar-homework.js
 keyboard.js lesson-layout.js listening-chat.js listening.js main.js manifest.json
 other-english.js prayer-line.js reading-desk.js reading-materials.js reading-result.js

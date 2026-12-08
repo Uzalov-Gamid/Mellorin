@@ -1359,6 +1359,7 @@ class WeekCalendar extends MarkdownRenderChild {
   }
   eventButton(parent,entry){
     const record=this.tasks[entry.id],el=parent.createEl("button",{cls:"wc-event",attr:{type:"button"}});
+    el.calendarEntry=entry;
     const preview=!!(record.historyOnly||entry.historyOnly);
     if(!preview&&!record.deleted&&!record.seriesEditPending&&[-1,0,2].includes(record.status))this.selectableEntries.set(el,entry);
     if(!preview&&record.status===0&&!entry.completed&&!record.seriesEditPending&&(record.start||record.end)){
@@ -2552,6 +2553,7 @@ module.exports=class StudyPlugin extends Plugin {
     this.calendarSearch=calendarModule("calendar-search.js");
     const {CalendarHistory}=calendarModule("calendar-history.js");
     this.calendarHistory=new CalendarHistory(this.app.vault.adapter.getBasePath());
+    calendarModule("calendar-resize-overlap.js");
     this.calendarMoves=calendarModule("calendar-move.js");
     this.calendarRange=calendarModule("calendar-range.js");
     this.calendarToolbar=calendarModule("calendar-toolbar.js").render;
