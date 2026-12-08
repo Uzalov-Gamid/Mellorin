@@ -1923,11 +1923,13 @@ body.jery-compact-window .workspace-tabs.mod-stacked .workspace-tab-header {
 .jd-shortcuts {display:grid;grid-template-columns:max-content minmax(0,1fr);gap:.65rem 1rem;align-items:baseline}
 .jd-shortcuts dd {margin:0}
 
+.wc-prayer-marks {display:contents}
 .wc-day button.wc-prayer-mark {
   position:absolute; inset-inline-end:0; transform:translateY(-50%);
   display:grid; place-items:center end; width:12px; height:18px; min-height:0;
-  padding:0; border:0; background:transparent; box-shadow:none; z-index:2; cursor:pointer;
+  padding:0; border:0; background:transparent; box-shadow:none; z-index:3; cursor:pointer;
 }
+.wc-day button.wc-prayer-mark:focus-visible {outline:1px solid var(--text-accent);outline-offset:1px;border-radius:4px}
 .wc-prayer-mark::before {
   content:""; width:6px; height:6px; border-radius:50%; background:var(--text-accent);
 }
@@ -1936,7 +1938,17 @@ body.jery-compact-window .workspace-tabs.mod-stacked .workspace-tab-header {
   background:var(--background-primary); color:var(--text-normal); border:1px solid var(--background-modifier-border);
   border-radius:4px; padding:.15rem .35rem; white-space:nowrap; font-size:.75rem; pointer-events:none;
 }
-.wc-prayer-mark:is(:hover,:focus,[data-open]) .wc-prayer-label {display:block}
+.wc-prayer-mark:is(:hover,:focus-visible):not([aria-expanded=true]) .wc-prayer-label {display:block}
+.wc-prayer-detail:popover-open {
+  position:fixed;inset:auto;position-area:block-end span-inline-start;justify-self:end;
+  position-try-fallbacks:flip-inline,flip-block,flip-block flip-inline;
+  width:max-content;max-width:calc(100dvw - .75rem);box-sizing:border-box;margin:.2rem 0;
+  padding:.55rem .7rem;border:1px solid var(--background-modifier-border);border-radius:var(--radius-m,8px);
+  background:var(--background-primary);color:var(--text-normal);box-shadow:var(--shadow-s);
+  text-align:start;font:var(--font-ui-small)/1.4 var(--font-interface);
+}
+.wc-prayer-caption {margin-top:.25rem;color:var(--text-muted)}
+.wc-prayer-window {font-variant-numeric:tabular-nums}
 
 .wcp-task-heading {display:flex;align-items:flex-start;gap:.55rem;}
 .wcp-task-heading .wc-complete-task {flex:none;margin:.23rem 0 0;}

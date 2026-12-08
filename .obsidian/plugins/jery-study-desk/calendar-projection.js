@@ -243,19 +243,28 @@ function collegeZones(entries,tasks,college){
   return groups;
 }
 
+// Calendar occupancy includes entire blocks as well as their timed tasks and parallel work.
+function freeIntervals(day,from){
+  const gaps=[];
+  let cursor=Math.max(0,Math.ceil(from));
+  const busy=[...day.entries.filter(e=>!e.allDay),...day.zones]
+    .filter(e=>e.end>e.start).sort((a,b)=>a.start-b.start);
+  for(const {start,end} of busy){
+    if(cursor>=1440)break;
+    if(end<=cursor)continue;
+    const until=Math.min(1440,Math.floor(start));
+    if(cursor<until)gaps.push([cursor,until]);
+    cursor=Math.max(cursor,Math.ceil(end));
+  }
+  if(cursor<1440)gaps.push([cursor,1440]);
+  return gaps;
+}
+
 function refreshDay(day,tasks,college,updated){
   day.entries.sort((a,b)=>a.start-b.start||a.end-b.end||String(a.id).localeCompare(String(b.id)));
   day.zones=collegeZones(day.entries,tasks,college);
-  if(day.forecast||day.pending){day.gaps=[];return;}
-  let cursor=Math.max(480,Math.floor((civil(updated,timeZone)-Date.parse(day.date+"T00:00:00Z"))/MINUTE)||0);
-  day.gaps=[];
-  const busy=[...day.entries.filter(e=>!e.allDay&&e.end>e.start),...day.zones].sort((a,b)=>a.start-b.start);
-  for(const {start,end} of busy){
-    if(end<=cursor)continue;
-    if(start>cursor)day.gaps.push([cursor,Math.floor(start)]);
-    cursor=Math.max(cursor,Math.floor(end));
-  }
-  if(cursor<1440)day.gaps.push([cursor,1440]);
+  const from=Math.max(480,Math.floor((civil(updated,timeZone)-Date.parse(day.date+"T00:00:00Z"))/MINUTE)||0);
+  day.gaps=day.forecast||day.pending?[]:freeIntervals(day,from);
 }
 
 function shiftedWeekdays(flag,days) {
@@ -599,4 +608,4 @@ function acknowledgedCalendarEntries(week,tasks,entries,{complete=false}={}){
   return keys;
 }
 
-module.exports={wallTime,wallStamp,projectCalendar,acknowledgedCalendarEntries,shiftOccurrence,shiftCalendarDays,civil,instant};
+module.exports={wallTime,wallStamp,freeIntervals,projectCalendar,acknowledgedCalendarEntries,shiftOccurrence,shiftCalendarDays,civil,instant};

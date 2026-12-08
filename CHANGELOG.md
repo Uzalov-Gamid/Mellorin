@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Show the next available time slot in a prayer marker, taking classes and overlapping tasks into account.
 - Group board cards by date, creation time, priority or tag and sort within each group. Each list remembers its grouping and sort direction.
 - Insert a section at the left edge from the board toolbar. Use per-column quick input, horizontal wheel scrolling, and a card context menu for dates, priority, list changes and duplication.
 - Add Countdown and Focus to the calendar rail. Browse local birthday and countdown cards, run a manual Pomodoro or stopwatch, and view focus history alongside imported TickTick sessions.

@@ -1126,7 +1126,7 @@ class WeekCalendar extends MarkdownRenderChild {
     if(date===today)edge.header.setAttribute("aria-current","date");else edge.header.removeAttribute("aria-current");
     edge.lane.classList.toggle("wc-today",date===today);
     edge.dateButton.setText(stamp(date+"T12:00:00Z",{weekday:"short",day:"2-digit",month:"2-digit"}));
-    edge.allKey=edge.timedKey=edge.prayerKey=null;
+    edge.allKey=edge.timedKey=null;
     this.columns=new Map(days.map(d=>[d.date,d.date===date?edge:this.columns.get(d.date)]));
     return true;
   }
@@ -1163,32 +1163,13 @@ class WeekCalendar extends MarkdownRenderChild {
     const key=JSON.stringify([today,marks]);
     if(this.prayers?.key===key)return;
     this.prayers={date:today,marks,key};
-    for(const [date,parts] of this.columns||[])this.paintPrayerMarks(parts,date);
-  }
-  paintPrayerMarks(parts,date){
-    if(!parts.lane)return;
-    const schedule=this.prayers;
-    const key=schedule?.date===date?schedule.key:"";
-    if(parts.prayerKey===key)return;
-    parts.prayerKey=key;
-    parts.lane.querySelectorAll(".wc-prayer-mark").forEach(mark=>mark.remove());
-    if(!key)return;
-    for(const {name,time,minute} of schedule.marks){
-      const label=name+" "+time;
-      const mark=parts.lane.createEl("button",{cls:"wc-prayer-mark",attr:{type:"button","aria-label":label}});
-      mark.createSpan({cls:"wc-prayer-label",text:label,attr:{"aria-hidden":"true"}});
-      mark.onclick=event=>{
-        event.stopPropagation();
-        parts.lane.querySelector(".wc-prayer-mark[data-open]")?.removeAttribute("data-open");
-        mark.dataset.open="";
-        mark.focus({preventScroll:true});
-      };
-      mark.onblur=()=>mark.removeAttribute("data-open");
-      mark.onkeydown=event=>{
-        if(event.key==="Escape"){event.stopPropagation();mark.removeAttribute("data-open");mark.blur();}
-      };
-      mark.style.top=minute/1440*100+"%";
+    for(const column of this.week?.days||[]){
+      const parts=this.columns?.get(column.date);
+      if(parts?.lane)this.paintPrayerMarks(parts,column);
     }
+  }
+  paintPrayerMarks(parts,column){
+    this.plugin.paintCalendarPrayers(parts,column,this.prayers,weekTime,spanLabel);
   }
   paintColumn(parts,column,today){
     const meta=column.pending?(this.loading||!this.error?"Loading…":"No snapshot"):column.historyPreview?"Partial local history":column.forecast?"College schedule unverified":
@@ -1212,9 +1193,14 @@ class WeekCalendar extends MarkdownRenderChild {
     const timed=column.entries.filter(e=>!e.allDay);
     const key=JSON.stringify([timed.map(fields),column.zones,column.zones?.map(z=>this.week.colors[z.pid]),this.minGap?column.gaps:null]);
     if(parts.timedKey!==key){
-      parts.timedKey=key;parts.lane.empty();parts.prayerKey=null;this.drawTimed(parts.lane,column);
+      parts.timedKey=key;
+      if(parts.prayerHost){
+        // Keep an open prayer detail and its focused trigger mounted while tasks redraw.
+        for(const child of [...parts.lane.children])if(child!==parts.prayerHost)child.remove();
+      }else parts.lane.empty();
+      this.drawTimed(parts.lane,column);
     }
-    this.paintPrayerMarks(parts,column.date);
+    this.paintPrayerMarks(parts,column);
     if(column.date===today){
       const [h,m]=clock(Date.now()).split(":").map(Number);
       const now=parts.lane.querySelector(".wc-now")||parts.lane.createDiv({cls:"wc-now"});
@@ -2625,6 +2611,7 @@ module.exports=class StudyPlugin extends Plugin {
     const prayerModule=loadModule(prayerPath);
     this.readPrayerSchedule=prayerModule.readSchedule;
     this.prayerLabels=prayerModule.labels;
+    this.paintCalendarPrayers=prayerModule.paintCalendarPrayers;
     const PrayerLine=prayerModule({MarkdownRenderChild,day,workspace:this.app.workspace});
     class OverviewTaskList extends MarkdownRenderChild {
       onload(){
