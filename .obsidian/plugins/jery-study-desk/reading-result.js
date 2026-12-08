@@ -3,6 +3,8 @@ const {addWords} = require("./listening.js");
 
 const {invalidReadingInput}=require("./reading.js");
 
+const {mergeVocabulary,vocabularyKey} = require("./listening-chat.js");
+
 const BASE = "Learning/English";
 const DICTIONARY = BASE + "/vocabulary/mywords-list.md";
 const ERRORS = BASE + "/errors.md";
@@ -49,7 +51,7 @@ function repeatedErrors(s) {
   );
 }
 
-function lessonNote(s) {
+function lessonNote(s, words) {
   const {material, comprehension, analysis, practice, result} = s;
   const parts = [
     ["---","subject: english","skill: reading","created: " + s.date,
@@ -71,7 +73,7 @@ function lessonNote(s) {
   ]);
   section("Вопросы и ответы", material.questions.flatMap((q, i) => ["**" + q + "**", s.answers[i]]));
   section("Разбор ответов", [comprehension.feedback]);
-  section("Слова и выражения", (comprehension.words || []).map(w => "- " + w.word + " — " + w.meaning));
+  section("Слова и выражения", words.map(w => "- " + w.word + " — " + w.meaning));
   section("Пересказ", [s.retelling]);
   section("Разбор пересказа", [analysis.feedback, ...analysis.lines.flatMap(line =>
     [line.original, "→ " + line.correction, line.note]
@@ -104,7 +106,7 @@ function firstUnchecked(s) {
   return null;
 }
 
-async function saveResult(vault, s) {
+async function saveResult(vault, s, vocabulary = []) {
   if (s.practiceOnly) return null;
   if (!s.id || !/^\d{4}-\d\d-\d\d$/.test(s.date) || s.stage!==5 || firstUnchecked(s) || s.result?.checks?.length!==10 || s.practice?.drills?.length!==10 || !s.analysis?.lines?.length) {
     throw Error("Finish the lesson review before saving your reading session.");
@@ -113,15 +115,16 @@ async function saveResult(vault, s) {
   const uid = createHash("sha256").update(s.id).digest("hex").slice(0, 16);
   const path = BASE + "/reading/" + s.date + "-" + slug + "-" + uid + ".md";
   const link = "[[" + path.slice(0, -3) + "]]";
-  const known = new Set(s.knownGlossaryItems || []);
-  const words = (s.comprehension.words || []).filter(w => !known.has(w.word));
+  const known = new Set((s.knownGlossaryItems || []).map(vocabularyKey));
+  const words = mergeVocabulary(s.comprehension.words, s.analysis?.words, s.practice?.words, s.result?.words, vocabulary)
+    .filter(w => !known.has(vocabularyKey(w.word)));
   const errors = repeatedErrors(s);
   const journal = vault.getAbstractFileByPath(JOURNAL);
   const dictionary = vault.getAbstractFileByPath(DICTIONARY), registry = vault.getAbstractFileByPath(ERRORS);
   if (!journal || (words.length && !dictionary) || (errors.length && !registry)) {
     throw Error("The progress log, vocabulary or error log is unavailable.");
   }
-  const note = lessonNote(s);
+  const note = lessonNote(s, words);
   if (!vault.getAbstractFileByPath(path)) {
     try { await vault.create(path, note); }
     catch (err) { if (!vault.getAbstractFileByPath(path)) throw err; }

@@ -39,3 +39,39 @@ test("rehearsal drafts and chats never use the learner's storage", async () => {
     assert.equal(await saveEnglishResult(null,kind,{practiceOnly:true},{}),null);
   }
 });
+
+test("Writing saves vocabulary from chat and both reviews once at lesson completion", async () => {
+  const {conversation, lessonVocabulary} = require("../listening-chat.js");
+  const storage = practiceApp({vault:{}});
+  const session = {
+    id:"writing-test", date:"2026-12-05", stage:2, material:{title:"A meeting"},
+    inputs:{original:"I visitted her.", rewrite:"I visited her."},
+    reviews:[
+      {ready:true, words:[{word:"visited",meaning:"навестил"}]},
+      {ready:true, revision:"I visited her.", words:[{word:"keep in touch",meaning:"поддерживать связь"}]}
+    ]
+  };
+  const chat = conversation(storage,session,new EventTarget());
+  const word = {word:"mixed feelings",meaning:"смешанные чувства"};
+  await chat.exchange("message","How do I say this?","chat1",async()=>({words:[word]}),()=>"mixed feelings");
+  const turn = chat.exchange("activityStep","second attempt","chat2",
+    async()=>({words:[{...word,word:"Mixed feelings"}]}),()=>"Review");
+  const vocabulary = await lessonVocabulary(storage, session);
+  await turn;
+  assert.equal(vocabulary.length,1);
+  const base="Learning/English/", dict=base+"vocabulary/mywords-list.md";
+  const files=new Map([[dict,""],[base+"writing",""],[base+"progress.md","## Недельный журнал\n| Дата | Письмо |\n|---|---|\n"]]);
+  const vault={
+    getAbstractFileByPath:p=>files.has(p)?p:null,
+    create:async(p,s)=>files.set(p,s),
+    process:async(p,fn)=>files.set(p,fn(files.get(p)))
+  };
+  const finish=()=>saveEnglishResult(vault,"writing",session,{stages:[{},{}]},"Student",vocabulary);
+  assert.equal(files.get(dict),"");
+  const path=await finish();
+  await finish();
+  for(const term of ["visited","keep in touch","Mixed feelings"]){
+    assert.equal(files.get(dict).split("| "+term+" |").length,2);
+    assert.ok(files.get(path).includes(term));
+  }
+});

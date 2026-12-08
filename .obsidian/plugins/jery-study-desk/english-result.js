@@ -2,6 +2,8 @@ const {createHash} = require("crypto");
 const {addWords} = require("./listening.js");
 const {inStudyColumn} = require("./reading-result.js");
 
+const {mergeVocabulary} = require("./listening-chat.js");
+
 const BASE = "Learning/English";
 const COLUMNS = {speaking:"Речь", writing:"Письмо", grammar:"Грамматика", errors:"Итог/дыры"};
 const cell = value => value.trim().replace(/\|/g, "¦").replace(/[\r\n]+/g, " ");
@@ -27,13 +29,8 @@ function evidence(kind, s, config) {
     records.at(-1).attempts = s.turns.map(turn => turn.answer);
     for (const turn of s.turns) records.push({stage:0, review:turn.review, attempts:[turn.answer]});
   }
-  const words = new Map(), errors = [];
+  const errors = [];
   for (const {stage, review, attempts} of records) {
-    for (const word of review?.words || []) {
-      if (typeof word.word === "string" && word.word.trim() && typeof word.meaning === "string" && word.meaning.trim()) {
-        words.set(word.word.trim().toLowerCase(), word);
-      }
-    }
     for (const error of review?.errors || []) {
       if (kind === "speaking" && !error.recurrent) continue;
       if (typeof error.pattern !== "string" || !error.pattern.trim() || typeof error.example !== "string" || !error.example.trim()) continue;
@@ -41,7 +38,7 @@ function evidence(kind, s, config) {
       errors.push({...error, stage});
     }
   }
-  return {words:[...words.values()], errors};
+  return {words:mergeVocabulary(...records.map(({review}) => review?.words)), errors};
 }
 
 function updateErrors(raw, kind, s, errors, source, date) {
@@ -125,7 +122,7 @@ function lessonBody(kind, s, config, words, errors, displayName) {
   return parts.join("\n\n") + "\n";
 }
 
-async function saveEnglishResult(vault, kind, s, config, displayName = "Student") {
+async function saveEnglishResult(vault, kind, s, config, displayName = "Student", vocabulary = []) {
   if (s.practiceOnly) return null;
   if (!Object.hasOwn(COLUMNS, kind) || !s.id || !/^\d{4}-\d\d-\d\d$/.test(s.date) || !s.material?.title ||
       !config.stages?.length || s.stage !== config.stages.length || s.reviews?.length !== s.stage ||
@@ -139,7 +136,8 @@ async function saveEnglishResult(vault, kind, s, config, displayName = "Student"
   const id = createHash("sha256").update(s.id).digest("hex").slice(0, 16);
   const path = folder + "/" + s.date + "-" + slug + "-" + id + ".md";
   const source = linkTo(path), date = s.date.split("-").reverse().join(".");
-  const {words, errors} = evidence(kind, s, config);
+  const {words: reviewedWords, errors} = evidence(kind, s, config);
+  const words = mergeVocabulary(reviewedWords, vocabulary);
   const journal = vault.getAbstractFileByPath(BASE + "/progress.md");
   const registry = vault.getAbstractFileByPath(BASE + "/errors.md");
   const dictionary = vault.getAbstractFileByPath(BASE + "/vocabulary/mywords-list.md");
