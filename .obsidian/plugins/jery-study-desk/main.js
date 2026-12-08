@@ -110,7 +110,7 @@ class TaskView extends ItemView {
   getDisplayText(){return this.title||"Task details";}
   getState(){return this.selection;}
   async setState(state,result){
-    this.selection={id:state.id,at:state.at||"",snapshot:state.snapshot};
+    this.selection={id:state.id,at:state.at||"",snapshot:state.snapshot,board:state.board===true};
     await super.setState(state,result);
     await this.draw();
   }
@@ -128,11 +128,12 @@ class TaskView extends ItemView {
     for(const [label,file] of [["Overview","dashboard.md"],["All tasks","JERY/dashboard/views/tasks.md"]]){
       btn(nav,label,()=>this.app.workspace.openLinkText(file,"",false));
     }
-    const task=this.selection.snapshot||data.tasks?.[id];
+    const task=(this.selection.board&&data.tasks?.[id])||this.selection.snapshot||data.tasks?.[id];
     if(!task){root.createEl("p",{text:"The task is missing from the latest snapshot."});return;}
     this.title=task.title;
     this.leaf.updateHeader?.();
     this.plugin.taskBrowser.detail(root.createDiv({cls:"tb-detail"}),task,at,this.plugin,this.leaf,data.week?.colors?.[task.pid]);
+    if(this.selection.board)this.plugin.calendarBoard.renderTaskChildren(root,task,data.tasks||{},this.leaf);
   }
 }
 
@@ -990,6 +991,9 @@ class WeekCalendar extends MarkdownRenderChild {
     const result=this.plugin.calendarOutbox.enqueueBatch(batch,update);
     if(update)this.plugin.settleBlockFrames();
     return result;
+  }
+  runBoardCommand(request){
+    return this.plugin.command(["calendar-board",JSON.stringify(request)]);
   }
   creationList(){
     return (!this.navigationPane?.hidden && this.listNavigation?.selectedProject()) ||
@@ -2525,6 +2529,7 @@ module.exports=class StudyPlugin extends Plugin {
     const taskBrowserModule=calendarModule("task-browser.js");
     this.calendarArrange=calendarModule("calendar-arrange.js");
     this.calendarListTimeline=calendarModule("calendar-list-timeline.js");
+    this.calendarBoard=calendarModule("calendar-board.js");
     this.calendarNavigation=calendarModule("calendar-navigation.js");
     this.calendarSearch=calendarModule("calendar-search.js");
     const {CalendarHistory}=calendarModule("calendar-history.js");

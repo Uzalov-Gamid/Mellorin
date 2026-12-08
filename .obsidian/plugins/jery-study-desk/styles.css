@@ -2199,3 +2199,147 @@ body.mod-macos .wc-task-mode.wc-expanded > .wc-toolbar {display:flex;min-height:
 .wc-task-popover.wcp-docked .wcp-title-edit {display:block;width:100%;height:auto;min-width:0;padding:0;
   white-space:normal;overflow-wrap:anywhere;line-height:inherit;text-align:start;font:inherit;color:inherit;background:transparent;border:0;box-shadow:none;cursor:text}
 .wc-task-popover.wcp-docked .wcp-top,.wc-task-popover.wcp-docked .wcp-footer {flex-wrap:wrap}
+
+.wc-list-board .wc-board-column {
+  display:flex;
+  flex-direction:column;
+}
+.wc-list-board .wc-board-heading {
+  flex:none;
+  min-height:2.35rem;
+  gap:.25rem;
+  position:sticky;
+  inset-block-start:-.25rem;
+  z-index:1;
+  background:var(--background-secondary);
+}
+.wc-list-board .wc-board-heading[draggable=true] strong {cursor:grab;user-select:none}
+.wc-list-board .wc-board-body {
+  flex:1 0 auto;
+  min-height:2.5rem;
+  padding-bottom:.25rem;
+}
+.wc-list-board .wc-board-body .wc-list-task[draggable=true] {cursor:grab}
+.wc-list-navigation .wc-board-add {
+  flex:none;
+  align-self:flex-start;
+  display:inline-flex;
+  align-items:center;
+  height:2.35rem;
+  padding:.3rem .85rem;
+  white-space:nowrap;
+  border:1px dashed var(--background-modifier-border);
+  border-radius:6px;
+  background:transparent;
+  color:var(--text-muted);
+  font:inherit;
+  box-shadow:none;
+}
+.wc-list-navigation .wc-board-add:hover,.wc-list-navigation .wc-board-add:focus-visible {
+  color:var(--text-normal);
+  background:var(--background-modifier-hover);
+}
+.wc-board-menu {z-index:5}
+.wc-board-heading .wc-board-menu button {border:0}
+.wc-board-editor {
+  display:flex;
+  align-items:center;
+  min-width:0;
+  flex:1;
+  gap:.2rem;
+  min-height:2.35rem;
+  margin:0;
+}
+.wc-list-navigation .wc-board-editor input {
+  flex:1;
+  min-width:0;
+  height:1.9rem;
+  padding:.15rem .4rem;
+  line-height:1.4;
+  font:inherit;
+  background:var(--background-primary);
+}
+.wc-board-status {padding:.25rem .65rem;color:var(--text-error);font-size:var(--font-ui-small)}
+.wc-board-status:empty {display:none}
+.wc-list-board .wc-board-left {box-shadow:inset 3px 0 var(--interactive-accent)}
+.wc-list-board .wc-board-right {box-shadow:inset -3px 0 var(--interactive-accent)}
+.wc-list-board .wc-board-above {box-shadow:0 -3px var(--interactive-accent)}
+.wc-list-board .wc-board-below {box-shadow:0 3px var(--interactive-accent)}
+.wc-list-board .wc-board-drop-empty {outline:1px dashed var(--interactive-accent);outline-offset:-2px;border-radius:4px}
+.wc-list-board .wc-board-between {
+  align-self:flex-start;
+  display:grid;
+  place-items:center;
+  flex:0 0 .9rem;
+  height:2.55rem;
+  margin-inline:-.62rem;
+  z-index:2;
+}
+.wc-list-board .wc-board-between button {opacity:0;border-radius:50%;background:var(--background-primary)}
+.wc-list-board .wc-board-between:hover button,.wc-list-board .wc-board-between:focus-within button {opacity:1}
+@media (hover:none) {
+  .wc-list-board .wc-board-between button {opacity:1}
+}
+.wc-list-board .wc-board-task-draft {
+  display:flex;
+  flex-direction:column;
+  gap:.35rem;
+  margin:.25rem 0 .5rem;
+  padding:.45rem;
+  background:var(--background-primary);
+  border:1px solid var(--interactive-accent);
+  border-radius:5px;
+}
+.wc-list-board .wc-board-task-draft :is(input,textarea) {
+  width:100%;
+  min-width:0;
+  box-sizing:border-box;
+  background:transparent;
+  padding:.15rem;
+  border:0;
+  box-shadow:none;
+  font:inherit;
+  line-height:1.45;
+}
+.wc-list-board .wc-board-task-draft textarea {resize:vertical;min-height:2.7rem;font-size:var(--font-ui-small)}
+.wc-board-draft-actions {display:flex;align-items:center;justify-content:flex-end;gap:.25rem}
+.wc-board-draft-actions [type=submit] {height:auto;padding:.22rem .6rem;line-height:1.4}
+.wc-board-task-family {margin-block:1rem}
+.wc-board-task-family h4 {margin:.8rem 0 .25rem}
+.wc-board-task-family button {
+  display:block;
+  width:100%;
+  height:auto;
+  padding:.35rem .5rem;
+  border:0;
+  background:transparent;
+  box-shadow:none;
+  color:var(--text-normal);
+  font:inherit;
+  text-align:start;
+}
+.wc-board-task-family button:hover,.wc-board-task-family button:focus-visible {background:var(--background-modifier-hover)}
+.wc-board-task-family button.is-completed {color:var(--text-muted);text-decoration:line-through}
+.wc-list-board[data-board-width="small"] .wc-board-column {flex-basis:clamp(10.5rem,70%,13rem)}
+.wc-list-board[data-board-width="large"] .wc-board-column {flex-basis:clamp(16rem,92%,22rem)}
+.wc-list-options .wc-board-width {
+  margin-block-start:.25rem;
+  padding:.4rem .2rem .15rem;
+  border-block-start:1px solid var(--background-modifier-border);
+}
+.wc-list-options .wc-board-width[hidden] {display:none}
+.wc-list-options .wc-board-width>span {margin-block-end:.3rem;color:var(--text-muted);font-size:var(--font-ui-smaller)}
+.wc-board-width-choices {display:flex;gap:.12rem;padding:.1rem;border-radius:4px;background:var(--background-secondary)}
+.wc-list-options .wc-board-width-choices button {
+  justify-content:center;
+  width:auto;
+  flex:1;
+  padding:.2rem .35rem;
+  font-size:var(--font-ui-small);
+}
+.wc-list-options .wc-board-width-choices button[aria-pressed=true] {
+  background:var(--background-primary);
+  color:var(--text-accent);
+  box-shadow:var(--shadow-s);
+}
+.wc-board-width-choices button[aria-pressed=true]::after {display:none}

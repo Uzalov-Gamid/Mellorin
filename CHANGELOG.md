@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Edit board sections in place, add tasks within a section, drag cards and columns, and select column widths per list. Double-click a card to open its details in another window.
 - Restore the visible calendar window’s scroll position after Obsidian adopts or reloads its page.
 - Release the expanded calendar when the plugin reloads and restore its position in the same window.
 - Keep both block times visible at dense zoom. Narrow headings use condensed type, with start and end stacked beside the name in the smallest lanes. Short blocks reserve space beside their first task.

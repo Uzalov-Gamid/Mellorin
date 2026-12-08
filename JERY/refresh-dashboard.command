@@ -38,13 +38,14 @@ def read_cli(*args, optional=False):
     if args[:2] == ("task","update") and "--id" not in args[3:]:
         args = (*args, "--id", args[2])
     command = [CLI, *args, "--json"]
+    writes = args[:2] in {("task", op) for op in ("update","create","delete","move","complete")} or args[:3] in {("project","column","create"), ("project","column","update")}
     for attempt in range(2):
         result = subprocess.run(command, capture_output=True, text=True, timeout=8 if optional else 45)
         if result.returncode == 0:
             if args[:2] == ('task', 'complete'):
                 return None  # The CLI returns plain text on success.
             return json.loads(result.stdout)
-        if not optional and attempt == 0 and args[:2] not in {('task', 'update'), ('task','create'), ('task','delete'), ('task','move'), ('task','complete')} and "429" in result.stderr:
+        if not optional and attempt == 0 and not writes and "429" in result.stderr:
             sleep(60)
             continue
         result.check_returncode()
@@ -537,6 +538,13 @@ def run():
         except (ValueError, KeyError, subprocess.SubprocessError, OSError) as exc:
             sys.exit(str(exc) if isinstance(exc, ValueError) else "TickTick did not confirm completion. You can retry.")
         print(json.dumps(result, ensure_ascii=False))
+    elif len(sys.argv)==3 and sys.argv[1]=="calendar-board":
+        from dashboard.calendar_board import board_action
+        try:
+            result = board_action(json.loads(sys.argv[2]), read_cli)
+        except (ValueError, KeyError, subprocess.SubprocessError, OSError) as exc:
+            sys.exit(str(exc) if isinstance(exc, ValueError) else "TickTick could not confirm the board change. Retry to check its status.")
+        print(json.dumps(result, ensure_ascii=False))
     elif len(sys.argv)==4 and sys.argv[1]=="calendar-edit":
         from dashboard.calendar_edit import calendar_edit
         try:
@@ -582,7 +590,7 @@ ORIGIN = os.environ.get("JERY_SYNC_ORIGIN", "external")
 if __name__ == "__main__":
     op = sys.argv[1] if len(sys.argv) > 1 else "refresh"
     labels = {"lesson-complete": "Finish lesson", "refresh": "Refresh dashboard", "week": "Calendar", "sleep-week": "Sleep data",
-              "plan-today": "Find tasks", "plan-book": "Schedule task",
+              "calendar-board": "Update board", "plan-today": "Find tasks", "plan-book": "Schedule task",
               "calendar-edit": "Calendar · " + {"inspect":"read", "create":"create",
                   "move":"move task", "series-edit":"edit occurrences", "update":"update", "delete":"delete", "unschedule":"unschedule"}.get(
                       sys.argv[2] if len(sys.argv)>2 else "", "update"),
