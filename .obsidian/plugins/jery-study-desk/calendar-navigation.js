@@ -116,6 +116,14 @@ function mount(calendar,pane,{setIcon,day,projectName,boardCommand}){
   state.folded ||= new Set();
   state.recentCompletions ||= new Map();
   state.listOptions ||= {};
+  state.viewPositions ||= new Map();state.scopeSelections ||= new Map();state.taskDrafts ||= new Map();
+  let viewPosition=null,restoreViewFocus=false,lastZone;
+  function rememberView(){
+    if(!viewPosition||!feed.getClientRects().length)return;
+    viewPosition.top=feed.scrollTop;viewPosition.left=feed.scrollLeft;
+    const timeline=feed.querySelector(".wc-timeline-scroll");
+    if(timeline)viewPosition.timeline.left=timeline.scrollLeft;
+  }
   const browser=pane.createDiv({cls:"wc-list-browser"}),content=pane.createDiv({cls:"wc-list-feed"});
   const detail=pane.createEl("aside",{cls:"wc-list-detail",attr:{"aria-label":"Task details"}});
   const emptyDetail=detail.createDiv({cls:"wc-list-empty-detail",text:"Select a task"});
@@ -140,7 +148,7 @@ function mount(calendar,pane,{setIcon,day,projectName,boardCommand}){
       pid,undated:data.selected!=="today"});
   });
   const sort=boardSort.control(resultHead,iconButton,choice=>{storeOptions({boardSort:choice});render(true);},group=>{
-    cancelSingle();delete state.boardEditor;state.listScrollX=0;cardMenu.hide();
+    cancelSingle();cardMenu.hide();restoreViewFocus=true;
     storeOptions({boardGroup:group});render(true);
   });
   const more=iconButton(resultHead,"List view options","ellipsis",null);
@@ -153,7 +161,8 @@ function mount(calendar,pane,{setIcon,day,projectName,boardCommand}){
     persist({listOptions:state.listOptions});
   }
   function updateOptions(patch){
-    storeOptions(patch);menu.hidePopover();render(true);more.focus({preventScroll:true});
+    storeOptions(patch);menu.hidePopover();render(true);
+    if(!patch.mode)more.focus({preventScroll:true});
   }
   const menuItems=new Map();
   for(const [key,title,icon] of [["list","List","list"],["board","Board","columns-3"],["timeline","Timeline","gantt-chart"],["showCompleted","Show completed","list-checks"],["hideDetails","Hide details","text"]]){
@@ -161,7 +170,7 @@ function mount(calendar,pane,{setIcon,day,projectName,boardCommand}){
     setIcon(button.createSpan({attr:{"aria-hidden":"true"}}),icon);button.createSpan({text:title});
     button.onclick=()=>{
       const current=viewOptions(state,state.selected,calendar.localModel?.calendarPickers);
-      if(listModes.includes(key)){cancelSingle();closeDetail();delete state.boardEditor;updateOptions({mode:key});}
+      if(listModes.includes(key)){cancelSingle();restoreViewFocus=true;updateOptions({mode:key});}
       else updateOptions({[key]:!current[key]});
     };
     menuItems.set(key,button);
@@ -196,23 +205,47 @@ function mount(calendar,pane,{setIcon,day,projectName,boardCommand}){
   }
   function setPage(page){pane.dataset.listPage=page;state.listPage=page;}
   let popup=null,mountedRecord=null,mountedAt=null;
-  function unmountDetail(){
-    const old=popup;popup=null;mountedRecord=null;old?.close(false);
+  function draftKey(id,at){return JSON.stringify([id,at==null?null:String(at)]);}
+  function unmountDetail(remember=false){
+    const old=popup;
+    if(remember&&old){
+      const draft=old.getDraft?.();
+      if(draft)state.taskDrafts.set(draftKey(mountedRecord.id,mountedAt),draft);
+    }
+    popup=null;mountedRecord=null;old?.close(false);
+  }
+  pane.addEventListener("focusin",event=>{
+    if(detail.contains(event.target))lastZone="detail";
+    else if(feed.contains(event.target))lastZone="feed";
+    else if(tree.contains(event.target))lastZone="tree";
+  },{signal});
+  function taskControls(id){
+    if(!id)return [];
+    const task='[data-task="'+doc.defaultView.CSS.escape(String(id))+'"]';
+    return [...feed.querySelectorAll(task+" .wc-list-task-name,button"+task)];
+  }
+  function taskAnchor(id,key){
+    const matches=taskControls(id);
+    return matches.find(el=>el.dataset.listFocus===key)||matches[0];
   }
   function markSelected(){
-    for(const row of feed.querySelectorAll(".wc-list-task[data-task]")){
-      const name=row.querySelector(".wc-list-task-name");
-      const selected=row.dataset.task===state.detailId&&(!state.detailFocus||state.detailFocus===name?.dataset.listFocus);
-      row.classList.toggle("is-selected",selected);name?.setAttribute("aria-pressed",String(selected));
+    for(const previous of feed.querySelectorAll('.wc-list-task-name[aria-pressed="true"],button[data-task][aria-pressed="true"]')){
+      previous.closest(".wc-list-task")?.classList.remove("is-selected");
+      previous.setAttribute("aria-pressed","false");
+    }
+    const matches=taskControls(state.detailId);
+    for(const button of matches){
+      const row=button.closest(".wc-list-task");
+      if(row&&button.dataset.listFocus!==state.detailFocus)continue;
+      row?.classList.add("is-selected");button.setAttribute("aria-pressed","true");
     }
   }
-  function closeDetail(restore=false){
+  function closeDetail(restore=false,remember=false){
     const id=state.detailId,key=state.detailFocus;
     delete state.detailId;delete state.detailEntry;delete state.detailFocus;
-    unmountDetail();emptyDetail.hidden=false;setPage("feed");markSelected();
+    unmountDetail(remember);emptyDetail.hidden=false;setPage("feed");markSelected();
     if(restore){
-      const names=Array.from(feed.querySelectorAll(".wc-list-task-name"));
-      (names.find(b=>b.dataset.listFocus===key)||names.find(b=>b.closest(".wc-list-task").dataset.task===id))?.focus({preventScroll:true});
+      (taskAnchor(id,key)||label).focus({preventScroll:true});
     }
   }
   function completionOptions(record,entry){
@@ -223,12 +256,24 @@ function mount(calendar,pane,{setIcon,day,projectName,boardCommand}){
     }};
   }
   function openDetail(record,entry,anchor){
-    const at=entry?.at||null;emptyDetail.hidden=true;
-    state.detailId=record.id;state.detailEntry=entry;state.detailFocus=anchor?.dataset.listFocus;setPage("detail");markSelected();
-    if(popup&&mountedRecord===record&&mountedAt===at){popup.refreshCompletion?.();return;}
-    unmountDetail();mountedRecord=record;mountedAt=at;
+    const at=entry?.at==null?null:String(entry.at);emptyDetail.hidden=true;
+    anchor ||= taskAnchor(record.id,state.detailFocus);
+    state.detailId=record.id;state.detailEntry=entry;state.detailFocus=anchor?.dataset.listFocus;
+    if(viewPosition&&anchor)viewPosition.anchor={id:record.id,key:state.detailFocus};
+    setPage("detail");markSelected();
+    if(popup&&mountedRecord.id===record.id&&mountedAt===at&&(mountedRecord===record||popup.editing)){
+      popup.refreshSource?.(record);popup.refreshCompletion?.();return;
+    }
+    const oldFocus=detail.contains(doc.activeElement)?doc.activeElement.getAttribute("aria-label"):null;
+    const oldScroll=detail.scrollTop;
+    unmountDetail(true);mountedRecord=record;mountedAt=at;
+    const key=draftKey(record.id,at),editDraft=state.taskDrafts.get(key);
+    state.taskDrafts.delete(key);
     const date=at?day(Number(at)*1000):record.start||record.end?day(record.start||record.end):calendar.desk.date||day(Date.now());
-    const opened=calendar.openCalendarTask({record,entry,date,anchor,dock:detail,completionOptions:completionOptions(record,entry),onClose:saved=>{
+    const opened=calendar.openCalendarTask({record,entry,date,anchor,dock:detail,editDraft,
+      latestRecord:()=>calendar.arranger.catalogue().tasks[record.id],
+      onCommitted:request=>{if(state.taskDrafts.get(key)?.request===request)state.taskDrafts.delete(key);},
+      completionOptions:completionOptions(record,entry),onClose:saved=>{
       if(opened!==popup)return;
       popup=null;mountedRecord=null;
       if(saved){
@@ -237,6 +282,10 @@ function mount(calendar,pane,{setIcon,day,projectName,boardCommand}){
       }else closeDetail(true);
     }});
     popup=opened;
+    if(oldFocus&&!editDraft){
+      Array.from(detail.querySelectorAll("[aria-label]")).find(el=>el.getAttribute("aria-label")===oldFocus)?.focus({preventScroll:true});
+      detail.scrollTop=oldScroll;
+    }
   }
   function openRecord(record,entry){
     if(!record)return;
@@ -249,18 +298,36 @@ function mount(calendar,pane,{setIcon,day,projectName,boardCommand}){
     openDetail(record,entry||calendar.arranger.occurrence(record));
   }
   function select(key,event){
-    cancelSingle();cardMenu.hide();closeDetail();delete state.boardEditor;boardStatus.empty();
+    cancelSingle();cardMenu.hide();boardStatus.empty();
+    if(key===state.selected){setPage(state.detailId?"detail":"feed");return;}
+    state.scopeSelections.set(state.selected,state.detailId?{id:state.detailId,entry:state.detailEntry}:null);
+    closeDetail(false,true);
     state.listOptions={...state.listOptions,...app.loadLocalStorage(STORE)?.listOptions};
-    state.recentCompletions.clear();state.selected=key;state.listScroll=0;state.listScrollX=0;state.boardScroll={};
+    state.recentCompletions.clear();state.selected=key;
+    const selection=state.scopeSelections.get(key);
+    if(selection){state.detailId=selection.id;state.detailEntry=selection.entry;setPage("detail");}
     persist({selected:key});render(true);
-    if(event?.detail===0)label.focus({preventScroll:true});
+    if(event?.detail===0&&!popup?.editing)label.focus({preventScroll:true});
   }
   function render(force=false){
     if(pane.hidden)return;
     const {tasks,week}=calendar.arranger.catalogue(),directory=calendar.localModel?.calendarPickers,today=day(Date.now());
     if(!force && tasks===previous && week===previousWeek && directory===previousDirectory && today===previousDay)return;
     previous=tasks;previousWeek=week;previousDirectory=directory;previousDay=today;
-    const options=viewOptions(state,state.selected,directory);
+    const active=pane.getRootNode().activeElement;
+    const prior=feed.contains(active)?active.dataset.listFocus:null;
+    const treeFocus=tree.contains(active)?active.dataset:null,treeScroll=tree.scrollTop||(!viewPosition?state.treeScroll:0)||0;
+    const siblings=prior?Array.from(feed.querySelectorAll(".wc-list-task-name,button[data-task]")):[];
+    const priorTask=active?.closest("[data-task]")?.dataset.task;
+    const oldIndex=siblings.findIndex(el=>el===active||el.closest("[data-task]")===active?.closest("[data-task]"));
+    rememberView();
+    let options=viewOptions(state,state.selected,directory);
+    const listData=()=>viewData(tasks,week,directory||{},today,state.selected,"",calendar.plugin.settings?.plugin?.listOrder,state.recentCompletions,options.showCompleted);
+    data=listData();
+    if(data.selected!==state.selected){
+      state.selected=data.selected;
+      options=viewOptions(state,state.selected,directory);data=listData();
+    }
     pane.dataset.listView=options.mode;feed.classList.toggle("wc-list-board",options.mode==="board");
     sort.update(options.mode==="board",options.boardSort,options.boardGroup,state.selected.startsWith("p/")||state.selected==="inbox");
     widthGroup.hidden=options.mode!=="board";feed.dataset.boardWidth=options.boardWidth;
@@ -268,15 +335,21 @@ function mount(calendar,pane,{setIcon,day,projectName,boardCommand}){
     showInput.setAttribute("aria-pressed",String(options.showInputBox));
     for(const [size,button] of widthButtons)button.setAttribute("aria-pressed",String(size===options.boardWidth));
     for(const [key,button] of menuItems)button.setAttribute("aria-pressed",String(listModes.includes(key)?options.mode===key:!!options[key]));
-    data=viewData(tasks,week,directory||{},today,state.selected,"",calendar.plugin.settings?.plugin?.listOrder,state.recentCompletions,options.showCompleted);
     const {projects,folders,membership,counts,results,inbox,lists,selected}=data;
-    state.selected=selected;
     const smart={all:"All tasks",today:"Today",undated:"No date",inbox:"Inbox"};
     if(selected.startsWith("t/"))smart[selected]="#"+selected.slice(2);
-    const active=pane.getRootNode().activeElement;
-    const prior=feed.contains(active)?active.dataset.listFocus:null;
-    if(state.boardEditor&&active?.matches("[data-board-input]")){
-      state.boardEditor.caret=[active.selectionStart,active.selectionEnd];state.boardEditor.focusedField=active.dataset.boardInput;
+    const location=JSON.stringify([selected,options.mode,options.mode==="board"?options.boardGroup:""]);
+    const changed=viewPosition!==state.viewPositions.get(location);
+    if(viewPosition?.boardEditor&&active?.matches("[data-board-input]")){
+      viewPosition.boardEditor.caret=[active.selectionStart,active.selectionEnd];
+      viewPosition.boardEditor.focusedField=active.dataset.boardInput;
+      viewPosition.lastBoardField={editor:viewPosition.boardEditor,field:active.dataset.boardInput,caret:viewPosition.boardEditor.caret};
+    }
+    if(!state.viewPositions.has(location))state.viewPositions.set(location,{timeline:{},boardScroll:{}});
+    viewPosition=state.viewPositions.get(location);
+    if(changed&&viewPosition.boardEditor&&viewPosition.lastBoardField?.editor===viewPosition.boardEditor){
+      const {field,caret}=viewPosition.lastBoardField;
+      Object.assign(viewPosition.boardEditor,{focusedField:field,caret});
     }
     const focusTargets=new Map();
     function focusKey(el,key){
@@ -286,7 +359,7 @@ function mount(calendar,pane,{setIcon,day,projectName,boardCommand}){
       el.dataset.listFocus=identity;focusTargets.set(identity,el);
       if(!focusTargets.has(key))focusTargets.set(key,el);
     }
-    const treeScroll=state.treeScroll||0,listScroll=state.listScroll||0,listScrollX=state.listScrollX||0;
+    const listScroll=viewPosition.top||0,listScrollX=viewPosition.left||0;
     tree.empty();feed.empty();
     function item(parent,key,text,glyph,color){
       const b=parent.createEl("button",{cls:"wc-list-choice",attr:{type:"button","aria-pressed":String(key===selected)}});
@@ -353,7 +426,7 @@ function mount(calendar,pane,{setIcon,day,projectName,boardCommand}){
       if(isNote(record))setIcon(line.createSpan({cls:"wc-list-glyph",attr:{"aria-label":"Note",role:"img"}}),"sticky-note");
       else check=calendar.taskCheckbox(line,record,entry,completionOptions(record,entry));
       focusKey(check,"complete/"+record.id);
-      const name=line.createEl("button",{cls:"wc-list-task-name",text:record.title,attr:{type:"button",title:record.title}});
+      const name=line.createEl("button",{cls:"wc-list-task-name",text:record.title,attr:{type:"button",title:record.title,"aria-pressed":"false"}});
       name.draggable=!record.seriesEditPending&&!check?.checked;
       function selectTask(e){
         cancelSingle();
@@ -361,7 +434,9 @@ function mount(calendar,pane,{setIcon,day,projectName,boardCommand}){
         if(e.detail!==1)return;
         // Opening the inspector changes the board width. Leave the card under the pointer for a double click.
         singleClick=doc.defaultView.setTimeout(()=>{
-          if(!signal.aborted&&!pane.hidden&&selected===state.selected)openDetail(record,entry,name);
+          if(signal.aborted||pane.hidden||selected!==state.selected)return;
+          const current=data.results.find(row=>row.id===record.id);
+          if(current)openDetail(current,recordEntry(current),taskAnchor(current.id,name.dataset.listFocus));
         },400);
       }
       name.onclick=selectTask;
@@ -399,7 +474,7 @@ function mount(calendar,pane,{setIcon,day,projectName,boardCommand}){
     }
     boardView=null;
     if(options.mode==="timeline"){
-      calendar.plugin.calendarListTimeline.render(feed,{rows:results.map(record=>({record,entry:recordEntry(record)})),open:openDetail,day,scope:selected});
+      calendar.plugin.calendarListTimeline.render(feed,{rows:results.map(record=>({record,entry:recordEntry(record)})),open:openDetail,day,position:viewPosition.timeline,selected:()=>state.detailId,focusKey});
     }else if(options.mode==="board"){
       const pid=selectedProject(),sections=directory?.sections?.[pid]||{};
       let columns;
@@ -412,7 +487,7 @@ function mount(calendar,pane,{setIcon,day,projectName,boardCommand}){
         columns=data.groups.map(group=>({pid:group.pid,key:"",title:projectName(projects[group.pid]),roots:group.sections.flatMap(s=>s.roots)}));
       }
       columns=boardSort.columns(columns,options.boardSort);
-      boardView=board.renderBoard(feed,{columns,state,calendar,iconButton,drawRow,projectId:pid,derived,
+      boardView=board.renderBoard(feed,{columns,state:viewPosition,calendar,iconButton,drawRow,projectId:pid,derived,
         manualOrder:options.boardSort.field==="manual",showInputBox:options.showInputBox,
         command:boardCommand||calendar.runBoardCommand?.bind(calendar),redraw:()=>{if(!signal.aborted)render(true);},
         notify:message=>boardStatus.setText(message||"Could not save this board change.")});
@@ -434,11 +509,32 @@ function mount(calendar,pane,{setIcon,day,projectName,boardCommand}){
     tree.scrollTop=treeScroll;feed.scrollTop=listScroll;feed.scrollLeft=listScrollX;
     if(state.detailId){
       const record=results.find(row=>row.id===state.detailId);
-      if(!record)closeDetail();
-      else if(!popup?.editing)openDetail(record,state.detailEntry||recordEntry(record),focusTargets.get(state.detailFocus)||focusTargets.get("open/"+record.id));
+      const remembered=viewPosition.anchor;
+      const anchor=taskAnchor(state.detailId,remembered?.id===state.detailId?remembered.key:state.detailFocus);
+      if(!record){
+        const draft=state.taskDrafts.get(draftKey(state.detailId,state.detailEntry?.at||null));
+        if(!popup&&draft)openDetail(draft.snapshot,state.detailEntry,anchor);
+        if(popup?.editing)popup.refreshSource?.(tasks[state.detailId]);
+        else closeDetail(detail.contains(active));
+      }else openDetail(record,state.detailEntry||recordEntry(record),anchor);
     }
     markSelected();
-    if(prior&&!state.boardEditor)focusTargets.get(prior)?.focus({preventScroll:true});
+    if(treeFocus){
+      const target=Array.from(tree.querySelectorAll("[data-scope],[data-folder]")).find(el=>
+        treeFocus.scope?el.dataset.scope===treeFocus.scope:el.dataset.folder===treeFocus.folder);
+      target?.focus({preventScroll:true});
+    }
+    const navigationFocus=restoreViewFocus;restoreViewFocus=false;
+    const restoreInspector=navigationFocus&&lastZone==="detail"&&popup?.editing;
+    if(restoreInspector)popup.restoreField?.();
+    const restore=navigationFocus?viewPosition.focus:!changed&&prior;
+    if(!restoreInspector&&(restore||prior||navigationFocus)&&!pane.getRootNode().activeElement?.matches("[data-board-input]")){
+      const available=Array.from(feed.querySelectorAll(".wc-list-task-name,button[data-task]"));
+      const target=focusTargets.get(restore)||taskAnchor(navigationFocus?state.detailId:priorTask,navigationFocus?state.detailFocus:prior)
+        ||(prior&&available[Math.max(0,Math.min(oldIndex,available.length-1))]);
+      if(target)target.focus({preventScroll:true});
+      else if(navigationFocus||prior)label.focus({preventScroll:true});
+    }
     const editorField=pane.getRootNode().activeElement;
     if(editorField?.matches("[data-board-input]")){
       const draft=editorField.closest(".wc-board-draft");
@@ -446,14 +542,22 @@ function mount(calendar,pane,{setIcon,day,projectName,boardCommand}){
       else (draft||editorField).scrollIntoView({block:"nearest",inline:"nearest"});
     }
   }
-  tree.onscroll=()=>{state.treeScroll=tree.scrollTop;};feed.onscroll=()=>{state.listScroll=feed.scrollTop;state.listScrollX=feed.scrollLeft;};
+  tree.onscroll=()=>{state.treeScroll=tree.scrollTop;};
+  feed.addEventListener("focusin",event=>{
+    if(viewPosition&&event.target.dataset.listFocus)viewPosition.focus=event.target.dataset.listFocus;
+  },{signal});
+  feed.addEventListener("focusout",event=>{
+    if(!event.relatedTarget||!event.target.matches("[data-board-input]")||!viewPosition?.boardEditor)return;
+    const field=event.target;
+    viewPosition.lastBoardField={editor:viewPosition.boardEditor,field:field.dataset.boardInput,caret:[field.selectionStart,field.selectionEnd]};
+  },{signal});
   pane.onkeydown=event=>{if(event.key!=="Escape"||event.isComposing||calendar.taskPopup)return;event.stopPropagation();event.preventDefault();
     const boardMenu=feed.querySelector(".wc-board-menu:popover-open");
     if(sort.hide())return;
     if(boardMenu){
       boardMenu.hidePopover();boardMenu.previousElementSibling?.focus({preventScroll:true});
-    }else if(state.boardEditor){
-      if(!state.boardEditor.busy){delete state.boardEditor;render(true);}
+    }else if(viewPosition?.boardEditor){
+      if(!viewPosition.boardEditor.busy){delete viewPosition.boardEditor;render(true);}
     }else if(menu.matches(":popover-open")){menu.hidePopover();more.focus({preventScroll:true});}
     else if(state.detailId)closeDetail(true);else close();};
   const grip=browser.createDiv({cls:"wc-list-grip",attr:{role:"separator",tabindex:"0","aria-label":"Task lists width","aria-orientation":"vertical","aria-valuemin":String(MIN_WIDTH),"aria-valuemax":String(MAX_WIDTH)}});
@@ -469,13 +573,14 @@ function mount(calendar,pane,{setIcon,day,projectName,boardCommand}){
     width(e.key==="Home"?MIN_WIDTH:e.key==="End"?MAX_WIDTH:state.width+(e.key==="ArrowLeft"?-12:12));
     persist({width:state.width});
   };
-  signal.addEventListener("abort",()=>{drag=null;unmountDetail();},{once:true});
+  signal.addEventListener("abort",()=>{drag=null;rememberView();unmountDetail(true);},{once:true});
   function focusTree(){
     if(pane.clientWidth && pane.parentElement.clientWidth<=600)setPage("tree");
     (tree.querySelector('[aria-pressed="true"]')||tree.querySelector("[data-scope]"))?.focus({preventScroll:true});
   }
   return {render,selectedProject,openRecord,selectScope:key=>select(key,{detail:0}),focusTree,
-    clearRecent(){closeDetail();state.recentCompletions.clear();previous=undefined;}};
+    closeDetail(){rememberView();unmountDetail(true);previous=undefined;},
+    clearRecent(){rememberView();unmountDetail(true);state.recentCompletions.clear();previous=undefined;}};
 }
 
 module.exports={STORE,preference,mount,viewData,viewOptions,boardColumns,inboxId};

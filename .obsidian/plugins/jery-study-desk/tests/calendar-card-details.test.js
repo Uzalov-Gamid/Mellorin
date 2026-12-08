@@ -91,3 +91,17 @@ test("a concurrent change to the recurrence base keeps the phone's setting",asyn
   box.enqueue("update",{...original,repeatFrom:"1",series:true,base:original});box.start();await box.flush();
   assert.equal(writes,0);assert.match(box.list()[0].error,/recurrence base changed/);
 });
+
+test("docked drafts compare the original editable revision even without a remote version",()=>{
+  const {draftSource}=require("../calendar-popover");
+  const task={id:"one",pid:"list",title:"Plan",body:"Draft",start:null,status:0,tags:["b","a"],
+    checklist:[{id:"item",title:"Subtask",status:0}]};
+  const source=draftSource(task);
+  assert.equal(draftSource({...task,tags:["a","b"],schedule:"No date",project:"List name"}),source);
+  for(const delta of [{version:"new"},{title:"Updated"},{editBody:"Revised"},{tags:["b"]},
+    {checklist:[]},{columnId:"next"},{status:2},{seriesEditPending:true},{repeatFrom:"1"}]){
+    assert.notEqual(draftSource({...task,...delta}),source);
+  }
+  assert.equal(draftSource({...task,deleted:true}),null);
+  assert.equal(draftSource(undefined),null);
+});

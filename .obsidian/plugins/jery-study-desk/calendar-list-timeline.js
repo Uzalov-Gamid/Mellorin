@@ -19,36 +19,41 @@ function interval(record, entry, day) {
   return {first:ordinal(occurrence, day), last:ordinal(last, day)};
 }
 
-const windows = new WeakMap();
 
-function render(feed, {rows, open, day, scope}) {
+
+function render(feed, {rows, open, day, position={}, selected=()=>null, focusKey=()=>{}}) {
   const today = ordinal(Date.now(), day);
   const prepared = rows.map(row => ({...row, range:interval(row.record, row.entry, day)}));
   const dated = prepared.filter(row => row.range).sort((a,b) => a.range.first - b.range.first);
   const undated = prepared.filter(row => !row.range);
   const next = dated.find(row => row.range.last >= today);
   const nearest = next ? Math.max(today, next.range.first) : dated.at(-1)?.range.last ?? today;
-  let start = windows.get(feed)?.scope === scope ? windows.get(feed)?.start : null;
-  start ??= nearest - 2;
+  const picked = dated.find(row => row.record.id === selected());
+  let start = position.start ?? ((picked?.range.first ?? nearest) - 2);
   const layout = feed.createDiv({cls:"wc-timeline"});
   const controls = layout.createDiv({cls:"wc-timeline-controls"});
   const caption = controls.createEl("strong", {attr:{"aria-live":"polite"}});
   function control(label, text, action) {
     const button = controls.createEl("button", {text, attr:{type:"button","aria-label":label,title:label}});
+    focusKey(button,"timeline/"+label);
     button.onclick = action;
   }
   control("Previous two weeks", "‹", () => {start -= DAYS_SHOWN; draw();});
   control("Today", "Today", () => {start = today - 2; draw();});
   control("Next two weeks", "›", () => {start += DAYS_SHOWN; draw();});
   const scroll = layout.createDiv({cls:"wc-timeline-scroll"});
+  scroll.onscroll = () => {if(scroll.isConnected)position.left=scroll.scrollLeft;};
   const chart = scroll.createDiv({cls:"wc-timeline-chart"});
   function taskButton(parent, row, cls) {
     const button = parent.createEl("button", {cls, text:row.record.title, attr:{type:"button",title:row.record.title}});
+    button.dataset.task = row.record.id;
+    button.setAttribute("aria-pressed", String(selected() === row.record.id));
+    focusKey(button, (cls === "wc-timeline-bar" ? "bar/" : "open/") + row.record.id);
     button.onclick = () => open(row.record, row.entry, button);
     return button;
   }
   function draw() {
-    windows.set(feed, {scope, start});
+    position.start = start;
     chart.empty();
     const last = start + DAYS_SHOWN - 1;
     caption.setText(monthDay.format(start * DAY) + " – " + monthDay.format(last * DAY) + " " + new Date(last * DAY).getUTCFullYear());
@@ -72,6 +77,7 @@ function render(feed, {rows, open, day, scope}) {
     if (!visible.length) chart.createDiv({cls:"wc-timeline-empty",text:"No tasks scheduled in these two weeks."});
   }
   draw();
+  scroll.scrollLeft = position.left || 0;
   if (undated.length) {
     const section = layout.createDiv({cls:"wc-timeline-undated"});
     section.createEl("strong",{text:"No date"});

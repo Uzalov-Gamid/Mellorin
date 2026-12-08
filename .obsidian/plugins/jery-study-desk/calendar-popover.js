@@ -57,7 +57,14 @@ function calendarTaskForm(record,tasks={}){
   return {...base,base,series:!!base.repeatFlag,version:record.version,children};
 }
 
-function openCalendarTask(calendar, {anchor,date,start,end,entry,record,kind,pid,columnId,undated=false,resumeDraft=false,editOnOpen=false,dock,completionOptions,onClose}, deps) {
+// A resumed draft still belongs to the revision that was open when editing began.
+function draftSource(record){
+  if(!record||record.deleted)return null;
+  return JSON.stringify([record.version,record.status,record.kind,!!record.seriesEditPending,
+    calendarTaskForm(record).base,initialDetails(record),repeatBasis(record)]);
+}
+
+function openCalendarTask(calendar, {anchor,date,start,end,entry,record,kind,pid,columnId,undated=false,resumeDraft=false,editOnOpen=false,dock,editDraft,latestRecord,onCommitted,completionOptions,onClose}, deps) {
   const {setIcon,projectName,weekTime,day,clock,shiftDate,Notice,openEditor} = deps;
   const doc=calendar.panel.ownerDocument,win=doc.defaultView,events=new win.AbortController();
   const prior=doc.activeElement;
@@ -66,10 +73,11 @@ function openCalendarTask(calendar, {anchor,date,start,end,entry,record,kind,pid
   const card=(dock||host).createEl("section",{cls:dock?"wc-task-popover wcp-docked":"wc-task-popover",
     attr:{role:dock?"region":"dialog","aria-label":record?"Calendar task":"New task",tabindex:"-1"}});
   const options={signal:events.signal};
-  const request=randomUUID();
+  const request=editDraft?.request||randomUUID();
   const initialRect=anchor?.getBoundingClientRect?.()||anchor;
   const lists={...calendar.week.projects,...calendar.localModel?.week?.projects};
-  const snapshot=record?structuredClone(record):null;
+  const snapshot=editDraft?.snapshot|| (record?structuredClone(record):null);
+  const source=dock&&record?draftSource(snapshot):null;
   const pending=!!snapshot?.seriesEditPending;
   if(snapshot&&!lists[snapshot.pid])lists[snapshot.pid]=snapshot.project||"Inbox";
   let note=snapshot?isNote(snapshot):kind==="NOTE";
@@ -83,6 +91,38 @@ function openCalendarTask(calendar, {anchor,date,start,end,entry,record,kind,pid
   state.undated=snapshot?!snapshot.start&&!snapshot.end:undated;
   const draft=!record && resumeDraft && calendar.creationDraft;
   if(draft){state={...state,...draft.state};note=draft.note;calendar.creationDraft=null;}
+  let sourceWarning="",submitButton,lastField,submission;
+  function updateSubmit(){
+    if(submitButton)submitButton.disabled=!!sourceWarning||!state.pid||!state.title.trim()||saving||
+      !note&&state.checklist.some(item=>!item.title.trim());
+  }
+  card.addEventListener("focusin",event=>{
+    if(event.target.matches("input,textarea"))lastField=event.target;
+  },options);
+  function fieldPosition(){
+    if(!lastField||!card.contains(lastField))return null;
+    return {label:lastField.getAttribute("aria-label"),start:lastField.selectionStart,end:lastField.selectionEnd,
+      query:lastField.type==="search"?lastField.value:undefined};
+  }
+  function focusField(position){
+    const field=Array.from(card.querySelectorAll("input,textarea")).find(el=>el.getAttribute("aria-label")===position?.label)||title;
+    if(!field)return;
+    if(position?.query!==undefined&&field.type==="search"){
+      field.value=position.query;field.dispatchEvent(new win.Event("input"));
+    }
+    field.focus({preventScroll:true});
+    if(position?.start!=null&&field.selectionStart!=null)field.setSelectionRange(position.start,position.end);
+  }
+  function refreshSource(current){
+    if(!editor||!source)return;
+    const message=!current||current.deleted?"This task is no longer available. You can still copy your draft.":
+      draftSource(current)!==source?"This task changed. Copy your draft and reopen the task to edit the latest version.":"";
+    if(message!==sourceWarning){
+      sourceWarning=message;
+      if(rowStatus)rowStatus.setText(message);
+      updateSubmit();
+    }
+  }
   let rowStatus, headingDate, datePanel, title, month, picker, completion;
   function initialState() {
     const baseline=Date.parse(snapshot?.start||snapshot?.end),ending=Date.parse(snapshot?.end||snapshot?.start);
@@ -458,8 +498,7 @@ function openCalendarTask(calendar, {anchor,date,start,end,entry,record,kind,pid
     if(snapshot)button(top,"Close","x",()=>close(),"wcp-icon",true);
     datePanel=card.createDiv({cls:"wcp-date-panel"});
     const main=card.createDiv({cls:"wcp-main"});
-    let submit;
-    const updateSubmit=()=>{if(submit)submit.disabled=!state.pid||!state.title.trim()||!note&&state.checklist.some(item=>!item.title.trim())||saving;};
+    submitButton=null;
     if(editor){
       title=main.createEl("input",{cls:"wcp-title",attr:{"aria-label":label+" title",placeholder:label+" title",type:"text"}});
       title.value=state.title;title.oninput=()=>{state.title=title.value;updateSubmit();};
@@ -500,7 +539,8 @@ function openCalendarTask(calendar, {anchor,date,start,end,entry,record,kind,pid
     renderDetails(main,{state,note,snapshot,editor,calendar,button,selectOptions,reposition,updateSubmit});
     if(!snapshot)card.append(top,datePanel);
     rowStatus=card.createDiv({cls:"wcp-status",attr:{role:"status","aria-live":"polite"}});
-    if(pending)rowStatus.setText("This series is waiting for confirmation from TickTick.");
+    if(sourceWarning)rowStatus.setText(sourceWarning);
+    else if(pending)rowStatus.setText("This series is waiting for confirmation from TickTick.");
     else if(snapshot?.desktopPid && snapshot.desktopPid!==snapshot.pid && !snapshot.localStatus){
       rowStatus.setText("TickTick on Mac · "+projectName(lists[snapshot.desktopPid])+
         ". Last server response · "+projectName(lists[snapshot.pid])+".");
@@ -527,7 +567,7 @@ function openCalendarTask(calendar, {anchor,date,start,end,entry,record,kind,pid
       button(footer,"All actions","ellipsis",()=>{close(false);openEditor(calendar,date,start,record,entry);},"wcp-icon",true);
     }
     if(editor){
-      submit=button(footer,record?"Save":"Create",null,save,"wcp-commit");
+      submitButton=button(footer,record?"Save":"Create",null,save,"wcp-commit");
       updateSubmit();
     }else if(!pending){
       const unscheduled=!note&&!snapshot.start&&!snapshot.end;
@@ -535,8 +575,10 @@ function openCalendarTask(calendar, {anchor,date,start,end,entry,record,kind,pid
     }
     refreshDateLabel();renderSchedule();reposition();
   }
-  async function save(){
+  function save(){
     if(saving||closed)return;
+    if(latestRecord)refreshSource(latestRecord());
+    if(sourceWarning)return;
     if(!state.title.trim()){rowStatus.setText(note?"Enter a note title.":"Enter a task title.");title.focus();return;}
     if(!note && state.checklist.some(item=>!item.title.trim())){rowStatus.setText("Enter a title for every checklist item.");return;}
     if(!state.pid){rowStatus.setText("Choose a list.");return;}
@@ -575,24 +617,40 @@ function openCalendarTask(calendar, {anchor,date,start,end,entry,record,kind,pid
       }catch(error){rowStatus.setText(error.message);return;}
     }
     writeDetails(req,state,snapshot,note);
-    saving=true;
+    followSubmission(Promise.resolve().then(()=>note?calendar.enqueueEdit(op,req):calendar.saveCalendarForm(op,req,snapshot,entry,original)));
+  }
+  async function followSubmission(promise){
+    submission=promise;saving=true;card.inert=true;updateSubmit();
     try{
-      const saved=note?await calendar.enqueueEdit(op,req):await calendar.saveCalendarForm(op,req,snapshot,entry,original);
-      if(!saved)return;
+      if(await promise){onCommitted?.(request);close(true,true);}
+    }catch(error){
+      if(!closed)rowStatus.setText(error.message||"Could not save on this device.");
+    }finally{
+      submission=null;saving=false;
+      if(!closed){card.inert=false;updateSubmit();}
     }
-    catch(error){if(!closed)rowStatus.setText(error.message||"Could not save on this device.");return;}
-    finally{saving=false;}
-    close(true,true);
   }
   if(!original&&!snapshot&&!draft)state.alert=state.allDay?"":"TRIGGER:PT0S";
-  if(snapshot&&editOnOpen&&!pending)edit();else render();
+  if(editDraft&&dock){
+    state=structuredClone(editDraft.state);original=editDraft.original;calendarMode=editDraft.calendarMode;
+    scheduleOpen=editDraft.scheduleOpen;month=editDraft.month;editor=true;holdingGrid=true;calendar.holdGrid();
+    render();refreshSource(record);
+  }else if(snapshot&&editOnOpen&&!pending)edit();else render();
   position();if(editor||!dock)(editor?title:card).focus({preventScroll:true});
+  if(editDraft&&dock){
+    focusField(editDraft.field);
+    if(editDraft.submission)followSubmission(editDraft.submission);
+  }
+  function getDraft(){
+    if(!dock||!editor||!original||closed)return null;
+    return {snapshot,request,original,submission,state:structuredClone(state),calendarMode,scheduleOpen,month,field:fieldPosition()};
+  }
   function openSchedule(){
     if(closed||saving||pending||note)return;
     if(!editor){edit(true);return;}
     scheduleOpen=true;renderSchedule();reposition();
   }
-  return {close,anchor,openSchedule,get editing(){return editor;},refreshCompletion:()=>completion?.refreshCompletion()};
+  return {close,anchor,openSchedule,getDraft,refreshSource,restoreField:()=>focusField(fieldPosition()),get editing(){return editor;},refreshCompletion:()=>completion?.refreshCompletion()};
 }
 
-module.exports={openCalendarTask,calendarTaskForm,customReminder,customRule,editableReminder,editableRecurrence};
+module.exports={draftSource,openCalendarTask,calendarTaskForm,customReminder,customRule,editableReminder,editableRecurrence};

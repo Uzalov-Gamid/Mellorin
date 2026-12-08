@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Keep task drafts, selection and scroll positions when switching between List, Board and Timeline. Guard drafts when their source changes.
 - Preview the overlap in minutes with nearby tasks while extending a timed calendar card.
 - Show the next available time slot in a prayer marker, taking classes and overlapping tasks into account.
 - Group board cards by date, creation time, priority or tag and sort within each group. Each list remembers its grouping and sort direction.
