@@ -2485,3 +2485,27 @@ body.mod-macos .wc-task-mode.wc-expanded > .wc-toolbar {display:flex;min-height:
   .wcf-head {grid-template-columns:minmax(0,1fr) auto auto}
   .wcf-head h2 {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 }
+.wc-list-options button[hidden] {display:none}
+.wc-list-board input.wc-board-quick-input {
+  width:100%;
+  min-width:0;
+  box-sizing:border-box;
+  height:2rem;
+  margin:.25rem 0;
+  padding:.25rem .5rem;
+  background:var(--background-primary);
+  border:1px solid var(--background-modifier-border);
+  border-radius:5px;
+  font:inherit;
+}
+.wc-list-options.wc-board-card-menu {
+  position:fixed;
+  position-area:none;
+  inset:auto;
+  margin:0;
+  min-width:11rem;
+  max-height:calc(100vh - .5rem);
+  overflow:auto;
+}
+.wc-board-card-menu button[aria-haspopup=menu]::after {content:"›";margin-inline-start:auto;color:var(--text-muted)}
+.wc-board-card-menu button[aria-checked=true]::after {content:"✓";margin-inline-start:auto;color:var(--text-accent)}

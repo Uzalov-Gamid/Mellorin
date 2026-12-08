@@ -9,8 +9,8 @@ test("list views honor TickTick defaults and keep each scope's explicit display 
   assert.equal(viewOptions(old,"f/work",directory).mode,"board");
   assert.equal(viewOptions(old,"all",directory).mode,"list");
   const restored=preference({listOptions:{"p/a":{mode:"list",showCompleted:true,hideDetails:true},"p/b":{mode:"unknown"}}});
-  assert.deepEqual(viewOptions(restored,"p/a",directory),{mode:"list",showCompleted:true,hideDetails:true,boardWidth:"medium"});
-  assert.deepEqual(viewOptions(restored,"p/b",directory),{mode:"timeline",showCompleted:false,hideDetails:false,boardWidth:"medium"});
+  assert.deepEqual(viewOptions(restored,"p/a",directory),{mode:"list",showCompleted:true,hideDetails:true,boardWidth:"medium",showInputBox:false});
+  assert.deepEqual(viewOptions(restored,"p/b",directory),{mode:"timeline",showCompleted:false,hideDetails:false,boardWidth:"medium",showInputBox:false});
 });
 
 test("board preserves the ordered empty columns and combines unassigned tasks with the first column",()=>{
@@ -243,4 +243,47 @@ test("board column width belongs to the selected list and earlier preferences ke
   assert.equal(viewOptions(restored,"p/b",{}).boardWidth,"large");
   assert.equal(viewOptions(restored,"p/new",{}).boardWidth,"medium");
   assert.equal(viewOptions(restored,"p/bad",{}).boardWidth,"medium");
+});
+
+test("the top Board plus inserts before the first column and the trailing Add Section appends after the last",()=>{
+  const f=fixture(),state={},nodes=[];
+  const doc={defaultView:{}};
+  function el(tag,opts={}){
+    const node={tag,...opts,ownerDocument:doc,dataset:{},createEl:el,createDiv:opts=>el("div",opts),
+      setAttribute(){},addEventListener(){}};
+    nodes.push(node);return node;
+  }
+  const view=board.renderBoard(el("main"),{columns:f.columns(),projectId:"p",state,calendar:{app:f.app},
+    iconButton:(parent,label,glyph,action)=>Object.assign(el("button",{text:label}),{onclick:action}),
+    drawRow(){},redraw(){},command:async()=>{}});
+  view.addSection();assert.equal(state.boardEditor.anchor,"a");assert.equal(state.boardEditor.side,false);
+  nodes.find(n=>n.cls==="wc-board-add").onclick();
+  assert.equal(state.boardEditor.anchor,"c");assert.equal(state.boardEditor.side,true);
+  nodes.find(n=>n.text==="Add section before Next").onclick();
+  assert.equal(state.boardEditor.anchor,"b");assert.equal(state.boardEditor.side,false);
+});
+
+test("persistent quick input is opt-in and scoped to each list",()=>{
+  const state=preference({listOptions:{"p/a":{showInputBox:true},"p/b":{showInputBox:false}}});
+  assert.equal(viewOptions(state,"p/a",{}).showInputBox,true);
+  assert.equal(viewOptions(state,"p/b",{}).showInputBox,false);
+  assert.equal(viewOptions(state,"p/other",{}).showInputBox,false);
+});
+
+test("card context edits preserve undated tasks, check the destination, and pass recurrence to the normal scope picker",async()=>{
+  const {changeCard}=require("../calendar-board-menu"),calls=[];
+  const todo=task("undated",{start:null,end:null,priority:0,version:"v1",body:"My text"});
+  const repeat=task("dinner",{start:"2026-12-10T20:00:00+03:00",end:"2026-12-10T20:15:00+03:00",repeatFlag:"RRULE:FREQ=DAILY"});
+  const calendar={arranger:{catalogue:()=>({tasks:{undated:todo,dinner:repeat},week:{projects:{p:"Work",next:"Study"}}})},
+    occurrenceForm:(r,e)=>({...r,series:!!r.repeatFlag,base:{pid:r.pid,start:r.start,end:r.end}}),
+    async saveCalendarForm(...args){calls.push(args);return true;}};
+  await changeCard(calendar,"undated",null,{priority:5});
+  const [op,req]=calls[0];assert.equal(op,"update");assert.equal(req.priority,5);
+  assert.equal(req.start,null);assert.equal(req.end,null);assert.equal(req.body,"My text");
+  await assert.rejects(changeCard(calendar,"undated",null,{targetPid:"missing"}),/existing list/);
+  const entry={id:"dinner",at:"1796922000"};
+  await changeCard(calendar,"dinner",entry,{targetPid:"next"});
+  assert.equal(calls[1][1].targetPid,"next");assert.equal(calls[1][1].start,repeat.start);
+  assert.equal(calls[1][3],entry);assert.equal(calls[1][4].series,true);
+  await changeCard(calendar,"undated",null,{priority:0});assert.equal(calls.length,2);
 });

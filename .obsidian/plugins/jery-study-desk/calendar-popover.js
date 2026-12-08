@@ -587,7 +587,12 @@ function openCalendarTask(calendar, {anchor,date,start,end,entry,record,kind,pid
   if(!original&&!snapshot&&!draft)state.alert=state.allDay?"":"TRIGGER:PT0S";
   if(snapshot&&editOnOpen&&!pending)edit();else render();
   position();if(editor||!dock)(editor?title:card).focus({preventScroll:true});
-  return {close,anchor,get editing(){return editor;},refreshCompletion:()=>completion?.refreshCompletion()};
+  function openSchedule(){
+    if(closed||saving||pending||note)return;
+    if(!editor){edit(true);return;}
+    scheduleOpen=true;renderSchedule();reposition();
+  }
+  return {close,anchor,openSchedule,get editing(){return editor;},refreshCompletion:()=>completion?.refreshCompletion()};
 }
 
 module.exports={openCalendarTask,calendarTaskForm,customReminder,customRule,editableReminder,editableRecurrence};

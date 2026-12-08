@@ -3,6 +3,7 @@ const {isNote}=require("./calendar-bulk-extra");
 const {taskTree}=require("./calendar-arrange");
 const {detailValue}=require("./calendar-details");
 const board=require("./calendar-board");
+const boardMenu=require("./calendar-board-menu");
 
 const STORE="jery-calendar-list-navigation";
 const MIN_WIDTH=176, MAX_WIDTH=360;
@@ -19,7 +20,7 @@ function viewOptions(state,scope,directory){
   const imported=raw==="kanban"?"board":raw;
   const mode=listModes.includes(saved.mode)?saved.mode:listModes.includes(imported)?imported:"list";
   return {mode,showCompleted:saved.showCompleted===true,hideDetails:saved.hideDetails===true,
-    boardWidth:boardWidths.includes(saved.boardWidth)?saved.boardWidth:"medium"};
+    boardWidth:boardWidths.includes(saved.boardWidth)?saved.boardWidth:"medium",showInputBox:saved.showInputBox===true};
 }
 
 function inboxId(projects,directory){
@@ -156,6 +157,10 @@ function mount(calendar,pane,{setIcon,day,projectName,boardCommand}){
     };
     menuItems.set(key,button);
   }
+  const showInput=menu.createEl("button",{attr:{type:"button"}});
+  setIcon(showInput.createSpan({attr:{"aria-hidden":"true"}}),"text-cursor-input");
+  showInput.createSpan({text:"Show Input Box"});
+  showInput.onclick=()=>updateOptions({showInputBox:!viewOptions(state,state.selected,calendar.localModel?.calendarPickers).showInputBox});
   const widthGroup=menu.createDiv({cls:"wc-board-width",attr:{role:"group","aria-label":"Column width"}});
   widthGroup.createSpan({text:"Column width"});
   const widths=widthGroup.createDiv({cls:"wc-board-width-choices"}),widthButtons=new Map();
@@ -165,7 +170,12 @@ function mount(calendar,pane,{setIcon,day,projectName,boardCommand}){
     button.onclick=()=>updateOptions({boardWidth:size});widthButtons.set(size,button);
   }
   const feed=content.createEl("div",{cls:"wc-list-results",attr:{role:"region","aria-label":"Tasks in selected list"}});
+  require("./calendar-board-gestures").attach(feed,{signal});
   const boardStatus=content.createDiv({cls:"wc-board-status",attr:{role:"alert"}});
+  const cardMenu=boardMenu.mount(pane,{calendar,projectName,signal,notify:message=>boardStatus.setText(message),
+    open:openDetail,openWindow:(record,entry)=>board.openTaskWindow(calendar,record,entry),openSchedule:(record,entry,anchor)=>{
+      openDetail(record,entry,anchor);popup?.openSchedule();
+    }});
   const boardChanged=app.workspace.on(board.CHANGED,pid=>{
     if(pid!==selectedProject()||signal.aborted)return;
     boardStatus.empty();render(true);
@@ -227,7 +237,7 @@ function mount(calendar,pane,{setIcon,day,projectName,boardCommand}){
     openDetail(record,entry||calendar.arranger.occurrence(record));
   }
   function select(key,event){
-    cancelSingle();closeDetail();delete state.boardEditor;boardStatus.empty();
+    cancelSingle();cardMenu.hide();closeDetail();delete state.boardEditor;boardStatus.empty();
     state.listOptions={...state.listOptions,...app.loadLocalStorage(STORE)?.listOptions};
     state.recentCompletions.clear();state.selected=key;state.listScroll=0;state.listScrollX=0;state.boardScroll={};
     persist({selected:key});render(true);
@@ -241,6 +251,8 @@ function mount(calendar,pane,{setIcon,day,projectName,boardCommand}){
     const options=viewOptions(state,state.selected,directory);
     pane.dataset.listView=options.mode;feed.classList.toggle("wc-list-board",options.mode==="board");
     widthGroup.hidden=options.mode!=="board";feed.dataset.boardWidth=options.boardWidth;
+    showInput.hidden=options.mode!=="board"||!state.selected.startsWith("p/")&&state.selected!=="inbox";
+    showInput.setAttribute("aria-pressed",String(options.showInputBox));
     for(const [size,button] of widthButtons)button.setAttribute("aria-pressed",String(size===options.boardWidth));
     for(const [key,button] of menuItems)button.setAttribute("aria-pressed",String(listModes.includes(key)?options.mode===key:!!options[key]));
     data=viewData(tasks,week,directory||{},today,state.selected,"",calendar.plugin.settings?.plugin?.listOrder,state.recentCompletions,options.showCompleted);
@@ -336,6 +348,9 @@ function mount(calendar,pane,{setIcon,day,projectName,boardCommand}){
         },400);
       }
       name.onclick=selectTask;
+      if(options.mode==="board")line.oncontextmenu=e=>{
+        cancelSingle();boardStatus.empty();cardMenu.show(e,record,entry,name);
+      };
       if(options.mode==="board")line.ondblclick=e=>{
         if(e.target.closest("input,.wc-list-icon,.wc-complete-task"))return;
         e.preventDefault();e.stopPropagation();cancelSingle();
@@ -376,7 +391,7 @@ function mount(calendar,pane,{setIcon,day,projectName,boardCommand}){
       }else{
         columns=data.groups.map(group=>({pid:group.pid,key:"",title:projectName(projects[group.pid]),roots:group.sections.flatMap(s=>s.roots)}));
       }
-      boardView=board.renderBoard(feed,{columns,state,calendar,iconButton,drawRow,projectId:pid,
+      boardView=board.renderBoard(feed,{columns,state,calendar,iconButton,drawRow,projectId:pid,showInputBox:options.showInputBox,
         command:boardCommand||calendar.runBoardCommand?.bind(calendar),redraw:()=>{if(!signal.aborted)render(true);},
         notify:message=>boardStatus.setText(message||"Could not save this board change.")});
     }else{
@@ -403,7 +418,11 @@ function mount(calendar,pane,{setIcon,day,projectName,boardCommand}){
     markSelected();
     if(prior&&!state.boardEditor)focusTargets.get(prior)?.focus({preventScroll:true});
     const editorField=pane.getRootNode().activeElement;
-    if(editorField?.matches("[data-board-input]"))editorField.scrollIntoView({block:"nearest",inline:"nearest"});
+    if(editorField?.matches("[data-board-input]")){
+      const draft=editorField.closest(".wc-board-draft");
+      if(draft&&draft===feed.querySelector("section"))feed.scrollLeft=0;
+      else (draft||editorField).scrollIntoView({block:"nearest",inline:"nearest"});
+    }
   }
   tree.onscroll=()=>{state.treeScroll=tree.scrollTop;};feed.onscroll=()=>{state.listScroll=feed.scrollTop;state.listScrollX=feed.scrollLeft;};
   pane.onkeydown=event=>{if(event.key!=="Escape"||event.isComposing||calendar.taskPopup)return;event.stopPropagation();event.preventDefault();

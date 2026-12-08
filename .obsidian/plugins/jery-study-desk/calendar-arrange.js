@@ -88,7 +88,7 @@ function mount(calendar, pane, viewport, {setIcon, Notice, day}) {
   state.recentCompletions ||= new Map();
   const signal = calendar.selectionController.signal;
   const doc = pane.ownerDocument;
-  let tasks = {}, datesWeek, recordsRef, modelRef, filterBox, list, picker, modes, lastContent, moving, movingEntry, preview, drawnMinute;
+  let tasks = {}, datesWeek, recordsRef, modelRef, filterBox, list, picker, modes, lastContent, moving, movingEntry, movingFromBoard=false, preview, drawnMinute;
   const icon = (host, name) => setIcon(host.createSpan({attr:{"aria-hidden":"true"}}),name);
   function button(host,label,glyph,action) {
     const node = host.createEl("button",{cls:"wc-arrange-icon",attr:{type:"button","aria-label":label,title:label}});
@@ -229,7 +229,7 @@ function mount(calendar, pane, viewport, {setIcon, Notice, day}) {
   function endDrag() {
     if(!moving)return;
     pane.parentElement?.classList.remove("wc-sidebar-dragging");
-    preview?.remove();preview=null;moving=null;movingEntry=null;
+    preview?.remove();preview=null;moving=null;movingEntry=null;movingFromBoard=false;
     calendar.releaseGrid();
   }
   function dropAt(event) {
@@ -247,6 +247,9 @@ function mount(calendar, pane, viewport, {setIcon, Notice, day}) {
     loadRecords();
     const record=row && tasks[row.dataset.task];
     if(!record || row.querySelector(".wc-complete-task")?.checked || !event.target.closest(".wc-arrange-name,.wc-list-task"))return;
+    if(event.defaultPrevented)return;
+    movingFromBoard=!!row.closest(".wc-list-board");
+    if(movingFromBoard&&event.altKey){event.preventDefault();movingFromBoard=false;return;}
     movingEntry=row.calendarEntry||occurrence(record);
     moving=record;calendar.holdGrid();
     sidebars.classList.add("wc-sidebar-dragging");
@@ -256,6 +259,7 @@ function mount(calendar, pane, viewport, {setIcon, Notice, day}) {
   sidebars.addEventListener("dragend",endDrag,{signal});
   viewport.addEventListener("dragover",event=>{
     if(!moving)return;
+    if(movingFromBoard&&event.altKey){preview?.remove();event.dataTransfer.dropEffect="none";return;}
     const target=dropAt(event);
     if(!target){preview?.remove();return;}
     event.preventDefault();event.dataTransfer.dropEffect="move";
@@ -269,6 +273,7 @@ function mount(calendar, pane, viewport, {setIcon, Notice, day}) {
   },{signal});
   viewport.addEventListener("drop",async event=>{
     if(!moving)return;
+    if(movingFromBoard&&event.altKey){event.preventDefault();event.stopPropagation();endDrag();return;}
     const target=dropAt(event), source=moving, entry=movingEntry;
     if(!target || event.dataTransfer.getData(DRAG_TYPE)!==source.id)return;
     event.preventDefault();event.stopPropagation();endDrag();

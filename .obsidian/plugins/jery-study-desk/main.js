@@ -2550,6 +2550,10 @@ module.exports=class StudyPlugin extends Plugin {
     this.CalendarBlockEditor=this.calendarBlocks.editor({Modal,btn,Notice,projectName,weekTime,randomUUID,setIcon});
     const keyboard=calendarModule("keyboard.js").dashboardKeyboard(this,Modal);
     const taskBrowserModule=calendarModule("task-browser.js");
+    this.calendarBulkExtra=calendarModule("calendar-bulk-extra.js");
+    this.calendarDuplicate=calendarModule("calendar-duplicate.js");
+    calendarModule("calendar-board-gestures.js");
+    calendarModule("calendar-board-menu.js");
     this.calendarArrange=calendarModule("calendar-arrange.js");
     this.calendarListTimeline=calendarModule("calendar-list-timeline.js");
     this.calendarPages={
@@ -2565,9 +2569,7 @@ module.exports=class StudyPlugin extends Plugin {
     this.calendarRange=calendarModule("calendar-range.js");
     this.calendarToolbar=calendarModule("calendar-toolbar.js").render;
     this.calendarMarquee=calendarModule("calendar-marquee.js");
-    this.calendarBulkExtra=calendarModule("calendar-bulk-extra.js");
     this.calendarProjection=calendarModule("calendar-projection.js");
-    this.calendarDuplicate=calendarModule("calendar-duplicate.js");
     this.calendarBulkDates=calendarModule("calendar-bulk-dates.js");
     this.calendarBulk=calendarModule("calendar-bulk.js");
     this.calendarBulkToolbar=calendarModule("calendar-bulk-toolbar.js");

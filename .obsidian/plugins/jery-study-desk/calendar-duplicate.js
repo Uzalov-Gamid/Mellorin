@@ -25,6 +25,16 @@ function selectedBranches(tasks, selected) {
   return blocked;
 }
 
+function duplicateProblem(row){
+  if(!row||![0,2].includes(row.status)||row.deleted)return "Task unavailable.";
+  if(row.seriesEditPending)return "Wait for the series to finish syncing.";
+  const raw=row.ticktickSnapshot;
+  if(raw?.attachments?.length||raw?.exDate?.length||raw?.exDates?.length)
+    return "To copy a task with attachments or recurrence exceptions, open it in TickTick.";
+  return "";
+}
+function canDuplicateTask(tasks,id){return !duplicateProblem(tasks[id])&&!selectedBranches(tasks,[id]).size;}
+
 function duplicateSelection(calendar, items) {
   const result = {applied:0, unchanged:0, cancelled:!!calendar.disposed, errors:[], remaining:[]};
   if (result.cancelled) return {...result, remaining:items};
@@ -45,13 +55,11 @@ function duplicateSelection(calendar, items) {
     }
     const row = calendar.tasks[id];
     try {
-      if (!row || ![0,2].includes(row.status) || row.deleted) throw Error("Task unavailable.");
-      if (row.seriesEditPending) throw Error("Wait for the series to finish syncing.");
+      const problem=duplicateProblem(row);
+      if(problem)throw Error(problem);
       const form = calendar.plugin.calendarTaskForm(row, calendar.tasks);
       if (!form?.pid || !form.title) throw Error("Refresh the original task.");
       const raw = row.ticktickSnapshot;
-      if (raw?.attachments?.length || raw?.exDate?.length || raw?.exDates?.length)
-        throw Error("To copy a task with attachments or recurrence exceptions, open it in TickTick.");
       const sourceStatus = row.status;
       const preview = {status:0, kind:row.kind || "TEXT", items:row.items || [], parent:row.parent || null,
         children:0, start:form.start, end:form.end, recurrence:row.recurrence, occurrences:row.occurrences,
@@ -66,4 +74,4 @@ function duplicateSelection(calendar, items) {
   }
   return result;
 }
-module.exports = {duplicateSelection};
+module.exports = {duplicateSelection,canDuplicateTask};

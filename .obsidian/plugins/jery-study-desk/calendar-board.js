@@ -221,7 +221,7 @@ function controller(app,pid,columns,command){
   };
 }
 
-function renderBoard(feed,{columns,state,calendar,iconButton,drawRow,projectId,command,redraw,notify}){
+function renderBoard(feed,{columns,state,calendar,iconButton,drawRow,projectId,showInputBox,command,redraw,notify}){
   const doc=feed.ownerDocument,win=doc.defaultView;
   const actions=projectId?controller(calendar.app,projectId,columns,command):null;
   const editable=!!(actions&&command);
@@ -333,6 +333,11 @@ function renderBoard(feed,{columns,state,calendar,iconButton,drawRow,projectId,c
     const more=iconButton(head,"Section options for "+column.title,"ellipsis",null);
     const menu=head.createDiv({cls:"wc-list-options wc-board-menu",attr:{popover:"auto",role:"group","aria-label":"Section options"}});
     more.popoverTargetElement=menu;more.setAttribute("aria-haspopup","dialog");
+    head.oncontextmenu=e=>{
+      if(e.target.closest("form,.wc-board-menu"))return;
+      e.preventDefault();e.stopPropagation();
+      if(!menu.matches(":popover-open"))more.click();
+    };
     menu.addEventListener("toggle",e=>more.setAttribute("aria-expanded",String(e.newState==="open")));
     function item(label,callback){
       const option=menu.createEl("button",{text:label,attr:{type:"button"}});
@@ -346,7 +351,7 @@ function renderBoard(feed,{columns,state,calendar,iconButton,drawRow,projectId,c
     if(!actions||!column.key)return;
     head.draggable=true;
     head.ondragstart=e=>{
-      if(e.target.closest("input,button,form")){e.preventDefault();return;}
+      if(e.altKey||e.target.closest("input,button,form")){e.preventDefault();return;}
       dragging={kind:"section",id:column.key};e.dataTransfer.effectAllowed="move";
       e.dataTransfer.setData("application/x-mellorin-board-section",column.key);
     };
@@ -357,7 +362,7 @@ function renderBoard(feed,{columns,state,calendar,iconButton,drawRow,projectId,c
     if(!editable||!movable(node.record))return;
     row.draggable=true;
     row.ondragstart=e=>{
-      if(e.target.closest(".wc-complete-task,.wc-list-icon,input")){e.preventDefault();return;}
+      if(e.altKey||e.target.closest(".wc-complete-task,.wc-list-icon,input")){e.preventDefault();return;}
       dragging={kind:"card",record:node.record,source:column.key,nested:depth>0};
       e.dataTransfer.effectAllowed="move";
       e.dataTransfer.setData("application/x-mellorin-board-card",node.record.id);
@@ -387,11 +392,13 @@ function renderBoard(feed,{columns,state,calendar,iconButton,drawRow,projectId,c
       return {target,cls:"wc-board-above",anchor:target.dataset.task,after:false};
     };
     element.ondragover=e=>{
+      if(dragging&&e.altKey){clearMark();e.dataTransfer.dropEffect="none";return;}
       const pos=position(e);if(!pos){clearMark();return;}
       e.preventDefault();e.dataTransfer.dropEffect="move";mark(pos.target,pos.cls);
     };
     element.ondragleave=e=>{if(!element.contains(e.relatedTarget))clearMark();};
     element.ondrop=e=>{
+      if(dragging&&e.altKey){e.preventDefault();e.stopPropagation();endDrag();return;}
       const pos=position(e),source=dragging;if(!pos||!source)return;
       e.preventDefault();e.stopPropagation();endDrag();
       // Keep the source in the DOM until Chromium sends dragend to the shared calendar drag handler.
@@ -420,6 +427,10 @@ function renderBoard(feed,{columns,state,calendar,iconButton,drawRow,projectId,c
       attachHeaderDrag(head,column);
     }
     if(editor?.kind==="task"&&editor.sectionPid===pid&&editor.anchor===key)taskEditor(body,editor);
+    else if(showInputBox&&projectId){
+      const input=body.createEl("input",{cls:"wc-board-quick-input",attr:{type:"text",placeholder:"Add task","aria-label":"Add task to "+title}});
+      input.onfocus=()=>edit("task",key,true,pid);
+    }
     for(const node of roots)drawRow(node,0,body,(row,n,depth)=>attachCard(row,n,depth,column));
     if(actions)attachDrop(element,column,body);
     const columnKey=pid+"/"+key;state.boardScroll||={};
@@ -432,7 +443,7 @@ function renderBoard(feed,{columns,state,calendar,iconButton,drawRow,projectId,c
     const add=feed.createEl("button",{cls:"wc-board-add",text:"＋  Add Section",attr:{type:"button","aria-label":"Add Section"}});
     add.onclick=()=>edit("create",columns.at(-1)?.key,true);
   }
-  return {addSection:editable?()=>edit("create",columns.at(-1)?.key,true):null};
+  return {addSection:editable?()=>edit("create",columns[0]?.key,false):null};
 }
 
 const openingWindows=new WeakMap();
