@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Show birthdays and countdowns in the calendar’s all-day row from View Options. Select an event to open its local editor.
 - Keep task drafts, selection and scroll positions when switching between List, Board and Timeline. Guard drafts when their source changes.
 - Preview the overlap in minutes with nearby tasks while extending a timed calendar card.
 - Show the next available time slot in a prayer marker, taking classes and overlapping tasks into account.

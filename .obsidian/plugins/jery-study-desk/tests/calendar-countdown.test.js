@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const {applyChange, collection, emptyState, occurrence, parseState, storeFor, validRecord} = require("../calendar-countdown");
+const {applyChange, bindGrid, collection, emptyState, occurrence, paintGridEvents, parseState, storeFor, validRecord} = require("../calendar-countdown");
 
 const makeEvent = (id, kind, date, title = "Example event") => ({id, kind, date, title});
 const today = "2028-01-03";
@@ -130,4 +130,77 @@ test("a competing first creation preserves both writers", async () => {
   };
   await store.write("local", "local", makeEvent("local", "birthday", "04-15"));
   assert.deepEqual(store.state.value.local.map(row => row.id), ["external", "local"]);
+});
+
+test("the optional all-day layer follows both windows, persists, and puts anniversaries in the viewed year", async () => {
+  const vault=memoryVault(), workspace=memoryVault(), prefs=new Map();
+  workspace.trigger=workspace.emit;
+  const app={vault,workspace,loadLocalStorage:key=>prefs.get(key),saveLocalStorage:(key,value)=>prefs.set(key,value)};
+  const calendar={app,localModel:{countdown:[
+    makeEvent("leap","birthday","2008-02-29"),makeEvent("yearless","birthday","01-01"),
+    makeEvent("once","countdown","2028-01-03")
+  ]}};
+  let changes=0;
+  const grid=bindGrid(calendar,()=>changes++),other=bindGrid(calendar,()=>changes++);
+  assert.equal(grid.enabled,false);
+  assert.deepEqual(grid.onDate(today),[]);
+  assert.equal(vault.files.size,0);
+  assert.equal(vault.listeners.size,0);
+  grid.toggle(); const store=storeFor(vault);await store.refresh();
+  assert.ok(other.enabled);
+  assert.equal(vault.files.size,0);
+  assert.deepEqual(grid.onDate("2007-02-28"),[]);
+  assert.equal(grid.onDate("2027-02-28")[0].age,19);
+  assert.deepEqual(grid.onDate("2028-02-28"),[]);
+  assert.equal(grid.onDate("2028-02-29")[0].originalDate,"2008-02-29");
+  assert.equal(grid.onDate("2028-01-01")[0].originalDate,"01-01");
+  assert.deepEqual(grid.onDate("2029-01-03"),[]);
+  assert.equal(other.onDate(today)[0].id,"once");
+  const refreshed=changes;
+  await store.write("import","once",{date:"2028-01-04",title:"Rescheduled"});
+  assert.ok(changes>=refreshed+2);
+  assert.deepEqual(grid.onDate(today),[]);
+  assert.equal(other.onDate("2028-01-04")[0].title,"Rescheduled");
+  calendar.localModel={countdown:[makeEvent("new","countdown",today)]};
+  assert.equal(grid.onDate(today)[0].id,"new");
+  assert.deepEqual(other.onDate("2028-01-04"),[]);
+  grid.dispose();other.dispose();
+  const afterRestart=bindGrid(calendar,()=>{});
+  assert.equal(afterRestart.enabled,true);
+  afterRestart.toggle();
+  assert.deepEqual(afterRestart.onDate(today),[]);
+  assert.ok([...vault.listeners.values()].every(group=>!group.size));
+  afterRestart.dispose();
+});
+
+test("all-day chips retain tasks, avoid duplicate imported IDs, and open their own Countdown",()=>{
+  function element(opts) {
+    return {children:[],attr:opts?.attr||{},textContent:opts?.text||"",
+      createDiv(o){return this.createEl("div",o);},createSpan(o){return this.createEl("span",o);},
+      createEl(type,o){const child=element(o);child.cls=o.cls;child.parentElement=this;this.children.push(child);return child;},
+      getAttribute(key){return this.attr[key];},setAttr(key,value){this.attr[key]=value;},setText(value){this.textContent=value;},
+      remove(){this.parentElement.children=this.parentElement.children.filter(el=>el!==this);this.parentElement=null;}
+    };
+  }
+  const parts={list:element(),count:element()};
+  const task=parts.list.createEl("button",{cls:"wc-event"});
+  const column={date:today,entries:[{id:"task",allDay:true},{id:"timed",start:480,end:510}]};
+  const rows=["task","birthday","timed","trip"].map(id=>({...makeEvent(id,id==="birthday"?"birthday":"countdown",today),source:"import"}));
+  const options={setIcon:(el,icon)=>{el.icon=icon;},open:row=>opened.push(row)};
+  const opened=[];
+  paintGridEvents(parts,column,rows,options);
+  assert.equal(parts.list.children[0],task);
+  assert.equal(parts.count.textContent,"3");
+  const [birthday,countdown]=parts.countdownRows.children;
+  assert.equal(birthday.children[0].icon,"cake");
+  assert.equal(countdown.children[0].icon,"calendar-heart");
+  assert.equal(birthday.cls,"wc-countdown-chip");
+  birthday.onclick();assert.equal(opened[0],rows[1]);
+  paintGridEvents(parts,column,rows,options);
+  assert.equal(parts.countdownRows.children[0],birthday);
+  paintGridEvents(parts,column,[],options);
+  assert.deepEqual(parts.list.children,[task]);
+  assert.equal(parts.count.textContent,"1");
+  assert.equal(parts.count.getAttribute("aria-label"),"All-day tasks: 1");
+  assert.deepEqual(column.entries,[{id:"task",allDay:true},{id:"timed",start:480,end:510}]);
 });

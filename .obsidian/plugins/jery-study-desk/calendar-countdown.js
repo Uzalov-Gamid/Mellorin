@@ -134,6 +134,78 @@ function storeFor(vault) {
   return store;
 }
 
+const GRID_PREFERENCE = "jery-calendar-show-countdowns";
+const GRID_CHANGED = "jery:calendar-countdown-visibility";
+
+// Index by civil year so paging across New Year or back to an old birthday uses that year's anniversary.
+function bindGrid(calendar, changed) {
+  const {app} = calendar, store = storeFor(app.vault);
+  let enabled = false, unsubscribe = null, snapshot, local;
+  const years = new Map();
+  function setEnabled(value) {
+    if (enabled === value) return;
+    enabled = value;
+    if (enabled) unsubscribe = store.subscribe(changed);
+    else {unsubscribe?.();unsubscribe=null;years.clear();}
+    changed();
+  }
+  const ref = app.workspace.on(GRID_CHANGED, setEnabled);
+  setEnabled(app.loadLocalStorage(GRID_PREFERENCE) === true);
+  return {
+    get enabled() {return enabled;},
+    toggle() {
+      app.saveLocalStorage(GRID_PREFERENCE, !enabled);
+      app.workspace.trigger(GRID_CHANGED, !enabled);
+    },
+    onDate(date) {
+      if (!enabled || store.state.loading) return [];
+      const imported = calendar.localModel?.countdown;
+      if (snapshot !== imported || local !== store.state.value) {
+        snapshot=imported;local=store.state.value;years.clear();
+      }
+      const year = date.slice(0,4);
+      if (!years.has(year)) {
+        const dates = new Map();
+        for (const row of collection(imported,local,year+"-01-01")) {
+          if (!row.date.startsWith(year+"-")) continue;
+          if (!dates.has(row.date)) dates.set(row.date,[]);
+          dates.get(row.date).push(row);
+        }
+        if (years.size >= 2) years.delete(years.keys().next().value);
+        years.set(year,dates);
+      }
+      return years.get(year).get(date) || [];
+    },
+    dispose() {unsubscribe?.();app.workspace.offref(ref);}
+  };
+}
+
+function paintGridEvents(parts, column, rows, {setIcon, open, allDay=column.entries.filter(entry=>entry.allDay)}) {
+  const events = rows.filter(row=>row.source!=="import"||!column.entries.some(entry=>entry.id===row.id));
+  const key = JSON.stringify(events.map(row=>[row.source,row.id,row.kind,row.title]));
+  const changed=parts.countdownKey!==key || (events.length>0 && parts.countdownRows?.parentElement!==parts.list);
+  if (changed) {
+    parts.countdownKey=key;
+    parts.countdownRows?.remove();parts.countdownRows=null;
+    if (events.length) {
+      const host=parts.countdownRows=parts.list.createDiv({cls:"wc-countdown-entries"});
+      for (const row of events) {
+        const label=(row.kind==="birthday"?"Birthday":"Countdown")+" · "+row.title;
+        const chip=host.createEl("button",{cls:"wc-countdown-chip",attr:{type:"button","data-kind":row.kind,
+          title:label,"aria-label":label}});
+        setIcon(chip.createSpan({attr:{"aria-hidden":"true"}}),row.kind==="birthday"?"cake":"calendar-heart");
+        chip.createSpan({cls:"wc-countdown-title",text:row.title});
+        chip.onclick=()=>open(row);
+      }
+    }
+  }
+  const count=column.pending?"…":String(allDay.length+events.length);
+  const description=column.pending?"Loading":events.length?"All-day items: "+count:"All-day tasks: "+count;
+  if(parts.count.textContent!==count)parts.count.setText(count);
+  if(parts.count.getAttribute("aria-label")!==description)parts.count.setAttr("aria-label",description);
+  return changed;
+}
+
 const tabs = [["all","All"],["countdown","Countdown"],["birthday","Birthday"]];
 const formatDate = value => value.split("-").reverse().join(".");
 
@@ -296,7 +368,15 @@ function mount(calendar, pane, {setIcon, day}) {
   win.addEventListener("focus",render,{signal:controller.signal});
   const clock = win.setInterval(() => {if (day(Date.now()) !== last?.today) render();}, 60000);
   render();
-  return {render,dispose(){win.clearInterval(clock);controller.abort();unsubscribe();closeMenu();closeEditor(false);}};
+  function openEvent(row) {
+    if (tab!=="all" && tab!==row.kind) tab=calendar.countdownTab=row.kind;
+    render();
+    const card=Array.from(grid.children).find(el=>el.dataset.id===row.id && el.dataset.source===row.source);
+    const button=card?.querySelector(".wcd-card-open");
+    if (button) {button.scrollIntoView({block:"nearest"});button.click();}
+    else setFeedback("This event is no longer available.");
+  }
+  return {render,openEvent,dispose(){win.clearInterval(clock);controller.abort();unsubscribe();closeMenu();closeEditor(false);}};
 }
 
-module.exports={mount, validRecord, occurrence, parseState, collection, emptyState, applyChange, storeFor};
+module.exports={mount, bindGrid, paintGridEvents, validRecord, occurrence, parseState, collection, emptyState, applyChange, storeFor};

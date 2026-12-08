@@ -97,7 +97,7 @@ test("the unchanged time slot repaints when the record enters or leaves sync con
   const column={date:"2026-12-08",entries:[{id:"class",at:"1800000000",start:940,end:1030}],zones:[],gaps:[]};
   const paints=[];
   const parts={meta:{textContent:""},count:{textContent:"0"},lane:{empty(){}},list:{empty(){}}};
-  Object.assign(calendar,{week:{colors:{}},tasks:{class:record},drawTimed:()=>paints.push(record.localStatus),paintPrayerMarks(){}});
+  Object.assign(calendar,{week:{colors:{}},tasks:{class:record},drawTimed:()=>paints.push(record.localStatus),paintPrayerMarks(){},paintCountdownColumn(){}});
   const draw=()=>calendar.paintColumn(parts,column,"2026-12-09");
   draw();record.localStatus="conflict";draw();draw();delete record.localStatus;draw();
   assert.deepEqual(paints,[undefined,"conflict",undefined]);

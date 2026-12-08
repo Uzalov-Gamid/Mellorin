@@ -93,6 +93,20 @@
 .wc-all-label,.wc-all{border-top:1px solid var(--wc-line)}
 .wc-all{padding:.12rem;max-height:5.3rem;overflow-y:auto;scrollbar-width:none}
 .wc-all-tasks{display:grid;gap:var(--wc-event-gap)}
+.wc-countdown-entries {display:contents}
+.wc-calendar .wc-all button.wc-countdown-chip {
+  --wcd-chip-color:var(--text-accent);display:flex;align-items:center;gap:.28rem;
+  width:100%;min-width:0;min-height:0;height:auto;box-sizing:border-box;padding:.16rem .34rem;
+  border:0;border-inline-start:3px solid var(--wcd-chip-color);border-radius:5px;box-shadow:none;
+  background:color-mix(in srgb,var(--wcd-chip-color) 9%,var(--wc-surface));color:var(--text-normal);
+  font:.8rem/1.16 var(--font-interface);text-align:start;cursor:pointer;
+}
+.wc-calendar .wc-all button.wc-countdown-chip[data-kind=birthday] {--wcd-chip-color:var(--color-purple,var(--text-accent))}
+.wc-countdown-chip span[aria-hidden] {display:flex;flex:none;color:var(--wcd-chip-color)}
+.wc-countdown-chip svg {width:.8em;height:.8em}
+.wc-countdown-title {overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.wc-calendar .wc-all button.wc-countdown-chip:is(:hover,:focus-visible) {outline:1px solid var(--wcd-chip-color);outline-offset:-1px}
+
 .wc-all .wc-event{width:100%;margin:0}
 .wc-all .wc-title{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
 .wc-all .wc-event small{display:none}
@@ -1574,6 +1588,7 @@ body.jery-compact-window .workspace-tabs.mod-stacked .workspace-tab-header {
   color:inherit;background:transparent;border:0;box-shadow:none;
 }
 .wc-nav .wc-view-options button.wc-menu-action:is(:hover,:focus-visible){background:var(--background-modifier-hover)}
+.wc-nav .wc-view-options button.wc-countdown-toggle {height:auto;min-height:1.75rem;line-height:1.25;white-space:normal}
 .wc-view-options .wc-menu-action[aria-pressed=true]::after{content:"✓";margin-inline-start:auto;color:var(--text-accent)}
 .wc-menu-view{display:grid;gap:.35rem;margin:.18rem 0;padding:.42rem .5rem;border-block:1px solid var(--background-modifier-border)}
 .wc-menu-view label,.wc-menu-zoom{display:flex;align-items:center;gap:.25rem}

@@ -61,6 +61,9 @@ function render(calendar,root,{btn,setIcon,day,shiftDate}){
   const edit=action("Edit mode",()=>{calendar.editMode=!calendar.editMode;calendar.render();});
   edit.setAttr("aria-pressed",String(!!calendar.editMode));
 
+  calendar.countdownToggle=action("Show countdowns in calendar",()=>calendar.countdownGrid.toggle());
+  calendar.countdownToggle.addClass("wc-countdown-toggle");
+  calendar.countdownToggle.setAttr("aria-pressed",String(calendar.countdownGrid.enabled));
   const view=menu.createDiv({cls:"wc-menu-view"});
   const gap=view.createEl("label",{text:"Free time"});
   const filter=gap.createEl("select",{attr:{"aria-label":"Show free time"}});

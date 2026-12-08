@@ -376,6 +376,8 @@ class WeekCalendar extends MarkdownRenderChild {
       if(this.scrollRestoreFrame)this.panel.ownerDocument.defaultView.cancelAnimationFrame(this.scrollRestoreFrame);
       clearTimeout(this.gridClick);this.setExpanded(false,false);this.desk.root.remove();this.panel.remove();
     });
+    this.countdownGrid=this.plugin.calendarPages.countdown.bindGrid(this,()=>this.refreshCountdownGrid());
+    this.register(()=>this.countdownGrid.dispose());
     this.heightKey="jery-week-all-day-height/"+this.app.vault.getName();
     this.allDayHeight=Number(localStorage.getItem(this.heightKey))||null;
     let layoutFrame=0,layoutWindow;
@@ -579,7 +581,7 @@ class WeekCalendar extends MarkdownRenderChild {
       outbox.reconcileSnapshot?.(model.tasks,model.updated).catch(console.error);
       if(changed){this.cache.clear();this.desk.planKey=null;this.desk.sleepKey=null;}
       this.activity=model.activity;this.localModel=model;
-      if(changed)this.pageView?.render();
+      if(changed){this.pageView?.render();if(this.countdownGrid.enabled)this.refreshCountdownGrid();}
       if(changed&&model.week)this.plugin.calendarHistory.remember(model.week,model.tasks);
       if(version!==this.version||this.loading)return;
       if(model.week&&!this.week){
@@ -1171,6 +1173,21 @@ class WeekCalendar extends MarkdownRenderChild {
   paintPrayerMarks(parts,column){
     this.plugin.paintCalendarPrayers(parts,column,this.prayers,weekTime,spanLabel);
   }
+  refreshCountdownGrid(){
+    if(!this.countdownGrid||this.disposed)return;
+    this.countdownToggle?.setAttr("aria-pressed",String(this.countdownGrid.enabled));
+    let repainted=false;
+    for(const column of this.week?.days||[]){
+      const parts=this.columns?.get(column.date);
+      if(parts?.list&&this.paintCountdownColumn(parts,column))repainted=true;
+    }
+    if(repainted)this.sizeAllDay?.();
+  }
+  paintCountdownColumn(parts,column,allDay){
+    return this.plugin.calendarPages.countdown.paintGridEvents(parts,column,this.countdownGrid.onDate(column.date),{
+      setIcon,allDay,open:row=>{this.openWorkspacePage("countdown");this.pageView?.openEvent(row);}
+    });
+  }
   paintColumn(parts,column,today){
     const meta=column.pending?(this.loading||!this.error?"Loading…":"No snapshot"):column.historyPreview?"Partial local history":column.forecast?"College schedule unverified":
       column.date<today?"":spanLabel(column.gaps.reduce((sum,[a,b])=>sum+b-a,0))+" available";
@@ -1185,11 +1202,7 @@ class WeekCalendar extends MarkdownRenderChild {
     if(parts.allKey!==allKey){
       parts.allKey=allKey;parts.list.empty();for(const e of all)this.eventButton(parts.list,e);
     }
-    const count=column.pending?"…":String(all.length);
-    if(parts.count.textContent!==count){
-      parts.count.setText(count);
-      parts.count.setAttr("aria-label",column.pending?"Loading":"All-day tasks: "+all.length);
-    }
+    this.paintCountdownColumn(parts,column,all);
     const timed=column.entries.filter(e=>!e.allDay);
     const key=JSON.stringify([timed.map(fields),column.zones,column.zones?.map(z=>this.week.colors[z.pid]),this.minGap?column.gaps:null]);
     if(parts.timedKey!==key){
