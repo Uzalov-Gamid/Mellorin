@@ -148,9 +148,13 @@
 .wc-all-count{display:block;padding:.15rem .35rem;color:var(--text-muted);font-size:.72rem}
 .wc-all [hidden]{display:none!important}
 
-.wc-calendar.wc-expanded{position:fixed;inset:0;z-index:calc(var(--layer-modal,50) - 1);box-sizing:border-box;display:flex;flex-direction:column;padding:clamp(.5rem,1.2vw,1.4rem);background:var(--wc-surface);color:var(--text-normal);font-family:var(--font-interface)}
-.wc-expanded .wc-scroll{flex:1;min-height:0;height:auto}
-.wc-expanded .wc-toolbar{flex:none}
+.wc-calendar.wc-expanded{position:fixed;inset:0;z-index:calc(var(--layer-modal,50) - 1);box-sizing:border-box;display:flex;flex-direction:column;min-width:0;min-height:0;margin:0;padding:0;overflow:hidden;background:var(--wc-surface);color:var(--text-normal);font-family:var(--font-interface)}
+body:has(> .wc-calendar.wc-expanded) > .app-container {visibility:hidden}
+body.mod-macos .wc-expanded{--wc-window-controls-inset:var(--frame-left-space,80px)}
+.wc-expanded .wc-scroll{flex:1;min-height:0;height:auto;border-radius:0}
+.wc-expanded .wc-toolbar{flex:none;box-sizing:border-box;min-height:38px;margin:0;padding:.28rem .45rem;
+  padding-inline-start:calc(var(--wc-window-controls-inset,0px) + .45rem);border-bottom:1px solid var(--wc-line);-webkit-app-region:drag}
+.wc-expanded .wc-toolbar :is(button,input,select,[popover]){-webkit-app-region:no-drag}
 .wc-nav-group{display:inline-flex;gap:.12rem;align-items:center}
 .wc-nav .wc-nav-group button,.wc-nav button.wc-icon{box-shadow:none;border-color:transparent;background:transparent}
 .wc-nav .wc-nav-group button:is(:hover,:focus-visible),.wc-nav button.wc-icon:is(:hover,:focus-visible){background:var(--background-modifier-hover)}
@@ -1913,6 +1917,23 @@ body.jery-compact-window .workspace-tabs.mod-stacked .workspace-tab-header {
 /* The task drawer shares the calendar's height, with its own scrolling list. */
 .wc-grid-workspace{display:flex;position:relative;min-width:0;align-items:stretch}
 .wc-grid-workspace>.wc-scroll{flex:1;min-width:0}
+.wc-grid-workspace {--wc-rail-width:2.75rem}
+.wc-grid-workspace > .wc-rail {box-sizing:border-box;flex:0 0 var(--wc-rail-width);display:flex;flex-direction:column;
+  align-items:center;gap:.36rem;padding:.38rem .2rem;z-index:2;border-inline-end:1px solid var(--wc-line);
+  background:var(--background-secondary);color:var(--text-muted)}
+.wc-calendar .wc-rail > button {display:grid;place-items:center;flex:none;width:2.05rem;height:2.05rem;
+  padding:0;border:0;border-radius:6px;color:inherit;background:transparent;box-shadow:none}
+.wc-rail-tool svg {width:1.15rem;height:1.15rem}
+.wc-calendar .wc-rail > button:is(:hover,:focus-visible) {background:var(--background-modifier-hover);color:var(--text-normal)}
+.wc-calendar .wc-rail > button[aria-pressed="true"] {background:var(--background-modifier-active-hover);color:var(--text-accent)}
+.wc-calendar .wc-rail > button:focus-visible {outline:2px solid var(--text-accent);outline-offset:-2px}
+.wc-rail-fill {margin-block-start:auto}
+@container(max-width:720px){
+  .wc-grid-workspace > .wc-list-navigation {inset-inline-start:var(--wc-rail-width);
+    max-width:calc(100% - var(--wc-rail-width))}
+  .wc-grid-workspace > .wc-arrange {max-width:calc(100% - var(--wc-rail-width))}
+}
+
 .wc-expanded>.wc-grid-workspace{flex:1;min-height:0}
 .wc-arrange{box-sizing:border-box;display:flex;flex-direction:column;contain:size;min-height:0;width:clamp(15rem,29%,23rem);margin-inline-start:.5rem;padding:.65rem;gap:.45rem;border:1px solid var(--wc-line);border-radius:8px;background:var(--background-primary);color:var(--text-normal);font:var(--font-ui-small) var(--font-interface)}
 .wc-arrange[hidden],.wc-arrange [hidden]{display:none!important}
@@ -1962,7 +1983,7 @@ body.jery-compact-window .workspace-tabs.mod-stacked .workspace-tab-header {
 .wc-list-navigation {box-sizing:border-box;position:relative;display:flex;flex-direction:column;align-self:stretch;
   flex:0 0 var(--wc-list-width,240px);min-height:0;min-width:0;contain:size;gap:.45rem;margin-inline-end:.4rem;padding:.65rem;
   background:var(--background-primary);color:var(--text-normal);border:1px solid var(--wc-line);border-radius:8px;
-  font:var(--font-ui-small) var(--font-interface)}
+  font:var(--font-ui-small)/1.4 var(--font-interface)}
 .wc-list-navigation[hidden] {display:none!important}
 .wc-list-header,.wc-list-folder-head {display:flex;align-items:center;gap:.25rem;min-width:0}
 .wc-list-header strong {flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -1972,22 +1993,37 @@ body.jery-compact-window .workspace-tabs.mod-stacked .workspace-tab-header {
 .wc-list-navigation :is(.wc-list-icon,.wc-list-glyph) svg {width:1em;height:1em;display:block}
 .wc-list-navigation input.wc-list-search {width:100%;min-width:0}
 .wc-list-tree,.wc-list-results {overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;min-height:0}
-.wc-list-tree {max-height:46%;flex-shrink:1}
+.wc-list-tree {max-height:42%;flex-shrink:1}
 .wc-list-results {flex:1}
 .wc-list-result-header {flex:none;padding-top:.45rem;border-top:1px solid var(--wc-line)}
-.wc-list-navigation :is(button.wc-list-choice,button.wc-list-task) {display:flex;align-items:center;width:100%;min-width:0;
-  gap:.4rem;min-height:1.65rem;height:auto;padding:.22rem .32rem;background:transparent;color:var(--text-normal);
-  font:inherit;text-align:start;border:0;border-radius:4px}
-.wc-list-navigation :is(.wc-list-choice,.wc-list-task) span:not(.wc-list-glyph,.wc-list-dot) {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.wc-list-choice small {margin-inline-start:auto;color:var(--text-muted);font-variant-numeric:tabular-nums}
-.wc-list-navigation :is(button.wc-list-choice,button.wc-list-task,button.wc-list-icon):hover {background:var(--background-modifier-hover)}
+.wc-list-navigation :is(button.wc-list-choice,button.wc-list-heading) {display:flex;align-items:center;justify-content:flex-start;
+  width:100%;min-width:0;gap:.4rem;min-height:1.72rem;height:auto;padding:.22rem .32rem;background:transparent;
+  color:var(--text-normal);font:inherit;text-align:start;border:0;border-radius:4px}
+.wc-list-choice span:not(.wc-list-glyph,.wc-list-dot),.wc-list-heading-name {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wc-list-choice small,.wc-list-heading small {flex:none;margin-inline-start:auto;color:var(--text-muted);font-variant-numeric:tabular-nums}
+.wc-list-navigation :is(button.wc-list-choice,button.wc-list-heading,button.wc-list-icon):hover,.wc-list-task:hover {background:var(--background-modifier-hover)}
 .wc-list-navigation button.wc-list-choice[aria-pressed=true] {background:var(--background-modifier-hover);color:var(--text-accent);font-weight:600}
 .wc-list-glyph {flex:none;color:var(--text-muted)}
-.wc-list-dot {width:.55rem;height:.55rem;flex:none;margin-inline:.12rem;border-radius:50%;background:var(--text-faint)}
-.wc-list-folder>.wc-list-choice {padding-inline-start:1.9rem}
+.wc-list-dot {width:.5rem;height:.5rem;flex:none;margin-inline:.12rem;border-radius:50%;background:var(--text-faint)}
+.wc-list-navigation .wc-list-folder>button.wc-list-choice {padding-inline-start:1.9rem}
 .wc-list-folder-head {gap:0}
 .wc-list-folder-head>.wc-list-choice {flex:1}
-.wc-list-navigation button.wc-list-task[draggable=true] {cursor:grab}
+.wc-list-navigation button.wc-list-heading {gap:.32rem;font-weight:600;min-height:1.65rem}
+.wc-list-navigation button.wc-list-heading:disabled {opacity:1;cursor:default}
+.wc-list-navigation .wc-list-group:not(:first-child) {margin-block-start:.45rem;border-block-start:1px solid var(--wc-line);border-radius:0}
+.wc-list-navigation button.wc-list-section {font-size:var(--font-ui-smaller);color:var(--text-muted)}
+.wc-list-task {display:grid;grid-template-columns:1rem minmax(0,1fr) auto;align-items:start;gap:.45rem;
+  padding:.25rem .25rem .25rem calc(.38rem + var(--list-depth,0)*.62rem);border-radius:4px;box-sizing:border-box}
+.wc-list-task .wc-complete-task,.wc-list-task>.wc-list-glyph {align-self:start;justify-self:start;margin:.16rem 0 0;box-sizing:border-box}
+.wc-list-task>.wc-list-glyph {width:1rem;height:1rem;display:grid;place-items:center}
+.wc-list-navigation button.wc-list-task-name {display:block;min-width:0;width:100%;height:auto;min-height:1.4em;
+  padding:0;background:transparent;border:0;box-shadow:none;color:var(--text-normal);font:inherit;line-height:1.4;
+  text-align:start;white-space:normal;overflow-wrap:anywhere;cursor:pointer}
+.wc-list-navigation button.wc-list-task-name[draggable=true] {cursor:grab}
+.wc-list-task:has(.wc-complete-task:checked)>.wc-list-task-name {text-decoration:line-through;color:var(--text-muted)}
+.wc-list-task>button.wc-list-icon {width:1.2rem;height:1.4rem}
+.wc-list-navigation :is(.wc-list-task-name,.wc-list-icon,.wc-list-choice,.wc-list-heading):focus-visible {
+  outline:2px solid var(--interactive-accent);outline-offset:-2px}
 .wc-list-grip {position:absolute;inset-block:0;inset-inline-end:-4px;width:8px;cursor:col-resize;touch-action:none}
 .wc-list-grip:hover,.wc-list-grip:focus-visible {background:color-mix(in srgb,var(--interactive-accent) 24%,transparent)}
 @container(max-width:720px){

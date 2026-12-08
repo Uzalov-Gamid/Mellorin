@@ -367,44 +367,31 @@ class WeekCalendar extends MarkdownRenderChild {
     this.register(()=>{
       clearTimeout(this.windowSaveTimer);this.saveWindowPosition();
       this.disposed=true;this.renderAfterTask=false;this.scopeDialog?.close();this.bulkConfirm?.close();this.taskPopup?.close();this.selectionController?.abort();
-      clearTimeout(this.gridClick);this.desk.root.remove();
+      clearTimeout(this.gridClick);this.setExpanded(false,false);this.desk.root.remove();this.panel.remove();
     });
-    this.register(()=>{this.setExpanded(false);this.panel.remove();});
-    const doc=this.panel.ownerDocument;
     this.heightKey="jery-week-all-day-height/"+this.app.vault.getName();
     this.allDayHeight=Number(localStorage.getItem(this.heightKey))||null;
-    let layoutFrame=0;
+    let layoutFrame=0,layoutWindow;
     const layout=new ResizeObserver(()=>{
-      cancelAnimationFrame(layoutFrame);layoutFrame=requestAnimationFrame(()=>this.fitColumns());
+      layoutWindow?.cancelAnimationFrame(layoutFrame);
+      layoutWindow=this.panel.ownerDocument.defaultView;
+      layoutFrame=layoutWindow.requestAnimationFrame(()=>this.fitColumns());
     });
     layout.observe(this.panel);
-    this.register(()=>{layout.disconnect();cancelAnimationFrame(layoutFrame);});
-    this.registerDomEvent(doc,"fullscreenchange",()=>{
-      if(this.nativeFull&&!doc.fullscreenElement){
-        this.scopeDialog?.close();this.bulkConfirm?.close();this.marquee?.clear();this.setExpanded(false);
-      }
-    });
+    this.register(()=>{layout.disconnect();layoutWindow?.cancelAnimationFrame(layoutFrame);});
     this.registerEvent(this.app.workspace.on("active-leaf-change",leaf=>{
       const active=leaf?.view.containerEl.contains(this.host);
-      if(this.expanded&&!active&&leaf?.view.containerEl.ownerDocument===doc)this.setExpanded(false);
+      if(this.expanded&&!active&&leaf?.view.containerEl.ownerDocument===this.panel.ownerDocument)this.setExpanded(false,false);
       if(active&&this.historyNeedsRefresh&&this.panel.offsetWidth)this.loadRange(this.week.days[0].date);
     }));
-    this.registerDomEvent(doc,"keydown",e=>{
-      if(this.expanded&&e.key==="Escape"&&!this.taskPopup&&!doc.querySelector(".modal-container,.wc-range-preview,.wc-field-picker:popover-open,.wc-view-options:popover-open,select:open")){
-        e.preventDefault();e.stopPropagation();this.setExpanded(false);
-      }
-    },true);
     this.register(()=>{this.version++;clearTimeout(this.swipeTimer);});
     const root=this.panel;
     this.registerDomEvent(root,"wheel",e=>this.gestureWheel(e),{passive:false,capture:true});
     this.registerDomEvent(root,"gesturestart",e=>{e.preventDefault();this.pinchBase=this.hour;},{passive:false});
     this.registerDomEvent(root,"gesturechange",e=>{e.preventDefault();if(this.pinchBase)this.zoom(this.pinchBase*e.scale,e.clientY);},{passive:false});
     this.registerDomEvent(root,"gestureend",e=>{e.preventDefault();this.pinchBase=null;},{passive:false});
-    this.registerDomEvent(doc.defaultView,"keydown",e=>{
-      if(!this.app.workspace.activeLeaf?.view.containerEl.contains(this.host)||!root.offsetWidth||doc.querySelector(".modal-container")||
-         !(e.metaKey||e.ctrlKey)||!["=","+","-","0"].includes(e.key))return;
-      e.preventDefault();e.stopImmediatePropagation();this.zoom(e.key==="0"?HOUR_HEIGHT:this.hour*(e.key==="-"?.8:1.25));
-    },true);
+    this.bindWindowKeys();
+    this.register(()=>this.windowKeys?.abort());
     this.registerEvent(this.app.workspace.on("jery:calendar-local",kind=>{
       if(!this.rawWeek)return;
       this.paintSync();
@@ -432,16 +419,31 @@ class WeekCalendar extends MarkdownRenderChild {
     await this.fromSnapshot();
 
   }
+  bindWindowKeys(){
+    const doc=this.panel.ownerDocument,win=doc.defaultView;
+    if(this.keyWindow===win)return;
+    this.windowKeys?.abort();
+    this.keyWindow=win;
+    this.windowKeys=new win.AbortController();
+    win.addEventListener("keydown",event=>{
+      if(!this.app.workspace.activeLeaf?.view.containerEl.contains(this.host)||!this.panel.offsetWidth||
+          doc.querySelector(".modal-container")||!(event.metaKey||event.ctrlKey)||!["=","+","-","0"].includes(event.key))return;
+      event.preventDefault();event.stopImmediatePropagation();
+      this.zoom(event.key==="0"?HOUR_HEIGHT:this.hour*(event.key==="-"?.8:1.25));
+    },{capture:true,signal:this.windowKeys.signal});
+  }
   get isCalendarWindow(){
     return !!this.panel && this.panel.ownerDocument!==this.app.workspace.containerEl.ownerDocument;
   }
   initializeCalendarWindow(){
     // Obsidian may render a hidden measuring copy before adopting the view into its popout.
+    if(this.keyWindow && this.keyWindow!==this.panel.ownerDocument.defaultView)this.bindWindowKeys();
     if(this.windowInitialized||!this.isCalendarWindow||!this.panel.clientWidth)return;
     const doc=this.panel.ownerDocument;
     this.windowInitialized=true;
     const state=this.plugin.calendarWindowSeeds?.get(doc)||this.app.loadLocalStorage(CALENDAR_WINDOW);
     this.plugin.calendarWindowSeeds?.delete(doc);
+    if(state?.fillWindow!==false)this.setExpanded(true,false);
     if(!state || !/^\d{4}-\d{2}-\d{2}$/.test(state.date))return;
     this.chosenStart=state.date;
     this.desk.selectDate(state.selected||state.date);
@@ -455,6 +457,7 @@ class WeekCalendar extends MarkdownRenderChild {
     if(!this.week||!viewport?.isConnected||!viewport.clientWidth)return this.lastWindowPosition||null;
     return {date:this.week.days[0].date,selected:this.desk.date,
       scroll:{x:viewport.scrollLeft,y:viewport.scrollTop},
+      ...(this.isCalendarWindow?{fillWindow:!!this.expanded}:{}),
       arrangeOpen:!!this.arrangeOpen,task:this.selectedCalendarTask||this.reopenTask||null};
   }
   saveWindowPosition(){
@@ -485,7 +488,7 @@ class WeekCalendar extends MarkdownRenderChild {
     this.reopenTask=null;
     this.openCalendarTask({record,entry,date:saved.date,anchor:anchor||this.navigationButton});
   }
-  setExpanded(expanded){
+  setExpanded(expanded,focus=true){
     if(!!this.expanded===expanded)return;
     const panel=this.panel,doc=panel.ownerDocument,vp=panel.querySelector(".wc-scroll");
     const x=vp?.scrollLeft||0,y=vp?.scrollTop||0;
@@ -493,22 +496,23 @@ class WeekCalendar extends MarkdownRenderChild {
     if(expanded){
       doc.body.appendChild(panel);
       panel.addClass("wc-expanded");
-      if(!doc.fullscreenElement&&doc.fullscreenEnabled){
-        this.nativeFull=true;
-        doc.documentElement.requestFullscreen().then(()=>{
-          if(!this.expanded&&doc.fullscreenElement===doc.documentElement)doc.exitFullscreen().catch(()=>{});
-        }).catch(()=>{this.nativeFull=false;});
-      }
+      this.fillController=new doc.defaultView.AbortController();
+      doc.addEventListener("keydown",event=>{
+        if(event.defaultPrevented||event.isComposing||event.key!=="Escape"||this.taskPopup||
+            doc.querySelector(".modal-container,.wc-range-preview,:popover-open,select:open"))return;
+        event.preventDefault();event.stopPropagation();this.setExpanded(false);
+      },{signal:this.fillController.signal});
     }else{
+      this.fillController?.abort();
       this.host.prepend(panel);
       panel.removeClass("wc-expanded");
-      if(this.nativeFull&&doc.fullscreenElement===doc.documentElement)doc.exitFullscreen().catch(()=>{});
-      this.nativeFull=false;
     }
+    this.plugin.refreshWindowChrome?.(doc.defaultView);
     this.updateExpandButton();
     if(!expanded && !this.disposed && this.desk.sleepDeferred && this.desk.deskVisible)this.desk.render();
     if(vp){vp.scrollLeft=x;vp.scrollTop=y;}
-    this.optionsButton?.focus({preventScroll:true});
+    if(focus)this.optionsButton?.focus({preventScroll:true});
+    this.scheduleWindowSave();
   }
   syncToolbar(){
     const first=this.week.days[0].date;
@@ -516,10 +520,14 @@ class WeekCalendar extends MarkdownRenderChild {
     this.forecastLabel.hidden=!this.week.days.some(d=>d.forecast);
   }
   updateExpandButton(){
-    const button=this.expandButton;
-    button.setText(this.expanded?"Back to page":"Full screen");
-    button.setAttr("aria-label",this.expanded?"Back to page":"Full screen");
-    button.setAttr("aria-pressed",String(!!this.expanded));
+    const label=this.expanded?"Back to page":"Fill window";
+    this.expandButton?.setText(label);
+    for(const button of [this.expandButton,this.fillRailButton]){
+      if(!button)continue;
+      button.title=label;
+      button.setAttr("aria-label",label);button.setAttr("aria-pressed",String(!!this.expanded));
+    }
+    if(this.fillRailButton)setIcon(this.fillRailButton,this.expanded?"minimize":"maximize");
   }
   async fromSnapshot(){
     const version=this.version;
@@ -726,9 +734,9 @@ class WeekCalendar extends MarkdownRenderChild {
   }
   fitColumns(){
     const root=this.panel,vp=root.querySelector(".wc-scroll");
+    const initial=this.initializeCalendarWindow();
     this.updateSidePanels();
     if(!vp?.clientWidth||!this.week)return;
-    const initial=this.initializeCalendarWindow();
     if(initial){
       if(initial.scroll){vp.scrollLeft=initial.scroll.x;vp.scrollTop=initial.scroll.y;}
       if(initial.date!==this.week.days[0].date){
@@ -941,21 +949,25 @@ class WeekCalendar extends MarkdownRenderChild {
     const lists=this.navigationState.open && !(cover&&this.activeSide==="arrange");
     const arrange=!!this.arrangeOpen && !(cover&&this.activeSide!=="arrange");
     this.navigationPane.hidden=!lists;this.arrangePane.hidden=!arrange;
+    this.gridButton?.setAttr("aria-pressed",String(!lists&&!arrange));
     this.navigationButton?.setAttr("aria-pressed",String(lists));
+    this.arrangeRailButton?.setAttr("aria-pressed",String(arrange));
+    this.optionsButton?.toggleAttribute("data-active",!!(this.minGap||this.editMode||this.arrangeOpen));
     this.arrangeButton?.setAttr("aria-pressed",String(arrange));
     this.listNavigation?.render();this.arranger?.render();
   }
-  toggleListNavigation(){
+  toggleListNavigation(open=this.navigationPane?.hidden){
     if(!this.navigationPane)return;
-    this.navigationState.open=this.navigationPane.hidden;
+    this.navigationState.open=open;
+    if(!open)this.listNavigation?.clearRecent();
     this.activeSide="lists";
     const key=this.plugin.calendarNavigation.STORE;
     this.app.saveLocalStorage(key,{...this.app.loadLocalStorage(key),open:this.navigationState.open});
     this.fitColumns();
   }
-  toggleArrange(){
+  toggleArrange(open=this.arrangePane?.hidden){
     if(!this.arrangePane)return;
-    this.arrangeOpen=this.arrangePane.hidden;
+    this.arrangeOpen=open;
     this.activeSide="arrange";this.scheduleWindowSave();
     if(!this.arrangeOpen)this.arranger.clearRecent();
     this.fitColumns();
@@ -1324,12 +1336,13 @@ class WeekCalendar extends MarkdownRenderChild {
     root.empty();
     const {days}=this.week,first=days[0].date,today=day(Date.now());
     const dateText=(date,opts)=>stamp(date+"T12:00:00Z",opts);
-    const {heading,nav}=this.plugin.calendarToolbar(this,root,{btn,setIcon,day,shiftDate});
+    const {heading,nav,mountRail}=this.plugin.calendarToolbar(this,root,{btn,setIcon,day,shiftDate});
     if(this.error){
       const error=root.createEl("small",{cls:"wc-error",text:this.error+" "});
       btn(error,"Retry",()=>this.loadRange(this.week.days[0].date,true));
     }
     const workspace=root.createDiv({cls:"wc-grid-workspace"});
+    mountRail(workspace);
     this.navigationPane=workspace.createEl("aside",{cls:"wc-list-navigation",attr:{"aria-label":"Task lists"}});
     this.navigationPane.hidden=!this.navigationState.open;
     const viewport=workspace.createDiv({cls:"wc-scroll",attr:{tabindex:"0",role:"region","aria-labelledby":heading.id}});
@@ -2328,8 +2341,13 @@ module.exports=class StudyPlugin extends Plugin {
     let compact=true;
     function apply(win,nativeWindow){
       win.document.body.classList.toggle("jery-compact-window",compact);
-      if(nativeWindow&&!nativeWindow.isDestroyed())nativeWindow.setWindowButtonVisibility(!compact);
+      if(nativeWindow&&!nativeWindow.isDestroyed()){
+        nativeWindow.setWindowButtonVisibility(!compact||!!win.document.body.querySelector(":scope > .wc-expanded"));
+      }
     }
+    this.refreshWindowChrome=win=>{
+      if(!win.closed&&windows.has(win))apply(win,windows.get(win));
+    };
     const attach=win=>{
       if(windows.has(win))return;
       const nativeWindow=process.platform==="darwin"?win.require?.("@electron/remote").getCurrentWindow():null;

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Fill the current Obsidian window with the calendar, or open a calendar window that starts filled. Use the side rail for the grid, task lists, search and scheduling. List results now show sections, subtasks and aligned checkboxes.
 - Draw a single colored edge where the last task ends with its block, including short nested tasks.
 - Drag short scheduled tasks by their titles and resize them using the right-hand grips. Calendar popouts show local moves immediately and retain the target while choosing which occurrences to move.
 - Browse lists, folders, Inbox, Today and undated tasks beside the calendar. Filter the Arrange drawer by overdue status and hierarchy.

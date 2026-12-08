@@ -45,8 +45,6 @@ function render(calendar,root,{btn,setIcon,day,shiftDate}){
 
   const add=icon(nav,"New task or note","plus",()=>calendar.openCalendarTask({anchor:add,
     date:calendar.desk.date||first(),undated:true,resumeDraft:true,pid:calendar.creationList()}));
-  calendar.navigationButton=icon(nav,"Task lists","panel-left",()=>calendar.toggleListNavigation());
-  calendar.navigationButton.setAttr("aria-pressed",String(!!calendar.navigationState?.open));
 
   const more=calendar.optionsButton=nav.createEl("button",{cls:"wc-icon",attr:{type:"button","aria-label":"Calendar options",title:"Calendar options","aria-haspopup":"dialog"}});
   setIcon(more,"ellipsis");
@@ -73,9 +71,33 @@ function render(calendar,root,{btn,setIcon,day,shiftDate}){
   icon(zoom,"Zoom out","minus",()=>calendar.zoom(calendar.hour*.8));
   calendar.zoomLabel=zoom.createEl("small",{cls:"wc-zoom-label"});
   icon(zoom,"Zoom in","plus",()=>calendar.zoom(calendar.hour*1.25));
-  calendar.expandButton=action("Full screen",()=>calendar.setExpanded(!calendar.expanded));calendar.updateExpandButton();
+  calendar.expandButton=action("Fill window",()=>calendar.setExpanded(!calendar.expanded));calendar.updateExpandButton();
   if(root.ownerDocument===calendar.app.workspace.containerEl.ownerDocument)action("Open calendar in new window",()=>calendar.plugin.openCalendarWindow(calendar));
-  return {heading,nav};
+  function mountRail(workspace){
+    const rail=workspace.createEl("nav",{cls:"wc-rail",attr:{"aria-label":"Calendar workspace"}});
+    function tool(label,glyph,action){
+      const button=rail.createEl("button",{cls:"wc-rail-tool",attr:{type:"button","aria-label":label,title:label}});
+      setIcon(button,glyph);button.onclick=action;return button;
+    }
+    calendar.gridButton=tool("Calendar grid","calendar-days",()=>{
+      if(calendar.navigationState.open)calendar.toggleListNavigation(false);
+      if(calendar.arrangeOpen)calendar.toggleArrange(false);
+      workspace.querySelector(".wc-scroll")?.focus({preventScroll:true});
+    });
+    calendar.navigationButton=tool("Task lists","list-todo",()=>{
+      calendar.toggleListNavigation();
+      if(!calendar.navigationPane.hidden)calendar.listNavigation.focusTree();
+    });
+    tool("Search all tasks","search",()=>{
+      if(calendar.navigationPane.hidden)calendar.toggleListNavigation(true);
+      calendar.listNavigation.focusSearch(true);
+    });
+    calendar.arrangeRailButton=tool("Arrange tasks","calendar-plus",()=>calendar.toggleArrange());
+    calendar.fillRailButton=tool("Fill window","maximize",()=>calendar.setExpanded(!calendar.expanded,false));
+    calendar.fillRailButton.addClass("wc-rail-fill");
+    calendar.updateExpandButton();
+  }
+  return {heading,nav,mountRail};
 }
 
 module.exports={render};

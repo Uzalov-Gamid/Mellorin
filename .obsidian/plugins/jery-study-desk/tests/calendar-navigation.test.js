@@ -47,3 +47,41 @@ test("Hide task hierarchy keeps collapsed descendants as independent rows in the
   assert.deepEqual(taskTree(rows,true).map(n=>[n.record.id,n.children.length]),[["b",0],["a",0]]);
   assert.equal(taskTree(rows)[0].children[0].record.id,"b");
 });
+test("Folder feed follows list order, sections and actual parent links, retaining filtered orphans",()=>{
+  const make=(id,title,sortOrder,columnId,extra={})=>({...base,id,title,ticktickSnapshot:{sortOrder,columnId},...extra});
+  const records={
+    c:make("c","Child",5,"",{parent:"z"}),
+    a:make("a","Alpha",30,"first"),z:make("z","Zulu",10,"first"),
+    n:make("n","Note",20,"first",{kind:"NOTE",columnId:"second"}),
+    b:make("b","Loose",90,""),q:make("q","Other",10,"",{pid:"q"}),
+    missing:make("missing","Missing list",1,"",{pid:"legacy"})
+  };
+  const pickers={...dir,sections:{p:{second:"Second",first:"First"}}};
+  const go=(scope,query="")=>viewData(records,week,pickers,today,scope,query,["q","p"]);
+  const groups=go("f/f").groups;
+  assert.deepEqual(groups.map(g=>g.pid),["q","p"]);
+  assert.deepEqual(groups[1].sections.map(s=>[s.label,s.roots.map(n=>n.record.id)]),
+    [["",["b"]],["Second",["n"]],["First",["z","a"]]]);
+  assert.deepEqual(groups[1].sections[2].roots[0].children.map(n=>n.record.id),["c"]);
+  assert.deepEqual(go("all","Child").groups[0].sections[0].roots.map(n=>n.record.id),["c"]);
+  assert.equal(go("all").groups.find(g=>g.pid==="legacy").sections[0].roots[0].record.id,"missing");
+});
+test("Today orders tasks within a section by occurrence, with saved order as a tie breaker",()=>{
+  const records=Object.fromEntries(["a","b","z"].map((id,sortOrder)=>[id,{...base,id,title:id,sortOrder}]));
+  const occurrences={...week,days:[{date:today,entries:[{id:"a",at:"20"},{id:"z",at:"10"},{id:"b",at:"20"}]}]};
+  const result=viewData(records,occurrences,dir,today,"today","");
+  assert.deepEqual(result.groups[0].sections[0].roots.map(n=>n.record.id),["z","a","b"]);
+});
+test("Recently completed occurrences stay actionable without inflating the open-task count",()=>{
+  const previous=tasks.rec,entry=week.days[0].entries[0];
+  const recent=new Map([["rec",{record:previous,key:"local",entry,today}]]);
+  const closed={...tasks,rec:{...previous,status:2}};
+  const nextWeek={...week,days:[{date:today,entries:[]}]};
+  const shown=viewData(closed,nextWeek,dir,today,"today","",[],recent);
+  assert.deepEqual(shown.results,[previous]);
+  assert.equal(shown.entries.get("rec"),entry);
+  assert.equal(shown.counts.get("all"),2);
+  assert.equal(shown.counts.get("today")||0,0);
+  assert.deepEqual(viewData(closed,nextWeek,dir,today,"today","").results,[]);
+  assert.deepEqual(viewData({...closed,rec:{...previous,deleted:true}},nextWeek,dir,today,"all","",[],recent).results.map(r=>r.id),["other","in"]);
+});
