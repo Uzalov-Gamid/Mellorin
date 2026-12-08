@@ -69,13 +69,16 @@ def c_reviews():
 
 
 def continuation(path):
-    if not path:
-        return ''
-    body = rows(path)
-    chunks = re.findall(r'^#{2,3} Где остановились[^\n]*\n(.*?)(?=^#{1,3} |\Z)',body,re.M|re.S)
-    if not chunks:
-        return ''
-    return next((line.strip()[:420] for line in chunks[-1].strip().splitlines() if line.strip()),'')
+    if path:
+        # Keep the heading exactly as written so Obsidian can resolve a dated section.
+        matches = list(re.finditer(r'^#{2,3} (Где остановились(?: \([^\n)]*\))?)[ \t]*\n(.*?)(?=^#{1,3} |\Z)',
+                                   rows(path), re.M | re.S))
+        if matches:
+            heading, section = matches[-1].groups()
+            excerpt = next((line.strip()[:420] for line in section.splitlines() if line.strip()), '')
+            if excerpt:
+                return dict(resume=excerpt, resumeSource=dict(path=path, heading=heading, date=note_date(VAULT/path)))
+    return dict(resume='')
 
 
 def resource(path, label):
@@ -196,7 +199,8 @@ def build(now,projects,tasks,events,lessons_done,read_cli):
             n,task,topic,status=m.groups()
             sections['SQL'].append(obj('sqlb1-ex'+n,'ex'+n+' · '+task,'Упражнение',SQL,
                 topic.replace('\\|','|'),[resource(sql_map+'#Задания и этапы плана','Exercise map')],
-                initial='Verified in the database' if '✓' in status else '',resume=continuation(sql_resume) if n=='04' else ''))
+                initial='Verified in the database' if '✓' in status else '',
+                **continuation(sql_resume if n=='04' else None)))
     retake='Learning/C/retake.md'
     scores=dict(re.findall(r'^\| ([^|]+?) \| ([^|]+?) \|$',rows(retake),re.M))
     cols=sections['Колледж']
@@ -243,7 +247,7 @@ def build(now,projects,tasks,events,lessons_done,read_cli):
         material=folder+'/mywords-list.md' if kind=='vocabulary' else last
         links=[resource(folder+'/process.md','Lesson guide')]
         if material:links.insert(0,resource(material,'Open material'))
-        sections['Английский'].append(obj('en-'+kind,title,'Английский',folder,links=links,resume=continuation(last)))
+        sections['Английский'].append(obj('en-'+kind,title,'Английский',folder,links=links,**continuation(last)))
     sections['Английский'].append(obj('en-errors','Error review','Английский','Learning/English/review',
         links=[resource('Learning/English/errors.md','Errors to review'),resource('Learning/English/progress.md','Lesson log')]))
     ledger=rows('Learning/Arabic/payments.md')

@@ -1,4 +1,4 @@
-const {Plugin, ItemView, MarkdownRenderChild, MarkdownRenderer, Modal: ObsidianModal, Notice, setIcon, getIconIds, sanitizeHTMLToDom, getFrontMatterInfo, parseYaml, requestUrl} = require("obsidian");
+const {Plugin, ItemView, MarkdownRenderChild, MarkdownRenderer, Modal: ObsidianModal, Notice, Platform, setIcon, getIconIds, sanitizeHTMLToDom, getFrontMatterInfo, parseYaml, requestUrl} = require("obsidian");
 const {execFile} = require("child_process");
 const {promisify} = require("util");
 const {randomUUID} = require("crypto");
@@ -1451,7 +1451,7 @@ class WeekCalendar extends MarkdownRenderChild {
     root.empty();
     const {days}=this.week,first=days[0].date,today=day(Date.now());
     const dateText=(date,opts)=>stamp(date+"T12:00:00Z",opts);
-    const {heading,nav,mountRail}=this.plugin.calendarToolbar(this,root,{btn,setIcon,day,shiftDate});
+    const {heading,nav,mountRail}=this.plugin.calendarToolbar(this,root,{btn,setIcon,day,shiftDate,Notice,Platform});
     if(this.error){
       const error=root.createEl("small",{cls:"wc-error",text:this.error+" "});
       btn(error,"Retry",()=>this.loadRange(this.week.days[0].date,true));
@@ -2578,6 +2578,7 @@ module.exports=class StudyPlugin extends Plugin {
     calendarModule("calendar-resize-overlap.js");
     this.calendarMoves=calendarModule("calendar-move.js");
     this.calendarRange=calendarModule("calendar-range.js");
+    this.calendarLessonMenu=calendarModule("calendar-lesson-resume.js").addMenu;
     this.calendarToolbar=calendarModule("calendar-toolbar.js").render;
     this.calendarMarquee=calendarModule("calendar-marquee.js");
     this.calendarProjection=calendarModule("calendar-projection.js");

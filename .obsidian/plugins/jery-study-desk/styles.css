@@ -1589,6 +1589,9 @@ body.jery-compact-window .workspace-tabs.mod-stacked .workspace-tab-header {
 }
 .wc-nav .wc-view-options button.wc-menu-action:is(:hover,:focus-visible){background:var(--background-modifier-hover)}
 .wc-nav .wc-view-options button.wc-countdown-toggle {height:auto;min-height:1.75rem;line-height:1.25;white-space:normal}
+.wc-lesson-resume[hidden]{display:none}
+.wc-nav .wc-lesson-resume button.wc-menu-action{white-space:normal;height:auto;min-height:1.75rem;line-height:1.25}
+.wc-lesson-resume summary{cursor:pointer;padding:.32rem .55rem}
 .wc-view-options .wc-menu-action[aria-pressed=true]::after{content:"✓";margin-inline-start:auto;color:var(--text-accent)}
 .wc-menu-view{display:grid;gap:.35rem;margin:.18rem 0;padding:.42rem .5rem;border-block:1px solid var(--background-modifier-border)}
 .wc-menu-view label,.wc-menu-zoom{display:flex;align-items:center;gap:.25rem}

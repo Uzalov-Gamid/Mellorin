@@ -1,6 +1,6 @@
 const {randomUUID}=require("node:crypto");
 
-function render(calendar,root,{btn,setIcon,day,shiftDate}){
+function render(calendar,root,{btn,setIcon,day,shiftDate,Notice,Platform}){
   const toolbar=calendar.toolbar=root.createDiv({cls:"wc-toolbar"});
   const period=toolbar.createDiv({cls:"wc-period"});
   const heading=period.createEl("h2",{cls:"wc-period-heading",attr:{id:"wc-period-"+randomUUID()}});
@@ -64,6 +64,7 @@ function render(calendar,root,{btn,setIcon,day,shiftDate}){
   calendar.countdownToggle=action("Show countdowns in calendar",()=>calendar.countdownGrid.toggle());
   calendar.countdownToggle.addClass("wc-countdown-toggle");
   calendar.countdownToggle.setAttr("aria-pressed",String(calendar.countdownGrid.enabled));
+  calendar.plugin.calendarLessonMenu(calendar,menu,{Notice,Platform});
   const view=menu.createDiv({cls:"wc-menu-view"});
   const gap=view.createEl("label",{text:"Free time"});
   const filter=gap.createEl("select",{attr:{"aria-label":"Show free time"}});
