@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Show open retakes as full-width rows in Study & Projects, with available exam details and space for wrapped titles.
+
 ## 0.3.0 — Mellorin for Obsidian
 
 First release of the Obsidian implementation under the Mellorin name. The existing plugin ID is retained so an installed vault keeps its settings and drafts.
