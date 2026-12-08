@@ -451,16 +451,21 @@ function mount(calendar,pane,{setIcon,day,projectName,boardCommand}){
       };
       if(!options.hideDetails){
         const schedule=(record.start||record.end)?(record.occurrences?.[entry?.at]||record.schedule):"";
-        const tags=detailValue(record,"tags").map(tag=>"#"+tag).join(" ");
+        const tags=detailValue(record,"tags"),onBoard=options.mode==="board";
         const meta=line.createSpan({cls:"wc-list-task-meta"});
         if(schedule)meta.createSpan({text:schedule,attr:{title:schedule}});
         const color=week.colors?.[record.pid];
-        if(color){
+        if(color&&!(onBoard&&inProject)){
           const dot=meta.createSpan({cls:"wc-list-dot",attr:{title:projectName(projects[record.pid]),"aria-hidden":"true"}});
           dot.style.backgroundColor=color;
         }
         const excerpt=String(record.body||"").split("\n").find(t=>t.trim());
-        if(excerpt||tags)line.createSpan({cls:"wc-list-task-excerpt",text:[excerpt,tags].filter(Boolean).join(" · ")});
+        if(onBoard){
+          for(const tag of tags)meta.createSpan({cls:"wc-board-tag",text:"#"+tag,attr:{title:"#"+tag}});
+          if(excerpt)line.createSpan({cls:"wc-list-task-excerpt",text:excerpt});
+        }else if(excerpt||tags.length){
+          line.createSpan({cls:"wc-list-task-excerpt",text:[excerpt,tags.map(tag=>"#"+tag).join(" ")].filter(Boolean).join(" · ")});
+        }
       }
       line.onclick=e=>{if(!e.target.closest("button,input"))selectTask(e);};
       focusKey(name,"open/"+record.id);
