@@ -21,6 +21,7 @@ from dashboard.occurrences import local, occurrences
 from dashboard.task_cards import catalogue, schedule, task as task_link
 from dashboard.ticktick_tasks import current_task_rows
 from dashboard.calendar_history import DESKTOP, desktop_inbox
+from dashboard.calendar_extras import read_calendar_extras
 from dashboard.widgets import widget_sections
 from dashboard import study, calendar_plan, college_schedule, sync_history, sleep as sleep_log
 
@@ -496,6 +497,7 @@ def report(now):
     model["tasks"] = catalogue(tasks, projects, events, model)
     model["calendarSchema"] = 1
     model["calendarPickers"] = pickers
+    model.update(read_calendar_extras(pickers.get("inbox"), cache_dir=ROOT / "dashboard/.local/calendar-extras"))
     model["week"] = week_grid(today, now, projects, events, list_colors)
     model["planner"]=dict(candidates=calendar_plan.candidates(tasks,projects),
         windows={d["date"]:calendar_plan.windows(datetime.fromisoformat(d["date"]).date(),now,projects,events,day_data)

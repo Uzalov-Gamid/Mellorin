@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Add Countdown and Focus to the calendar rail. Browse local birthday and countdown cards, run a manual Pomodoro or stopwatch, and view focus history alongside imported TickTick sessions.
 - Edit board sections in place, add tasks within a section, drag cards and columns, and select column widths per list. Double-click a card to open its details in another window.
 - Restore the visible calendar window’s scroll position after Obsidian adopts or reloads its page.
 - Release the expanded calendar when the plugin reloads and restore its position in the same window.

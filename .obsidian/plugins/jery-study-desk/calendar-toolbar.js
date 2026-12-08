@@ -92,6 +92,8 @@ function render(calendar,root,{btn,setIcon,day,shiftDate}){
     });
     calendar.searchButton=tool("Search all tasks","search",()=>calendar.searchOverlay?.toggle());
     calendar.searchButton.setAttr("aria-haspopup","dialog");
+    calendar.countdownButton=tool("Countdown","calendar-heart",()=>calendar.openWorkspacePage("countdown"));
+    calendar.focusButton=tool("Focus","timer",()=>calendar.openWorkspacePage("focus"));
     calendar.fillRailButton=tool("Fill window","maximize",()=>calendar.setExpanded(!calendar.expanded,false));
     calendar.fillRailButton.addClass("wc-rail-fill");
     calendar.updateExpandButton();
