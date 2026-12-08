@@ -1225,7 +1225,10 @@ class WeekCalendar extends MarkdownRenderChild {
             caption.onclick=()=>this.openBlock(column.date,entry.blockId);
           }
           caption.createEl("strong",{text:entry.label});
-          caption.createEl("small",{text:hoursLabel});
+          const time=caption.createEl("small");
+          time.createSpan({text:weekTime(top)});
+          time.createSpan({cls:"wc-time-dash",text:"–"});
+          time.createSpan({text:weekTime(bottom)});
           el.setAttr("aria-labelledby",caption.id);
           const inner=el.createDiv({cls:"wc-zone-events"});
           draw(inner,entry.children,top,bottom-top,captionOffset,bottom);
