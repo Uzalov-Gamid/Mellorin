@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Keep Arrange filters and scroll position when the catalogue refreshes. Empty combinations keep the selected list, tag or priority.
 - Show birthdays and countdowns in the calendar’s all-day row from View Options. Select an event to open its local editor.
 - Keep task drafts, selection and scroll positions when switching between List, Board and Timeline. Guard drafts when their source changes.
 - Preview the overlap in minutes with nearby tasks while extending a timed calendar card.

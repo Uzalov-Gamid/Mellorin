@@ -50,3 +50,79 @@ test("Hide notes includes older snapshots while keeping the tasks in each list",
   assert.deepEqual(visible(false),["a","b","c"]);
   assert.deepEqual(visible(true),["a"]);
 });
+
+test("available groups include the complete directory, task metadata, empty groups and the last choice",()=>{
+  const {groupChoices,preferences}=require("../calendar-arrange");
+  const tasks={a:task("a",{pid:"other",project:"Other",ticktickSnapshot:{tags:["work"]}}),
+    b:task("b",{kind:"NOTE",tags:["study"]}),removed:task("removed",{deleted:true,tags:["deleted"]})};
+  const directory={tags:{empty:{}},projectOrder:["empty","p"]},projects={p:"Personal",empty:"Empty"};
+  const choices=(mode,selected)=>groupChoices(tasks,mode,projects,directory,[],selected).map(([key])=>key);
+  assert.deepEqual(choices("Tag"),["empty","study","work",""]);
+  assert.deepEqual(choices("Tag","temporarily missing"),["empty","study","temporarily missing","work",""]);
+  assert.deepEqual(choices("Priority"),["5","3","1","0"]);
+  assert.deepEqual(choices("List"),["empty","p","other"]);
+  assert.equal(preferences({mode:"old",choices:{Priority:"-1"}}).choices.Priority,null);
+  assert.equal(preferences({choices:{Tag:""}}).choices.Tag,"");
+});
+
+test("Arrange keeps an empty group selected across filters, restores vault settings and preserves focused rows",()=>{
+  const {mount,STORE}=require("../calendar-arrange");
+  const storage=new Map(),app={loadLocalStorage:key=>storage.get(key),saveLocalStorage:(key,value)=>storage.set(key,value)};
+  function fixture(){
+    const doc={activeElement:null,defaultView:{CSS:{supports:()=>false}}};
+    class Node {
+      constructor(tag,opts={},parent=null){
+        this.tag=tag;this.opts=opts;this.textContent=opts.text;this.attrs={...opts.attr};this.children=[];this.dataset={};
+        this.style={setProperty(){}};this.ownerDocument=doc;this.parentElement=parent;this.scrollTop=0;
+      }
+      get childElementCount(){return this.children.length;}
+      createEl(tag,opts){const el=new Node(tag,opts,this);this.children.push(el);return el;}
+      createDiv(opts){return this.createEl("div",opts);}
+      createSpan(opts){return this.createEl("span",opts);}
+      setAttribute(key,value){this.attrs[key]=value;}
+      addEventListener(){}
+      appendText(){}
+      focus(){doc.activeElement=this;}
+      contains(el){for(;el;el=el.parentElement)if(el===this)return true;return false;}
+      empty(){if(this.contains(doc.activeElement))doc.activeElement=null;this.children=[];}
+      replaceChildren(){this.empty();}
+      *walk(){for(const child of this.children){yield child;yield* child.walk();}}
+    }
+    const root=new Node("main"),pane=root.createDiv(),grid=root.createDiv();
+    const tasks={a:task("a",{title:"Study note",tags:["study","work"],priority:5,kind:"NOTE"}),
+      b:task("b",{title:"Other task",tags:["work"],priority:1,end:"2027-01-01"})};
+    const week={projects:{p:"Personal"},colors:{}},calendar={app,tasks,rawTasks:tasks,week,rawWeek:week,
+      plugin:{settings:{}},localModel:{tasks,week,calendarPickers:{tags:{empty:{}}}},selectionController:new AbortController(),
+      taskCheckbox:(line)=>line.createEl("input",{cls:"wc-complete-task"})};
+    const view=mount(calendar,pane,grid,{setIcon(){},day:time=>new Date(time).toISOString().slice(0,10)});view.render();
+    const find=predicate=>[...pane.walk()].find(predicate);
+    const field=label=>find(el=>el.attrs["aria-label"]===label);
+    const mode=name=>find(el=>el.tag==="button"&&el.textContent===name).onclick();
+    const pick=value=>{const el=field("Filter task group");el.value=value;el.onchange();};
+    const search=value=>{const el=field("Search tasks");el.value=value;el.oninput();};
+    const rows=()=>[...pane.walk()].filter(el=>el.opts.cls==="wc-arrange-task");
+    const check=index=>[...pane.walk()].filter(el=>el.opts.attr?.type==="checkbox")[index];
+    return {calendar,doc,view,find,field,mode,pick,search,rows,check};
+  }
+  const f=fixture();f.pick("g:p");f.mode("Tag");f.pick("g:study");
+  const picker=f.field("Filter task group"),firstOption=picker.children[0];
+  f.search("Other");assert.deepEqual(f.rows(),[]);assert.equal(picker.value,"g:study");assert.equal(picker.children[0],firstOption);
+  f.search("");const hide=f.check(0);hide.checked=true;hide.onchange();assert.deepEqual(f.rows(),[]);
+  const flat=f.check(1);flat.checked=true;flat.onchange();
+  f.mode("Priority");f.pick("g:5");assert.deepEqual(f.rows(),[]);
+  const dates=f.field("Task schedule");dates.value="scheduled";dates.onchange();
+  f.mode("Tag");assert.equal(picker.value,"g:study");f.mode("List");assert.equal(picker.value,"g:p");
+  f.mode("Tag");f.pick("g:work");assert.deepEqual(f.rows().map(r=>r.dataset.task),["b"]);
+  const row=f.find(el=>el.opts.cls==="wc-arrange-name");row.focus();
+  const scroll=f.find(el=>el.opts.cls==="wc-arrange-scroll");scroll.scrollTop=73;
+  f.view.render();assert.equal(f.doc.activeElement,row);
+  const updated={...f.calendar.tasks,b:{...f.calendar.tasks.b,title:"New title"}};
+  Object.assign(f.calendar,{tasks:updated,rawTasks:updated,localModel:{...f.calendar.localModel,tasks:updated}});
+  f.view.catalogue();f.view.render();assert.equal(f.doc.activeElement.textContent,"New title");assert.equal(scroll.scrollTop,73);
+  f.search("temporary");f.calendar.arrangeState.recentCompletions.set("a",{record:f.calendar.tasks.a});
+  assert.deepEqual(storage.get(STORE),{mode:"Tag",choices:{Tag:"work",List:"p",Priority:"5"},dates:"scheduled",hideNotes:true,hideHierarchy:true});
+  const second=fixture();assert.equal(second.field("Filter task group").value,"g:work");assert.equal(second.field("Search tasks").value,"");
+  assert.equal(second.calendar.arrangeState.recentCompletions.size,0);assert.equal(second.calendar.arrangeState.filterOpen,false);
+  assert.equal(second.check(0).checked,true);assert.equal(second.check(1).checked,true);
+  second.mode("Priority");assert.equal(second.field("Filter task group").value,"g:5");
+});

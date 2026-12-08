@@ -6,6 +6,40 @@ const {searchText} = require("./task-browser");
 const PRIORITIES = [[5,"High"],[3,"Medium"],[1,"Low"],[0,"No priority"]];
 const DRAG_TYPE = "application/x-mellorin-arrange-task";
 
+const STORE = "jery-calendar-arrange";
+const MODES = ["List","Tag","Priority"];
+const SCHEDULES = [["all","All open tasks"],["undated","No date"],["overdue","Overdue"],
+  ["undated-overdue","No date or overdue"],["scheduled","Scheduled"]];
+
+function preferences(raw) {
+  const mode=MODES.includes(raw?.mode)?raw.mode:"List", choices={};
+  for(const name of MODES){
+    const value=raw?.choices?.[name];
+    choices[name]=typeof value==="string"&&(name!=="Priority"||PRIORITIES.some(([priority])=>String(priority)===value))?value:null;
+  }
+  return {mode,choices,dates:SCHEDULES.some(([value])=>value===raw?.dates)?raw.dates:"all",
+    hideNotes:raw?.hideNotes===true,hideHierarchy:raw?.hideHierarchy===true};
+}
+
+function groupChoices(tasks,mode,projects,directory={},listOrder=[],selected=null,recent){
+  if(mode==="Priority")return PRIORITIES.map(([key,label])=>[String(key),label]);
+  const tag=mode==="Tag", choices=new Map(tag?Object.keys(directory.tags||{}).map(key=>[key,key]):Object.entries(projects));
+  const records=Object.values(tasks);
+  for(const [id,held] of recent||[])if(!tasks[id]?.deleted)records.push(held.record);
+  for(const record of records){
+    if(record.deleted||record.historyOnly)continue;
+    if(tag){for(const key of taskTags(record))choices.set(key,key);}
+    else if(record.pid&&!choices.has(record.pid))choices.set(record.pid,record.project||"Unknown list");
+  }
+  if(tag)choices.set("","No tag");
+  // A partial snapshot can omit a previously chosen list or tag.
+  if(selected!==null&&!choices.has(selected))choices.set(selected,tag?selected:"Unavailable list");
+  if(tag)return [...choices].sort(([a],[b])=>(a==="")-(b==="")||a.localeCompare(b));
+  const order=[...new Set([...listOrder,...(directory.projectOrder||[]),...Object.keys(projects)])];
+  const rank=new Map(order.map((key,index)=>[key,index]));
+  return [...choices].sort(([a,an],[b,bn])=>(rank.get(a)??rank.size)-(rank.get(b)??rank.size)||an.localeCompare(bn));
+}
+
 function taskGroups(tasks, state, projects, listOrder = [], now = Date.now(), midnight) {
   const groups = new Map(), query = searchText(state.query);
   const add = (key, label, record) => {
@@ -83,12 +117,30 @@ function scheduleTarget(record, entry, date, minute, estimate) {
 }
 
 function mount(calendar, pane, viewport, {setIcon, Notice, day}) {
-  const state = calendar.arrangeState ||= {mode:"List",choice:null,dates:"all",query:"",
+  const state = calendar.arrangeState ||= {query:"",
     filterOpen:false,closed:new Set(),closedTasks:new Set(),scroll:0};
+  function restorePreferences(){
+    Object.assign(state,preferences(calendar.app?.loadLocalStorage(STORE)||state));
+    state.choice=state.choices[state.mode];
+  }
+  restorePreferences();
   state.recentCompletions ||= new Map();
+  function change(patch){
+    const saved=preferences(calendar.app?.loadLocalStorage(STORE)||state);
+    if(patch.mode)state.choices={...saved.choices};
+    if(patch.choices){
+      saved.choices={...saved.choices,...patch.choices};
+      state.choices={...state.choices,...patch.choices};
+    }
+    const {choices,...values}=patch;
+    Object.assign(saved,values);Object.assign(state,values);
+    state.choice=state.choices[state.mode];calendar.app?.saveLocalStorage(STORE,saved);
+    draw();
+  }
   const signal = calendar.selectionController.signal;
   const doc = pane.ownerDocument;
-  let tasks = {}, datesWeek, recordsRef, modelRef, filterBox, list, picker, modes, lastContent, moving, movingEntry, movingFromBoard=false, preview, drawnMinute;
+  let tasks = {}, datesWeek, recordsRef, modelRef, weekRef, filterBox, list, picker, modes, lastContent, moving, movingEntry, movingFromBoard=false, preview;
+  let drawn,choiceSources,optionsSignature,rowSources,foldRevision=0;
   const icon = (host, name) => setIcon(host.createSpan({attr:{"aria-hidden":"true"}}),name);
   function button(host,label,glyph,action) {
     const node = host.createEl("button",{cls:"wc-arrange-icon",attr:{type:"button","aria-label":label,title:label}});
@@ -96,8 +148,8 @@ function mount(calendar, pane, viewport, {setIcon, Notice, day}) {
   }
   function loadRecords() {
     const model = calendar.localModel;
-    if (calendar.tasks === recordsRef && model === modelRef) return;
-    recordsRef = calendar.tasks; modelRef = model;
+    if (calendar.tasks === recordsRef && model === modelRef && calendar.week === weekRef) return;
+    recordsRef = calendar.tasks; modelRef = model;weekRef=calendar.week;
     if(!model || calendar.rawWeek===model.week && calendar.rawTasks===model.tasks){
       tasks=calendar.tasks;datesWeek=calendar.week;
     }else{
@@ -114,38 +166,61 @@ function mount(calendar, pane, viewport, {setIcon, Notice, day}) {
     calendar.openCalendarTask({record, entry, anchor, date:record.start || record.end ?
       day(record.start || record.end) : calendar.desk.date || day(Date.now())});
   }
+  function sources(){
+    return [tasks,datesWeek?.projects,datesWeek?.colors,calendar.localModel?.calendarPickers,calendar.plugin.settings?.plugin?.listOrder];
+  }
+  const same=(left,right)=>left&&left.length===right.length&&left.every((value,index)=>value===right[index]);
+  function moment(now){return state.dates.includes("overdue")?Math.floor(now/60000):null;}
   function draw() {
-    const oldScroll = state.scroll;
-    const focused=doc.activeElement?.matches(".wc-complete-task") && doc.activeElement.closest(".wc-arrange-task")?.dataset.task;
-    list.empty();
+    const now=Date.now(),inputs=sources(),[,projects={},colors={},directory,order]=inputs;
+    drawn=[...inputs,moment(now)];
+    const active=doc.activeElement,focusKey=list.contains(active)?active.dataset.arrangeFocus:null;
+    const oldScroll=list.childElementCount?list.scrollTop:state.scroll;
     for (const tab of modes.children) tab.setAttribute("aria-pressed",String(tab.textContent === state.mode));
-    const now=Date.now();
-    const groups = taskGroups(tasks,state,calendar.week.projects,calendar.plugin.settings?.plugin?.listOrder,now,wallTime(day(now),"00:00"));
-    const allLabel = {List:"All Lists",Tag:"All Tags",Priority:"All Priorities"}[state.mode];
-    picker.replaceChildren();
-    picker.createEl("option",{text:allLabel,attr:{value:"*"}});
-    const choices=new Map(groups.map(g=>[g.key,g.label]));
-    if(state.mode==="List"){
-      for(const [pid,label] of Object.entries(calendar.week.projects))if(!choices.has(pid))choices.set(pid,label);
+    const groups=taskGroups(tasks,state,projects,order,now,wallTime(day(now),"00:00"));
+    const next=[tasks,projects,directory,order,state.mode,state.choice,state.recentCompletions.size];
+    if(!same(choiceSources,next)){
+      choiceSources=next;
+      const choices=groupChoices(tasks,state.mode,projects,directory,order,state.choice,state.recentCompletions);
+      const signature=JSON.stringify([state.mode,choices]);
+      if(signature!==optionsSignature){
+        picker.replaceChildren();
+        const allLabel={List:"All Lists",Tag:"All Tags",Priority:"All Priorities"}[state.mode];
+        picker.createEl("option",{text:allLabel,attr:{value:"*"}});
+        for(const [key,label] of choices)picker.createEl("option",{text:label,attr:{value:"g:"+key}});
+        optionsSignature=signature;
+      }
     }
-    for (const [key,label] of choices) picker.createEl("option",{text:label,attr:{value:"g:"+key}});
-    picker.value = state.choice === null ? "*" : "g:"+state.choice;
-    if (!picker.selectedOptions.length) {state.choice=null;picker.value="*";}
-    const visible=groups.filter(group=>state.choice===null || state.choice===group.key);
+    picker.value=state.choice===null?"*":"g:"+state.choice;
+    const visible=groups.filter(group=>state.choice===null||state.choice===group.key);
+    const rows=[state.mode,state.hideHierarchy,foldRevision,colors,state.recentCompletions.size];
+    for(const group of visible){
+      rows.push(group.key,group.label,group.rows.length);
+      for(const row of group.rows)rows.push(row);
+    }
+    if(same(rowSources,rows))return;
+    rowSources=rows;list.empty();
+    const focusTargets=new Map();
+    function target(element,groupKey,action,id){
+      if(!element)return;
+      const key=JSON.stringify([groupKey,action,id]);
+      element.dataset.arrangeFocus=key;focusTargets.set(key,element);
+    }
     for (const group of visible) {
       const groupKey = JSON.stringify([state.mode,group.key]);
       const close = state.closed.has(groupKey);
       const heading = list.createEl("button",{cls:"wc-arrange-group",attr:{type:"button","aria-expanded":String(!close)}});
       icon(heading,close?"chevron-right":"chevron-down");
       heading.createSpan({text:group.label});heading.createEl("small",{text:String(group.rows.length)});
-      heading.onclick = ()=>{if(close)state.closed.delete(groupKey);else state.closed.add(groupKey);draw();};
+      target(heading,groupKey,"group");
+      heading.onclick = ()=>{if(close)state.closed.delete(groupKey);else state.closed.add(groupKey);foldRevision++;draw();};
       if (close) continue;
       function row(node,depth) {
         const {record,children} = node;
         const line = list.createDiv({cls:"wc-arrange-task"});
         line.dataset.task = record.id;
         line.style.setProperty("--arrange-depth",String(Math.min(depth,6)));
-        const color = calendar.week.colors?.[record.pid] || record.listColor;
+        const color = colors[record.pid] || record.listColor;
         if(color && doc.defaultView.CSS.supports("color",color))line.style.setProperty("--wc-color",color);
         const held=state.recentCompletions.get(record.id);
         const entry=held?.entry||occurrence(record);
@@ -160,13 +235,14 @@ function mount(calendar, pane, viewport, {setIcon, Notice, day}) {
           }
         });
         const name = line.createEl("button",{cls:"wc-arrange-name",text:record.title,attr:{type:"button",title:record.title}});
+        target(checkbox,groupKey,"check",record.id);target(name,groupKey,"open",record.id);
         name.draggable = !checkbox?.checked;name.onclick = ()=>open(record,name,entry);
         if (children.length) {
           const key = JSON.stringify([groupKey,record.id]), collapsed = state.closedTasks.has(key);
           const toggle = button(line,(collapsed?"Expand ":"Collapse ")+record.title,collapsed?"chevron-right":"chevron-down",()=>{
-            if(collapsed)state.closedTasks.delete(key);else state.closedTasks.add(key);draw();
+            if(collapsed)state.closedTasks.delete(key);else state.closedTasks.add(key);foldRevision++;draw();
           });
-          toggle.setAttribute("aria-expanded",String(!collapsed));
+          target(toggle,groupKey,"children",record.id);toggle.setAttribute("aria-expanded",String(!collapsed));
           if(!collapsed)children.forEach(child=>row(child,depth+1));
         }
       }
@@ -174,17 +250,18 @@ function mount(calendar, pane, viewport, {setIcon, Notice, day}) {
     }
     if(!visible.length)list.createEl("p",{cls:"wc-arrange-empty",text:"No matching tasks"});
     list.scrollTop=oldScroll;
-    if(focused)list.querySelector('[data-task="'+doc.defaultView.CSS.escape(focused)+'"] .wc-complete-task')?.focus({preventScroll:true});
+    if(focusKey){
+      const [group,action,id]=JSON.parse(focusKey);
+      const fallback=focusTargets.get(JSON.stringify([group,"open",id]))||focusTargets.get(JSON.stringify([group,"group",null]));
+      (focusTargets.get(focusKey)||fallback||picker).focus({preventScroll:true});
+    }
   }
   function render() {
     if (pane.hidden) return;
-    const previous = tasks;
     loadRecords();
-    const minute=state.dates.includes("overdue")?Math.floor(Date.now()/60000):null;
-    if (lastContent && previous === tasks && drawnMinute===minute) return;
-    drawnMinute=minute;
+    if(lastContent&&same(drawn,[...sources(),moment(Date.now())]))return;
     if (!lastContent) {
-      pane.empty();
+      restorePreferences();pane.empty();
       const header = pane.createDiv({cls:"wc-arrange-header"});
       header.createEl("strong",{text:"Arrange tasks"});
       const addNote = button(header,"New note","file-plus",()=>calendar.openCalendarTask({
@@ -199,30 +276,30 @@ function mount(calendar, pane, viewport, {setIcon, Notice, day}) {
       filter.setAttribute("aria-expanded",String(state.filterOpen));
       button(header,"Close Arrange tasks","x",()=>{calendar.toggleArrange();calendar.arrangeButton?.focus();});
       modes = pane.createDiv({cls:"wc-arrange-modes",attr:{role:"group","aria-label":"Group tasks by"}});
-      for (const mode of ["List","Tag","Priority"]) {
+      for (const mode of MODES) {
         const tab = modes.createEl("button",{text:mode,attr:{type:"button"}});
-        tab.onclick = ()=>{state.mode=mode;state.choice=null;draw();};
+        tab.onclick=()=>{if(mode!==state.mode)change({mode});};
       }
       filterBox = pane.createDiv({cls:"wc-arrange-filters"});filterBox.hidden=!state.filterOpen;
       const query=filterBox.createEl("input",{attr:{type:"search",placeholder:"Search tasks","aria-label":"Search tasks"}});
       query.value=state.query;query.oninput=()=>{state.query=query.value;draw();};
       const dates=filterBox.createEl("select",{attr:{"aria-label":"Task schedule"}});
-      for(const [value,text] of [["all","All open tasks"],["undated","No date"],["overdue","Overdue"],["undated-overdue","No date or overdue"],["scheduled","Scheduled"]])
+      for(const [value,text] of SCHEDULES)
         dates.createEl("option",{text,attr:{value}});
-      dates.value=state.dates;dates.onchange=()=>{state.dates=dates.value;draw();};
+      dates.value=state.dates;dates.onchange=()=>change({dates:dates.value});
       const visibility=filterBox.createEl("label",{cls:"wc-arrange-hide-notes"});
       const hide=visibility.createEl("input",{attr:{type:"checkbox"}});
       hide.checked=!!state.hideNotes;visibility.appendText("Hide notes");
-      hide.onchange=()=>{state.hideNotes=hide.checked;draw();};
+      hide.onchange=()=>change({hideNotes:hide.checked});
       const hierarchy=filterBox.createEl("label",{cls:"wc-arrange-hide-notes"});
       const flat=hierarchy.createEl("input",{attr:{type:"checkbox"}});
       flat.checked=!!state.hideHierarchy;hierarchy.appendText("Hide task hierarchy");
-      flat.onchange=()=>{state.hideHierarchy=flat.checked;draw();};
+      flat.onchange=()=>change({hideHierarchy:flat.checked});
       picker=pane.createEl("select",{cls:"wc-arrange-picker",attr:{"aria-label":"Filter task group"}});
-      picker.onchange=()=>{state.choice=picker.value==="*"?null:picker.value.slice(2);draw();};
+      picker.onchange=()=>change({choices:{[state.mode]:picker.value==="*"?null:picker.value.slice(2)}});
       list=pane.createDiv({cls:"wc-arrange-scroll"});
       list.onscroll=()=>{state.scroll=list.scrollTop;};
-      lastContent=true;
+      choiceSources=null;optionsSignature=null;rowSources=null;lastContent=true;
     }
     draw();
   }
@@ -293,7 +370,7 @@ function mount(calendar, pane, viewport, {setIcon, Notice, day}) {
   },{signal});
   signal.addEventListener("abort",endDrag,{once:true});
   return {render,open,occurrence,catalogue(){loadRecords();return {tasks,week:datesWeek};},
-    clearRecent(){state.recentCompletions.clear();recordsRef=undefined;modelRef=undefined;lastContent=false;}};
+    clearRecent(){state.recentCompletions.clear();state.query="";state.filterOpen=false;recordsRef=undefined;modelRef=undefined;lastContent=false;}};
 }
 
-module.exports={mount,taskGroups,taskTree,scheduleTarget};
+module.exports={STORE,mount,preferences,groupChoices,taskGroups,taskTree,scheduleTarget};
