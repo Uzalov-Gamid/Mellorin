@@ -287,3 +287,26 @@ test("card context edits preserve undated tasks, check the destination, and pass
   assert.equal(calls[1][3],entry);assert.equal(calls[1][4].series,true);
   await changeCard(calendar,"undated",null,{priority:0});assert.equal(calls.length,2);
 });
+
+test("closing the active Board task returns to its source leaf without taking focus from another task or application",async()=>{
+  for(const [active,foreground] of [[true,true],[true,false],[false,true]]){
+    const events=new Map(),restored=[],focused=[],targetWindow=new EventTarget();
+    const card={isConnected:true,focus:()=>focused.push("card"),closest:()=>({dataset:{task:"sample"}})};
+    const sourceDoc={activeElement:card,hasFocus:()=>false,defaultView:{focus:()=>focused.push("window")}};
+    const source={view:{containerEl:{ownerDocument:sourceDoc,isConnected:true}}};
+    const panel={ownerDocument:sourceDoc,isConnected:true},other={};
+    const targetDoc={defaultView:targetWindow,hasFocus:()=>foreground};
+    const leaf={view:{getState:()=>({}),getViewType:()=>"jery-task-detail",containerEl:{ownerDocument:targetDoc}},
+      setViewState:async()=>{}};
+    const workspace={activeLeaf:source,containerEl:{ownerDocument:{hasFocus:()=>false}},getLeavesOfType:()=>[],
+      getLeaf:()=>leaf,revealLeaf:async selected=>{workspace.activeLeaf=selected;},
+      setActiveLeaf:(selected,options)=>restored.push([selected,options]),
+      on:(event,fn)=>{events.set(event,fn);return event;},offref:event=>events.delete(event)};
+    await board.openTaskWindow({app:{workspace},panel},task("sample"));
+    if(!active)workspace.activeLeaf=other;
+    events.get("window-close")(null,targetWindow);await Promise.resolve();
+    assert.deepEqual(restored,active?[[source,{focus:false}]]:[]);
+    assert.deepEqual(focused,active&&foreground?["window","card"]:[]);
+    assert.equal(events.size,0);
+  }
+});

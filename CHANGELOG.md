@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Return to the originating calendar window when its separate task card closes.
 - Open task search with Command-F or Control-F while the calendar has focus. Escape returns to the row that opened it.
 - Browse dates already in the local snapshot without starting a background command. Day and Multi-Day keep their position when the snapshot updates.
 - Keep Arrange filters and scroll position when the catalogue refreshes. Empty combinations keep the selected list, tag or priority.

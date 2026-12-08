@@ -453,12 +453,43 @@ function renderBoard(feed,{columns,state,calendar,iconButton,drawRow,projectId,d
 
 const openingWindows=new WeakMap();
 const TASK_VIEW="jery-task-detail";
+const returnRoutes=new WeakMap();
+function rememberWindowOrigin(workspace,leaf,origin){
+  const taskDoc=leaf.view.containerEl.ownerDocument;
+  if(!origin||origin.panel.ownerDocument===taskDoc)return;
+  const previous=returnRoutes.get(leaf);
+  if(previous){previous.origin=origin;return;}
+  const route={origin};returnRoutes.set(leaf,route);
+  const win=taskDoc.defaultView;
+  function cleanup(){workspace.offref(ref);returnRoutes.delete(leaf);win.removeEventListener("unload",cleanup);}
+  const ref=workspace.on("window-close",(_parent,closed)=>{
+    if(closed!==win)return;
+    cleanup();
+    if(workspace.activeLeaf!==leaf||leaf.view.getViewType()!==TASK_VIEW)return;
+    const {source,panel,anchor,id}=route.origin;
+    const foreground=taskDoc.hasFocus()||panel.ownerDocument.hasFocus()||workspace.containerEl.ownerDocument.hasFocus();
+    // Obsidian selects its main leaf synchronously when a secondary window closes.
+    queueMicrotask(()=>{
+      if(!source.view.containerEl.isConnected||!panel.isConnected)return;
+      workspace.setActiveLeaf(source,{focus:false});
+      if(!foreground)return;
+      panel.ownerDocument.defaultView.focus();
+      const target=anchor?.isConnected?anchor:panel.querySelector('[data-task="'+panel.ownerDocument.defaultView.CSS.escape(id)+'"] .wc-list-task-name');
+      target?.focus({preventScroll:true});
+    });
+  });
+  win.addEventListener("unload",cleanup,{once:true});
+}
 async function openTaskWindow(calendar,record,entry){
   const app=calendar.app,workspace=app.workspace,at=entry?.at?String(entry.at):"";
   let opening=openingWindows.get(app);
   if(!opening){opening=new Map();openingWindows.set(app,opening);}
   const key=record.id+"/"+at;
-  if(opening.has(key))return opening.get(key);
+  const panel=calendar.panel;
+  const source=calendar.fillLeaf||calendar.owningCalendarLeaf?.()||workspace.activeLeaf;
+  const focused=panel?.ownerDocument.activeElement;
+  const anchor=focused?.closest(".wc-list-task")?.dataset.task===record.id?focused:null;
+  const origin=panel&&source?.view.containerEl.ownerDocument===panel.ownerDocument?{source,panel,id:record.id,anchor}:null;
   const open=async()=>{
     const primary=workspace.containerEl.ownerDocument;
     const existing=workspace.getLeavesOfType(TASK_VIEW).find(leaf=>{
@@ -474,8 +505,11 @@ async function openTaskWindow(calendar,record,entry){
       await workspace.revealLeaf(leaf);return leaf;
     }catch(error){leaf.detach();throw error;}
   };
-  const pending=open();opening.set(key,pending);
-  try{return await pending;}finally{opening.delete(key);}
+  const pending=opening.get(key)||open();opening.set(key,pending);
+  try{
+    const leaf=await pending;
+    rememberWindowOrigin(workspace,leaf,origin);return leaf;
+  }finally{if(opening.get(key)===pending)opening.delete(key);}
 }
 function renderTaskChildren(root,record,tasks,leaf){
   const related=Object.values(tasks).filter(r=>r.pid===record.pid&&!r.deleted&&!r.historyOnly);
