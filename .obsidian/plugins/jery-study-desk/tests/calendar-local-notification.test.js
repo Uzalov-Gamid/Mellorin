@@ -11,6 +11,7 @@ const source = fs.readFileSync(require.resolve("../main.js"), "utf8");
 function renderer() {
   const obsidian = Object.fromEntries(["Plugin", "ItemView", "MarkdownRenderChild", "Modal", "Notice"]
     .map(name => [name, class {}]));
+  obsidian.setIcon=(element,name)=>{element.icon=name;};
   // The main document can receive zero animation frames while a separate window is in full screen.
   const background = {requestAnimationFrame: () => 1};
   const {Calendar, Plugin} = vm.runInNewContext(source + "\n({Calendar:WeekCalendar,Plugin:module.exports})", {
@@ -60,4 +61,44 @@ test("data wins over status and cancelling a pending notification silences it",a
   plugin.notifyCalendarChange("data");plugin.pendingCalendarChange=null;
   await Promise.resolve();
   assert.equal(changes.length,2);
+});
+
+test("a conflict marks the task title and keeps its accessible explanation outside the free-time preview",()=>{
+  const {Calendar}=renderer(),calendar=Object.create(Calendar.prototype);
+  const record={id:"class",pid:"college",status:0,title:"Practical Training",project:"College"};
+  calendar.week={colors:{}};calendar.tasks={class:record};calendar.selectableEntries=new WeakMap();
+  function element({cls,attr={}}={}){
+    return {cls,attr,children:[],dataset:{},
+      createEl(_tag,opts){const el=element(opts);this.children.push(el);return el;},
+      createSpan(opts){return this.createEl("span",opts);},
+      append(text){this.children.push(text);},
+      hasClass(name){return this.cls===name;},
+      setAttribute(key,value){this.attr[key]=value;}
+    };
+  }
+  function draw(localStatus){
+    return calendar.eventButton(element(),{id:"class",start:940,end:1030,at:"1800000000",localStatus});
+  }
+  const task=draw("conflict"),title=task.children[0];
+  assert.equal(task.cls,"wc-event");
+  assert.equal(task.dataset.sync,"conflict");
+  assert.match(task.attr["aria-description"],/Needs review/);
+  assert.equal(title.cls,"wc-title");
+  assert.equal(title.children[0].icon,"triangle-alert");
+  assert.equal(title.children[0].attr["aria-hidden"],"true");
+  assert.equal(title.children[1],record.title);
+  assert.deepEqual(draw("pending").children[0].children,[record.title]);
+  assert.deepEqual(draw().children[0].children,[record.title]);
+});
+
+test("the unchanged time slot repaints when the record enters or leaves sync conflict",()=>{
+  const {Calendar}=renderer(),calendar=Object.create(Calendar.prototype);
+  const record={id:"class",pid:"college",status:0,title:"Practical Training"};
+  const column={date:"2026-12-08",entries:[{id:"class",at:"1800000000",start:940,end:1030}],zones:[],gaps:[]};
+  const paints=[];
+  const parts={meta:{textContent:""},count:{textContent:"0"},lane:{empty(){}},list:{empty(){}}};
+  Object.assign(calendar,{week:{colors:{}},tasks:{class:record},drawTimed:()=>paints.push(record.localStatus),paintPrayerMarks(){}});
+  const draw=()=>calendar.paintColumn(parts,column,"2026-12-09");
+  draw();record.localStatus="conflict";draw();draw();delete record.localStatus;draw();
+  assert.deepEqual(paints,[undefined,"conflict",undefined]);
 });

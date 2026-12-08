@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Indicate a task sync conflict with a small warning beside its title. Keep the dashed outline for the selected free-time window.
 - Show a block’s name and time directly on its tint. Use clear space in adjoining lanes for the time range while keeping parallel tasks clickable.
 - Open task lists as a workspace with list, board and timeline views. Respect saved list modes and section order, including empty board columns. Select a task to view or edit it beside the list.
 - Search tasks, notes, lists and tags from a centered search window. Return to the same calendar or list when it closes.

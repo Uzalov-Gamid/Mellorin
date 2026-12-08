@@ -1654,7 +1654,8 @@ body.jery-compact-window .workspace-tabs.mod-stacked .workspace-tab-header {
 .wc-queue-entry {padding:.6rem 0;border-top:1px solid var(--background-modifier-border)}
 .wc-queue-entry small {margin-inline-start:.65rem;color:var(--text-muted)}
 .wc-queue-entry p {margin:.35rem 0}
-.wc-calendar button.wc-event[data-sync="conflict"] {outline:1px dashed var(--text-error)}
+.wc-event .wc-sync-warning {display:inline-flex;vertical-align:-.08em;margin-inline-end:.25em;color:var(--text-error);pointer-events:none}
+.wc-event .wc-sync-warning svg {display:block;width:.85em;height:.85em}
 
 .wc-sync-row,.wc-sync-actions {display:flex;align-items:center;justify-content:space-between;gap:.5rem;flex-wrap:wrap}
 .wc-sync-actions {justify-content:flex-end}

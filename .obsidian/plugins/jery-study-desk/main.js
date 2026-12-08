@@ -1136,7 +1136,7 @@ class WeekCalendar extends MarkdownRenderChild {
     if(parts.meta.textContent!==meta)parts.meta.setText(meta);
     const fields=e=>{
       const t=this.tasks[e.id];
-      return [e.id,e.at,e.start,e.end,e.sourceAt,e.occurrenceMinutes,e.completed,e.historyOnly,t.historyOnly,e.localStatus,!!t.seriesEditPending,t.title,t.status,t.deleted,t.kind||t.ticktickSnapshot?.kind,t.priority,t.project,t.pid,t.desktopPid,
+      return [e.id,e.at,e.start,e.end,e.sourceAt,e.occurrenceMinutes,e.completed,e.historyOnly,t.historyOnly,e.localStatus,t.localStatus,!!t.seriesEditPending,t.title,t.status,t.deleted,t.kind||t.ticktickSnapshot?.kind,t.priority,t.project,t.pid,t.desktopPid,
         this.week.colors[t.pid],taskSchedule(t,e.at),!!(t.start||t.end)];
     };
     const all=column.entries.filter(e=>e.allDay);
@@ -1331,9 +1331,11 @@ class WeekCalendar extends MarkdownRenderChild {
     const detail=[schedule,record.priorityLabel,projectName(record.project)].filter(Boolean).join(" · ");
     const color=this.week.colors[record.pid];
     if(color&&CSS.supports("color",color))el.style.setProperty("--wc-color",color);
-    el.createSpan({cls:"wc-title",text:record.title});
-    el.createEl("small",{text:entry.allDay?"All day":weekTime(entry.start)+(entry.end>entry.start?"–"+weekTime(entry.end):"")});
     const local=entry.localStatus||(record.localStatus==="local"?null:record.localStatus);
+    const title=el.createSpan({cls:"wc-title"});
+    if(local==="conflict")setIcon(title.createSpan({cls:"wc-sync-warning",attr:{"aria-hidden":"true"}}),"triangle-alert");
+    title.append(record.title);
+    el.createEl("small",{text:entry.allDay?"All day":weekTime(entry.start)+(entry.end>entry.start?"–"+weekTime(entry.end):"")});
     if(local){el.dataset.sync=local;el.title=detail+" · "+({local:"Local only",conflict:"Needs review",pending:"Saved on Mac",sending:"Sync",sent:"Sent to TickTick"}[local]||local);}
     el.setAttribute("aria-description",el.title||detail);
     if(record.status===2||entry.completed)el.addClass("wc-completed");
