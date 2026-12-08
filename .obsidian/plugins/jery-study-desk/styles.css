@@ -132,7 +132,14 @@
 .wc-zone-events > .wc-zone {border-radius:3px}
 .wc-zone-name{position:absolute;inset:var(--wc-caption-offset) 2px auto 3px;z-index:1;height:var(--wc-zone-head);box-sizing:border-box;
   display:flex;flex-wrap:wrap;align-content:flex-start;align-items:center;gap:0 .35rem;padding:0 .28rem;overflow:hidden;white-space:nowrap;pointer-events:auto;
-  background:color-mix(in srgb,var(--wc-zone-color) 13%,var(--wc-surface));color:color-mix(in srgb,var(--wc-zone-color) 62%,var(--text-normal))}
+  line-height:var(--wc-zone-head);background:transparent;color:color-mix(in srgb,var(--wc-zone-color) 62%,var(--text-normal))}
+/* Let the caption borrow clear lanes while its tasks stay clipped to their own lane. */
+.wc-day > .wc-zone-roomy {overflow:visible}
+.wc-zone-roomy > .wc-zone-events {overflow:clip}
+.wc-calendar .wc-zone-roomy > .wc-roomy-caption {
+  inset-inline-end:auto;width:max-content;
+  max-width:calc(100% - 5px + var(--wc-caption-extra,0) * (100% + 4px));
+}
 /* Keep a single visible line. The time moves below the clip only if the whole range cannot fit beside the name. */
 .wc-zone-name > :is(strong,small){flex:none;block-size:var(--wc-zone-head);line-height:var(--wc-zone-head)}
 .wc-zone-name strong{max-inline-size:100%;font-size:.72rem;font-weight:650}.wc-zone-name small{font-size:.63rem}
@@ -207,6 +214,8 @@ body.mod-macos .wc-expanded{--wc-window-controls-inset:var(--frame-left-space,80
 .wc-body[data-step="60"] :is(.wc-first-quarter,.wc-first-half-hour),
 .wc-body[data-step="30"] .wc-first-quarter {
   & > .wc-zone-name {inset-inline-start:auto;width:32%;}
+  & > .wc-roomy-caption {inset-inline-start:68%;inset-inline-end:auto;width:max-content;
+    max-width:calc(32% - 2px + var(--wc-caption-extra,0) * (100% + 4px))}
   & > .wc-zone-events {inset-inline-end:33%;}
   & > .wc-zone-events > button.wc-event,
   & > .wc-zone-events > .wc-host > button.wc-event {padding-block-start:var(--wc-task-padding);}
@@ -1892,9 +1901,9 @@ body.jery-compact-window .workspace-tabs.mod-stacked .workspace-tab-header {
 }
 
 .wc-calendar .wc-zone button.wc-zone-name {
-  cursor:inherit;width:calc(100% - 5px);min-height:0;height:var(--wc-zone-head);
+  cursor:inherit;min-height:0;height:var(--wc-zone-head);
   justify-content:flex-start;border:0;border-radius:0;box-shadow:none;
-  background:color-mix(in srgb,var(--wc-zone-color) 13%,var(--wc-surface));
+  background:transparent;
   color:color-mix(in srgb,var(--wc-zone-color) 62%,var(--text-normal));
 }
 .wc-calendar .wc-zone-name :is(strong,small) {color:inherit}

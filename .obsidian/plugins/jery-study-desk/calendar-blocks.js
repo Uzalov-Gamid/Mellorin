@@ -114,6 +114,17 @@ function backdropBands(layout) {
   return bands;
 }
 
+// A block can use a neighbouring lane for its caption until the next event in that lane starts.
+function captionClearance(layout, slot) {
+  const room = Array(slot.lanes - slot.lane - 1).fill(slot.bottom - slot.top);
+  for (const other of layout) {
+    const index = other.lane - slot.lane - 1;
+    if (index < 0 || index >= room.length || other.bottom <= slot.top || other.top >= slot.bottom) continue;
+    room[index] = Math.min(room[index], Math.max(0, other.top - slot.top));
+  }
+  return room;
+}
+
 function blockContents(zone) {
   const zones = [], entries = [];
   function visit(node) {
@@ -304,4 +315,4 @@ function editor({Modal, btn, Notice, projectName, weekTime, randomUUID, setIcon}
   };
 }
 
-module.exports = {CHANGED, read, write, settleFrames, project, timedTree, backdropBands, moveBlock, editor};
+module.exports = {CHANGED, read, write, settleFrames, project, timedTree, backdropBands, captionClearance, moveBlock, editor};

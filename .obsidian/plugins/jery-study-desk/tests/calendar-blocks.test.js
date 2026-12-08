@@ -105,3 +105,14 @@ test("only simultaneous root blocks share their intersecting minutes, including 
     [60,75,0,2,"B"], [60,75,1,2,"C"], [75,90,0,1,"C"], [1425,1440,0,1,"Closing"]
   ]);
 });
+
+test("block captions can borrow only the clear part of consecutive lanes to their right", () => {
+  const {captionClearance} = require("../calendar-blocks");
+  const block = {top:600, bottom:810, lane:0, lanes:4};
+  const slots = [block,
+    {top:500, bottom:600, lane:1}, {top:610, bottom:720, lane:1},
+    {top:820, bottom:900, lane:1}, {top:630, bottom:640, lane:1},
+    {top:595, bottom:620, lane:2}];
+  assert.deepEqual(captionClearance(slots, block), [10, 0, 210]);
+  assert.deepEqual(captionClearance(slots, {...block, lane:3}), []);
+});

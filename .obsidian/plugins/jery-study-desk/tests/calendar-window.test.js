@@ -66,3 +66,17 @@ test("Fill window keeps geometry, scroll and window controls local to the origin
   assert.equal(vp.scrollTop,510);assert.equal(classes.has("wc-expanded"),false);
   assert.deepEqual(observed,[true,false]);assert.equal(escape(),false);
 });
+
+test("a block caption gives a neighbouring lane back when zoom brings its task into the header",()=>{
+  let zoom=126;
+  const caption={clearMinutes:[10,0,40],style:{setProperty(key,value){this[key]=value;}}};
+  const container={querySelectorAll:()=>[caption],ownerDocument:{defaultView:{getComputedStyle:()=>({
+    height:"19.55px",getPropertyValue:()=>zoom+"px"
+  })}}};
+  const calendar=Object.create(Calendar.prototype);
+  calendar.sizeBlockCaptions(container);
+  assert.equal(caption.style["--wc-caption-extra"],"1");
+  zoom=48;
+  calendar.sizeBlockCaptions(container);
+  assert.equal(caption.style["--wc-caption-extra"],"0");
+});
