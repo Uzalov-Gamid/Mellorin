@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Refresh the TickTick snapshot embedded in dashboard.md. Run on request."""
+import fcntl
 import json
 import os
 import re
@@ -23,6 +24,7 @@ from dashboard.ticktick_tasks import current_task_rows
 from dashboard.calendar_history import DESKTOP, desktop_inbox
 from dashboard.calendar_extras import read_calendar_extras
 from dashboard.widgets import widget_sections
+from dashboard.overview import finance_card
 from dashboard import study, calendar_plan, college_schedule, sync_history, sleep as sleep_log
 
 ROOT = Path(__file__).resolve().parent
@@ -527,8 +529,42 @@ def write_snapshot(path, content):
     os.replace(out.name, path)
 
 
+# Generated Balance contains no nested sections. Restrict replacement to the
+# Overview heading so a local refresh preserves every other byte of the snapshot.
+OVERVIEW = re.compile(r"^## Overview\r?\n.*?(?=^## |\Z)", re.M | re.S)
+BALANCE = re.compile(r'<section class="dash-card shade-finance"><h3>Balance</h3>(?:(?!</?section\b).)*</section>', re.S)
+
+
+def write_dashboard(today, content=None):
+    """Update an existing Balance, or publish a complete snapshot with the latest balance."""
+    snapshot = ROOT / "dashboard-week.md"
+    registry = ROOT.parent / "Me/subscriptions.md"
+    local = ROOT / "dashboard/.local"
+    local.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with (local / "dashboard-week.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        local_only = content is None
+        if local_only:
+            if not snapshot.is_file() or not registry.is_file():
+                return False
+            content = snapshot.read_bytes().decode("utf-8")
+        overview = OVERVIEW.search(content)
+        balance = BALANCE.search(content, *overview.span()) if overview else None
+        if balance and registry.is_file():
+            updated = finance_card(registry.read_text(encoding="utf-8"), today)
+            if local_only and updated == balance[0]:
+                return False
+            content = content[:balance.start()] + updated + content[balance.end():]
+        elif local_only:
+            return False
+        write_snapshot(snapshot, content)
+        return True
+
+
 def run():
-    if len(sys.argv)==3 and sys.argv[1]=="plan-book":
+    if sys.argv[1:] == ["finance"]:
+        print(json.dumps({"updated": write_dashboard(datetime.now(MOSCOW).date())}))
+    elif len(sys.argv)==3 and sys.argv[1]=="plan-book":
         try: result=calendar_plan.book(json.loads(sys.argv[2]),calendar,day_data,read_cli,MOSCOW)
         except (ValueError,KeyError,subprocess.SubprocessError,OSError) as exc:
             sys.exit(str(exc) if isinstance(exc,ValueError) else "TickTick did not confirm the time. Refresh the calendar.")
@@ -583,9 +619,11 @@ def run():
             sys.exit(message)
         print(json.dumps(result, ensure_ascii=False))
     else:
-        model, content = report(datetime.now(MOSCOW).replace(second=0, microsecond=0))
+        now = datetime.now(MOSCOW).replace(second=0, microsecond=0)
+        write_dashboard(now.date())
+        model, content = report(now)
         write_snapshot(study.MODEL, json.dumps(model, ensure_ascii=False, indent=2))
-        write_snapshot(ROOT / "dashboard-week.md", content)
+        write_dashboard(datetime.now(MOSCOW).date(), content)
         print("Dashboard refreshed.")
 
 ORIGIN = os.environ.get("JERY_SYNC_ORIGIN", "external")
