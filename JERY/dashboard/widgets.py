@@ -208,10 +208,8 @@ def widget_sections(now, projects, tasks, events, gaps_by_day, done_dates, lesso
                       ' · '.join(filter(None, (link(f'https://github.com/{REPO}/issues','GitHub Issues') if REPO else '', link(setting('projects.controlUrl'),'Project dashboard') if setting('projects.controlUrl') else ''))),'lilac'))
 
     sub = text('Me/subscriptions.md')
-    sub_sum = re.search(r'≈\s*([\d ]+)\s*₽/мес', sub)
     from .overview import overview
-    snapshot = overview(now, gaps, free, window, window_label, model, tasks, assigned,
-                        sub, '≈ '+sub_sum[1].strip() if sub_sum else '')
+    snapshot = overview(now, gaps, free, window, window_label, model, tasks, assigned, sub)
     snapshot += '<section class="dash-card shade-mint ov-week"><h3>Free Time · Next 7 Days</h3>'+week+'</section>'
     return {'Overview':snapshot, 'Weekly timeline':week, 'Find a slot':grid(windows_cards),
             'Four goals':grid(goals_cards), 'Study and projects':grid(work_cards),
