@@ -71,15 +71,16 @@ test("Fill window keeps geometry, scroll and window controls local to the origin
 
 test("a block caption gives a neighbouring lane back when zoom brings its task into the header",()=>{
   let zoom=126;
-  const caption={clearMinutes:[10,0,40],style:{setProperty(key,value){this[key]=value;}}};
+  const {sizeCaptions}=require("../calendar-blocks");
+  const caption={firstEndMinutes:60,clearMinutes:[10,0,40],parentElement:{classList:{toggle(){}}},
+    style:{setProperty(key,value){this[key]=value;}}};
   const container={querySelectorAll:()=>[caption],ownerDocument:{defaultView:{getComputedStyle:()=>({
-    height:"19.55px",getPropertyValue:()=>zoom+"px"
+    lineHeight:"19.55px",getPropertyValue:()=>zoom+"px"
   })}}};
-  const calendar=Object.create(Calendar.prototype);
-  calendar.sizeBlockCaptions(container);
+  sizeCaptions(container);
   assert.equal(caption.style["--wc-caption-extra"],"1");
   zoom=48;
-  calendar.sizeBlockCaptions(container);
+  sizeCaptions(container);
   assert.equal(caption.style["--wc-caption-extra"],"0");
 });
 

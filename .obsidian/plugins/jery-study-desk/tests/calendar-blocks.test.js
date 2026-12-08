@@ -116,3 +116,46 @@ test("block captions can borrow only the clear part of consecutive lanes to thei
   assert.deepEqual(captionClearance(slots, block), [10, 0, 210]);
   assert.deepEqual(captionClearance(slots, {...block, lane:3}), []);
 });
+
+test("zoom preserves a line for short first tasks without borrowing an occupied lane", () => {
+  const {sizeCaptions} = require("../calendar-blocks");
+  function caption(firstEndMinutes, blockMinutes) {
+    const result = {firstEndMinutes, blockMinutes};
+    result.parentElement = {classList: {toggle(name, active) { result[name] = active; }}};
+    result.style = {setProperty(name, value) { result[name] = value; }};
+    return result;
+  }
+  const short = caption(15, 15), hourLong = caption(60, 75), point = caption(0, 60);
+  short.clearMinutes = [20, 0];
+  for (const [hour, beside, extra] of [[48, true, "0"], [180, false, "1"], [90, true, "1"]]) {
+    const style = {lineHeight: "18px", getPropertyValue: () => hour + "px"};
+    sizeCaptions({querySelectorAll: () => [short, hourLong, point],
+      ownerDocument: {defaultView: {getComputedStyle: () => style}}});
+    assert.equal(short["wc-side-caption"], beside);
+    assert.equal(short["wc-low-caption"], hour === 48);
+    assert.equal(short["--wc-caption-extra"], extra);
+    assert.equal(hourLong["wc-side-caption"], false);
+    assert.equal(point["wc-side-caption"], true);
+  }
+});
+
+test("nested blocks preserve only the part of an ancestor caption above their task lane", () => {
+  const {firstContentEnd, sizeCaptions} = require("../calendar-blocks");
+  function makeCaption(block, parentCaption) {
+    const firstEndMinutes = firstContentEnd(block) - block.start;
+    return {firstEndMinutes, parentCaption, blockMinutes: block.end - block.start, minutesFromParent: 0,
+      parentElement: {classList: {toggle() {}}, style: {setProperty(key, value) { this[key] = value; }}}};
+  }
+  for (const [duration, expected] of [[15, 0], [60, 20]]) {
+    const inner = {start: 600, end: 675, children: [{start: 600, end: 600 + duration}]};
+    const outer = {start: 600, end: 690, children: [inner]};
+    const a = makeCaption(outer), b = makeCaption(inner, a);
+    assert.equal(a.firstEndMinutes, duration);
+    sizeCaptions({querySelectorAll: () => [a, b], ownerDocument: {defaultView: {
+      getComputedStyle: () => ({lineHeight: "18px", getPropertyValue: () => "48px"})
+    }}});
+    assert.equal(a.taskClearance, expected);
+    assert.equal(b.taskClearance, expected);
+    assert.equal(b.parentElement.style["--wc-caption-offset"], expected + "px");
+  }
+});

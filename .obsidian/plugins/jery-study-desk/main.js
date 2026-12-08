@@ -620,20 +620,7 @@ class WeekCalendar extends MarkdownRenderChild {
     body.style.setProperty("--wc-step",(this.hour*step/60)+"px");
     body.dataset.step=String(step);
     this.zoomLabel.setText(step+" min");
-    this.sizeBlockCaptions(body);
-  }
-  sizeBlockCaptions(container){
-    const captions=container.querySelectorAll(".wc-roomy-caption");
-    if(!captions.length)return;
-    const css=container.ownerDocument.defaultView.getComputedStyle(captions[0]);
-    const line=parseFloat(css.height);
-    const hour=parseFloat(css.getPropertyValue("--wc-hour"));
-    if(!line||!hour)return;
-    for(const caption of captions){
-      const blocked=caption.clearMinutes.findIndex(minutes=>minutes*hour/60 < line);
-      const extra=blocked<0?caption.clearMinutes.length:blocked;
-      caption.style.setProperty("--wc-caption-extra",String(extra));
-    }
+    this.plugin.calendarBlocks.sizeCaptions(body);
   }
   gestureWheel(e){
     const viewport=e.target.closest(".wc-scroll");
@@ -1236,7 +1223,7 @@ class WeekCalendar extends MarkdownRenderChild {
       const gap=lane.createDiv({cls:"wc-gap",text:label,attr:{title:"Free "+label}});
       gap.style.top=start/1440*100+"%";gap.style.height="max(1px, calc("+(end-start)/1440*100+"% - var(--wc-event-gap)))";
     }
-    const draw=(parent,entries,base,span,parentCaption=null,blockEnd=null)=>{
+    const draw=(parent,entries,base,span,parentCaption=null,block=null)=>{
       const layout=placeWeekEvents(withBriefTasks(entries));
       if(parent===lane){
         const bands=this.plugin.calendarBlocks.backdropBands(layout);
@@ -1265,21 +1252,15 @@ class WeekCalendar extends MarkdownRenderChild {
         if(entry.children){
           el=parent.createEl("section",{cls:"wc-zone"});
           this.moveItems.set(el,{block:entry});
-          // At dense zoom, a header above the first short task can consume its entire row.
-          const firstEnd=Math.min(...entry.children.filter(child=>!child.children).map(child=>child.end-top));
-          if(firstEnd<=30)el.classList.add(firstEnd<=15?"wc-first-quarter":"wc-first-half-hour");
-          const hours=(top-base)/60;
-          const captionOffset=parentCaption==null?"0px":
-            `max(0px, calc(${parentCaption} + var(--wc-zone-head) - var(--wc-hour) * ${hours}))`;
-          if(parentCaption!=null){
-            el.style.setProperty("--wc-from-zone",String(hours));
-            el.style.setProperty("--wc-caption-offset",captionOffset);
-          }
           const color=this.week.colors[entry.pid];
           if(color&&CSS.supports("color",color))el.style.setProperty("--wc-zone-color",color);
           const hoursLabel=weekTime(top)+"–"+weekTime(bottom);
           const caption=el.createEl(entry.blockId?"button":"div",{cls:"wc-zone-name",
             attr:{id:"wc-zone-"+randomUUID(),title:entry.label+" · "+hoursLabel}});
+          caption.parentCaption=parentCaption;
+          caption.minutesFromParent=top-base;
+          caption.firstEndMinutes=entry.children.length ? this.plugin.calendarBlocks.firstContentEnd(entry)-top : Infinity;
+          caption.blockMinutes=bottom-top;
           if(parent===lane && index+1<lanes){
             const room=this.plugin.calendarBlocks.captionClearance(layout,slot);
             if(room[0]>0){
@@ -1299,15 +1280,14 @@ class WeekCalendar extends MarkdownRenderChild {
           time.createSpan({text:weekTime(bottom)});
           el.setAttr("aria-labelledby",caption.id);
           const inner=el.createDiv({cls:"wc-zone-events"});
-          draw(inner,entry.children,top,bottom-top,captionOffset,bottom);
+          draw(inner,entry.children,top,bottom-top,caption,entry);
         }else if(entry.brief){
           el=parent.createDiv({cls:"wc-host"});
           const host=card=this.eventButton(el,entry);
           host.addClass("wc-host-task");host.style.setProperty("--wc-slot-hours",String((bottom-top)/60));
           // A sibling layer keeps every nested button independently operable.
           const inset=el.createDiv({cls:"wc-brief-events"});
-          draw(inset,entry.brief,top,bottom-top,null,blockEnd);
-          if(parent.hasClass("wc-zone-events"))host.style.setProperty("--wc-from-zone",String((top-base)/60));
+          draw(inset,entry.brief,top,bottom-top,null,block);
           if(entry.brief.some(t=>t.start-top<15))el.addClass("wc-shared-start");
         }else{
           card=el=this.eventButton(parent,entry);
@@ -1316,22 +1296,24 @@ class WeekCalendar extends MarkdownRenderChild {
             el.addClass("wc-brief-task");
             if(top-base<15)el.addClass("wc-brief-early");
           }
-          if(parent.hasClass("wc-zone-events"))el.style.setProperty("--wc-from-zone",String((top-base)/60));
           if(entry.end===entry.start)el.addClass("wc-point");
         }
-        if(card && bottom===blockEnd)card.addClass("wc-at-block-end");
+        if(card && block){
+          card.style.setProperty("--wc-from-zone",String((top-block.start)/60));
+          if(bottom===block.end)card.addClass("wc-at-block-end");
+        }
         // Adjacent time slots may use different overlap lanes. Separate only touching faces.
         if(blockEnds.get(top)?.some(slot=>slot.lane/slot.lanes<(index+1)/lanes && index/lanes<(slot.lane+1)/slot.lanes)){
           (card||el).addClass("wc-after-block");
         }
         el.style.top=(top-base)/span*100+"%";
         const height=(bottom-top)/span*100+"%";
-        el.style.height=entry.children?height:"max(1px, calc("+height+" - var(--wc-slot-gap)))";
+        el.style.height=entry.children?height:"max(1px, calc("+height+" - var(--wc-slot-gap) - var(--wc-task-inset, 0px)))";
         el.style.left="calc("+index/lanes*100+"% + 2px)";el.style.width="calc("+100/lanes+"% - 4px)";
       }
     };
     draw(lane,this.plugin.calendarBlocks.timedTree(column),0,1440);
-    this.sizeBlockCaptions(lane);
+    this.plugin.calendarBlocks.sizeCaptions(lane);
   }
   queueDetails(){
     const queue=this.plugin.calendarOutbox,modal=new Modal(this.app);
