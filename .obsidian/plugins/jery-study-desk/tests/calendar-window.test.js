@@ -2,7 +2,7 @@ const test=require("node:test");
 const assert=require("node:assert/strict");
 const fs=require("node:fs"),vm=require("node:vm");
 const obsidian=Object.fromEntries(["Plugin","ItemView","MarkdownRenderChild","Modal"].map(name=>[name,class {}]));
-const Calendar=vm.runInNewContext(fs.readFileSync(require.resolve("../main.js"),"utf8")+"\nWeekCalendar",
+const {Calendar,Plugin}=vm.runInNewContext(fs.readFileSync(require.resolve("../main.js"),"utf8")+"\n({Calendar:WeekCalendar,Plugin:module.exports})",
   {module:{},require:name=>name==="obsidian"?obsidian:require(name)});
 
 test("only the visible popout claims its saved date, task and scroll after window adoption",()=>{
@@ -79,4 +79,48 @@ test("a block caption gives a neighbouring lane back when zoom brings its task i
   zoom=48;
   calendar.sizeBlockCaptions(container);
   assert.equal(caption.style["--wc-caption-extra"],"0");
+});
+
+test("plugin unload owns cached Markdown calendars and releases their body-level panels",()=>{
+  const plugin=Object.create(Plugin.prototype),cleanup=[],disposed=[];
+  plugin.registerMarkdownCodeBlockProcessor=()=>{};
+  plugin.register=fn=>cleanup.push(fn);
+  plugin.registerCalendarViews();
+  const owned=plugin.calendarViews;
+  for(const name of ["main","popout"]){
+    const body=new Set([name]);
+    const calendar={
+      rememberExpandedView(){assert.ok(body.has(name));},
+      unload(){body.delete(name);owned.delete(this);disposed.push(name);}
+    };
+    owned.add(calendar);
+  }
+  cleanup.pop()();
+  assert.deepEqual(disposed,["main","popout"]);
+  assert.equal(owned.size,0);
+  assert.equal(plugin.calendarViews,null);
+});
+
+test("reloading a filled main-window leaf transfers its route once without replacing the popout preference",()=>{
+  const main={},host={},other={},leaf={view:{containerEl:{contains:el=>el===host}}};
+  const prefs=()=>{throw Error("the main window must not claim or change the popout preference");};
+  const app={workspace:{containerEl:{ownerDocument:main},getLeavesOfType:()=>[leaf]},loadLocalStorage:prefs,saveLocalStorage:prefs};
+  const state={date:"2026-12-01",selected:"2026-12-03",scroll:{x:24,y:438},arrangeOpen:true};
+  const prior=Object.assign(Object.create(Calendar.prototype),{expanded:true,host,app,panel:{ownerDocument:main,isConnected:true},windowPosition:()=>state});
+  prior.rememberExpandedView();
+  const modes=[];
+  function render(host,width){
+    return Object.assign(Object.create(Calendar.prototype),{host,app,panel:{ownerDocument:main,clientWidth:width},plugin:{},
+      setExpanded:value=>modes.push(value),desk:{selectDate(date){this.date=date;}}});
+  }
+  render(other,300).initializeCalendarWindow();
+  render(host,0).initializeCalendarWindow();
+  assert.deepEqual(modes,[]);
+  const next=render(host,300);
+  next.initializeCalendarWindow();next.initializeCalendarWindow();next.saveWindowPosition();
+  assert.deepEqual(modes,[true]);
+  assert.equal(next.chosenStart,state.date);assert.equal(next.desk.date,state.selected);
+  assert.equal(next.initialViewport,state.scroll);assert.equal(next.arrangeOpen,true);
+  render(host,300).initializeCalendarWindow();
+  assert.deepEqual(modes,[true]);
 });

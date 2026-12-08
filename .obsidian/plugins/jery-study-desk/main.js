@@ -10,6 +10,7 @@ const LESSON_ICONS={"en-reading":"book-open","en-listening":"headphones","en-spe
 const SOURCE = "JERY/dashboard/views/projects.md";
 const CALENDAR_PAGE = "JERY/dashboard/views/calendar.md";
 const CALENDAR_WINDOW = "jery-calendar-window";
+const CALENDAR_RELOAD = Symbol.for("jery-study-desk.calendar-reload");
 let zone, calendarDate, gridTime, gridStamp, localPath;
 const REFRESH_INTERVAL_MS = 60 * 1000;
 const OUTCOMES = ["Результат занятия","Самостоятельно","С подсказкой","Застрял"];
@@ -352,6 +353,10 @@ class WeekCalendar extends MarkdownRenderChild {
     this.hour=Math.min(360,Math.max(48,Number(localStorage.getItem("jery-week-hour"))||HOUR_HEIGHT));
     this.cache=new Map();this.editMode=false;}
   async onload(){
+    // The preview owns this child, while an expanded calendar lives directly in document.body.
+    const views=this.plugin.calendarViews;
+    if(!views)return;
+    views.add(this);this.register(()=>views.delete(this));
     this.host=this.containerEl;
     this.route=this.plugin.routes?.bind(this,
       ()=>({date:this.week?.days[0]?.date||"",selected:this.desk?.date||""}),
@@ -416,7 +421,7 @@ class WeekCalendar extends MarkdownRenderChild {
     this.registerEvent(this.app.workspace.on("jery:prayer-checked",refreshPrayers));
     this.registerInterval(window.setInterval(refreshPrayers,30000));
     await Promise.all([this.desk.read(),this.refreshPrayers()]);
-    await this.fromSnapshot();
+    if(!this.disposed)await this.fromSnapshot();
 
   }
   bindWindowKeys(){
@@ -435,13 +440,24 @@ class WeekCalendar extends MarkdownRenderChild {
   get isCalendarWindow(){
     return !!this.panel && this.panel.ownerDocument!==this.app.workspace.containerEl.ownerDocument;
   }
+  rememberExpandedView(){
+    if(!this.expanded||!this.panel?.isConnected)return;
+    const leaf=this.app.workspace.getLeavesOfType("markdown").find(l=>l.view.containerEl.contains(this.host));
+    if(leaf)this.panel.ownerDocument[CALENDAR_RELOAD]={leaf:new WeakRef(leaf),state:{...this.windowPosition(),fillWindow:true}};
+  }
   initializeCalendarWindow(){
     // Obsidian may render a hidden measuring copy before adopting the view into its popout.
-    if(this.keyWindow && this.keyWindow!==this.panel.ownerDocument.defaultView)this.bindWindowKeys();
-    if(this.windowInitialized||!this.isCalendarWindow||!this.panel.clientWidth)return;
     const doc=this.panel.ownerDocument;
-    this.windowInitialized=true;
-    const state=this.plugin.calendarWindowSeeds?.get(doc)||this.app.loadLocalStorage(CALENDAR_WINDOW);
+    if(this.disposed)return;
+    if(this.keyWindow && this.keyWindow!==doc.defaultView)this.bindWindowKeys();
+    if(this.windowInitialized||!this.panel.clientWidth)return;
+    const handoff=doc[CALENDAR_RELOAD];
+    const restore=handoff?.leaf.deref()?.view.containerEl.contains(this.host)?handoff.state:null;
+    if(!this.isCalendarWindow&&!restore)return;
+    if(restore)delete doc[CALENDAR_RELOAD];
+    this.windowInitialized=this.isCalendarWindow;
+    this.restoredFilledPage=!!restore&&!this.windowInitialized;
+    const state=restore||this.plugin.calendarWindowSeeds?.get(doc)||this.app.loadLocalStorage(CALENDAR_WINDOW);
     this.plugin.calendarWindowSeeds?.delete(doc);
     if(state?.fillWindow!==false)this.setExpanded(true,false);
     if(!state || !/^\d{4}-\d{2}-\d{2}$/.test(state.date))return;
@@ -489,7 +505,7 @@ class WeekCalendar extends MarkdownRenderChild {
     this.openCalendarTask({record,entry,date:saved.date,anchor:anchor||this.navigationButton});
   }
   setExpanded(expanded,focus=true){
-    if(!!this.expanded===expanded)return;
+    if(!!this.expanded===expanded||expanded&&this.disposed)return;
     const panel=this.panel,doc=panel.ownerDocument,vp=panel.querySelector(".wc-scroll");
     const x=vp?.scrollLeft||0,y=vp?.scrollTop||0;
     this.expanded=expanded;
@@ -1508,7 +1524,7 @@ class WeekCalendar extends MarkdownRenderChild {
       if(field && !field.disabled && !field.closest("[hidden]"))field.focus({preventScroll:true});
     }
     if(!this.routeReady){this.routeReady=true;this.route?.ready();}
-    if(this.isCalendarWindow && this.chosenStart && this.windowInitialized && !old && this.chosenStart!==first){
+    if((this.windowInitialized||this.restoredFilledPage) && this.chosenStart && !old && this.chosenStart!==first){
       this.showDate(this.chosenStart,false);
     }else{
       this.restoreWindowTask();this.scheduleWindowSave();
@@ -2389,6 +2405,19 @@ module.exports=class StudyPlugin extends Plugin {
     this.openingCalendarWindow=open();
     try{await this.openingCalendarWindow;}finally{this.openingCalendarWindow=null;}
   }
+  registerCalendarViews(){
+    const views=this.calendarViews=new Set();
+    this.registerMarkdownCodeBlockProcessor("jery-week",(_,el,ctx)=>{
+      if(ctx.sourcePath===CALENDAR_PAGE)ctx.addChild(new WeekCalendar(el.createDiv(),this));
+    });
+    this.register(()=>{
+      this.calendarViews=null;
+      for(const calendar of views){
+        try{calendar.rememberExpandedView();}finally{calendar.unload();}
+      }
+      views.clear();
+    });
+  }
   setupWindowChrome(){
     const workspace=this.app.workspace;
     const windows=new Map();
@@ -2735,9 +2764,7 @@ module.exports=class StudyPlugin extends Plugin {
         tab.createSpan({text:label});
       }
     });
-    this.registerMarkdownCodeBlockProcessor("jery-week",(_,el,ctx)=>{
-      if(ctx.sourcePath===CALENDAR_PAGE)ctx.addChild(new WeekCalendar(el.createDiv(),this));
-    });
+    this.registerCalendarViews();
     this.registerMarkdownCodeBlockProcessor("jery-study",(_,el,ctx)=>{
       if(ctx.sourcePath===SOURCE)ctx.addChild(new Desk(el.createDiv({cls:"jd-desk"}),this));
     });
