@@ -109,10 +109,10 @@ test("a cold range keeps exact overlapping dates from both preview and confirmed
   const {calendar,idle}=fixture(),{CalendarHistory}=require("../calendar-history");
   const folder=fs.mkdtempSync(require("node:path").join(require("node:os").tmpdir(),"calendar-wheel-"));
   t.after(()=>fs.rmSync(folder,{force:true,recursive:true}));
-  const dates=["2026-12-30","2026-12-31","2027-01-01"],model={week:{days:[{date:"2027-01-03"}]}};
+  const dates=["2026-12-30","2026-12-31","2027-01-01"],model={week:{days:[{date:"2027-01-03"}],projects:{inbox1:"Inbox"}}};
   const day=(date,id)=>({date,entries:id?[{id}]:[],gaps:[],zones:[]});
   const history=new CalendarHistory("",folder),overlap={...day(dates[1],"overlap"),historyPreview:true};
-  history.remember({days:[day(dates[2],"cached")],updated:new Date().toISOString()},{cached:{id:"cached"}});
+  history.remember({days:[day(dates[2],"cached")],projects:{inbox1:"Inbox"},updated:new Date().toISOString()},{cached:{id:"cached"}});
   await history.loadPreview(model,[dates[1]],()=>({days:[overlap],tasks:{overlap:{id:"overlap"}}}));
   const displayed=[];let release;
   calendar.rangeDayCount=()=>3;calendar.version=1;calendar.localModel=model;
@@ -208,13 +208,13 @@ test("two windows share a pending adjacent preview; navigation and forcing refre
   const first=fixture(),second=fixture(),{CalendarHistory}=require("../calendar-history");
   const folder=fs.mkdtempSync(require("node:path").join(require("node:os").tmpdir(),"calendar-window-history-"));
   t.after(()=>fs.rmSync(folder,{force:true,recursive:true}));
-  const archive=new CalendarHistory("vault",folder),model={week:{days:[{date:"2027-01-03"}]}};
+  const archive=new CalendarHistory("vault",folder),model={week:{days:[{date:"2027-01-03"}],projects:{inbox1:"Inbox"}}};
   const calls=[],visits=[[],[]],localDay="2026-12-29",next="2026-12-30",day=date=>({date,entries:[],gaps:[],zones:[]});
   let finishLocal;
   const command=async([action,start,count])=>{
     calls.push([action,start,count]);
     if(action==="history-preview")return new Promise(resolve=>{finishLocal=resolve;});
-    return {days:[day(start)],tasks:{},updated:new Date().toISOString()};
+    return {days:[day(start)],tasks:{},projects:model.week.projects,updated:new Date().toISOString()};
   };
   for(const [index,{calendar}] of [first,second].entries()){
     calendar.version=1;calendar.rangeDayCount=()=>1;calendar.localModel=model;

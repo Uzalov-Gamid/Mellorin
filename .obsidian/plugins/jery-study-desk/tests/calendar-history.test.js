@@ -36,8 +36,9 @@ test("provisional, incomplete or stale results cannot overwrite the confirmed lo
   assert.equal(c.read(first).day.entries.length,1);
   assert.deepEqual(week.days.slice(0,4).map(d=>c.read(d.date).checked),Array(4).fill(checked));
   const damaged={...c.read(first),day:{...c.read(first).day,historyPreview:true}};
-  fs.writeFileSync(path.join(folder,first+".json"),JSON.stringify(damaged));
-  assert.equal(new CalendarHistory("",folder).read(first),undefined);
+  damaged.day.date="2026-10-01";
+  fs.writeFileSync(path.join(folder,damaged.day.date+".json"),JSON.stringify(damaged));
+  assert.equal(new CalendarHistory("",folder).read(damaged.day.date),undefined);
 });
 test("concurrent viewers share revalidation, and failure keeps the last snapshot for retry",async t=>{
   const {folder,first,week,tasks}=fixture(t),c=new CalendarHistory("",folder);
@@ -126,4 +127,70 @@ test("a local edit cannot invent free time in a partially reconstructed historic
   const row=tasks.a,projected=projectCalendar(partial,tasks,[{op:"move",status:"pending",req:{
     id:row.id,pid:row.pid,start:row.start,end:row.end,delta:60,allDay:false,baseTask:row}}]);
   assert.deepEqual(projected.week.days[0].gaps,[]);
+});
+
+test("confirmed days use independent Inbox namespaces for equal timestamps, late replies and reopened windows",async t=>{
+  const {folder,week,first,checked}=fixture(t),history=new CalendarHistory("vault",folder),observer=new CalendarHistory("vault",folder);
+  const scope=account=>({week:{...week,projects:{[account]:"Inbox"}},calendarPickers:{inbox:account}});
+  const a=scope("inbox10"),b=scope("inbox20");
+  const reply=(model,key,time=checked)=>({...model.week,updated:new Date(time).toISOString(),
+    days:[{...week.days[0],entries:[{id:key}]}],tasks:{[key]:{id:key,pid:model.calendarPickers.inbox}}});
+  const read=(cache,model)=>Object.keys(cache.range(first,model.week,checked+100,1,model).tasks);
+  await history.revalidate(first,()=>reply(a,"A"),1,a);
+  assert.deepEqual(read(observer,a),["A"]);
+  await history.revalidate(first,()=>reply(b,"B"),1,b);
+  assert.deepEqual(read(history,b),["B"]);assert.deepEqual(read(observer,b),["B"]);
+  let finish;
+  const late=history.revalidate(first,()=>new Promise(resolve=>{finish=resolve;}),1,a);
+  await history.revalidate(first,()=>reply(b,"B2",checked+1000),1,b);
+  finish(reply(a,"A2",checked+2000));await late;
+  const reopened=new CalendarHistory("vault",folder);
+  assert.deepEqual(read(history,b),["B2"]);assert.deepEqual(read(observer,a),["A2"]);assert.deepEqual(read(observer,b),["B2"]);assert.deepEqual(read(reopened,b),["B2"]);assert.deepEqual(read(reopened,a),["A2"]);
+  assert.equal(fs.readdirSync(path.join(folder,first)).filter(name=>name.startsWith("account-")).length,2);
+  assert.equal(reopened.read(first),undefined);
+});
+
+test("legacy archives use verified Inbox or project IDs, retain original bytes, and never adopt unknown or foreign days",t=>{
+  const {folder,week,first,checked}=fixture(t);
+  const create=(date,projects,tasks,account)=>{
+    const row={schema:1,checked,account,projects,tasks,colors:Object.fromEntries(Object.keys(projects).map(id=>[id,"#fff"])),
+      day:{date,entries:Object.keys(tasks).map(id=>({id})),zones:[],gaps:[]}};
+    const bytes=JSON.stringify(row);fs.writeFileSync(path.join(folder,date+".json"),bytes);return bytes;
+  };
+  const shared="507f1f77bcf86cd799439011",foreign="507f1f77bcf86cd799439012";
+  const original=create(first,{[shared]:"Shared",[foreign]:"Retired private list"},{a:{id:"a",pid:shared}});
+  const explicit="2026-12-01",unknown="2026-12-02",mixed="2026-12-03",ambiguous="2026-12-04";
+  create(explicit,{inbox10:"Inbox",[shared]:"Retired"},{task:{id:"task",pid:shared}});
+  create(unknown,{},{});
+  create(mixed,{[shared]:"Shared",[foreign]:"Retired private list"},{other:{id:"other",pid:foreign}});
+  create(ambiguous,{[shared]:"Shared"},{task:{id:"task",pid:shared}});
+  const view=(date,account,projects,store=new CalendarHistory("",folder))=>{
+    const model={week:{...week,projects},calendarPickers:{inbox:account}};
+    return store.range(date,model.week,checked+1,1,model);
+  };
+  const own=view(first,"inbox10",{[shared]:"Renamed"});
+  assert.deepEqual(Object.keys(own.tasks),["a"]);assert.equal(own.week.projects[foreign],undefined);
+  assert.equal(fs.readFileSync(path.join(folder,first+".json"),"utf8"),original);
+  assert.deepEqual(Object.keys(view(first,"inbox10",{}).tasks),["a"]);
+  assert.equal(view(first,"inbox20",{[shared]:"Shared"}).week.days[0].pending,true);
+  assert.equal(view(explicit,"inbox20",{[shared]:"Shared"}).week.days[0].pending,true);
+  assert.deepEqual(Object.keys(view(explicit,"inbox10",{}).tasks),["task"]);
+  assert.equal(view(unknown,"inbox10",{[shared]:"Shared"}).week.days[0].pending,true);
+  assert.equal(view(mixed,"inbox10",{[shared]:"Shared"}).week.days[0].pending,true);
+  const store=new CalendarHistory("",folder);
+  store.remember({...week,projects:{inbox20:"Inbox",[shared]:"Shared"},days:[{date:ambiguous,entries:[],gaps:[],zones:[]}]},{});
+  assert.equal(view(ambiguous,"inbox10",{[shared]:"Shared"},store).week.days[0].pending,true);
+});
+
+test("an Inbox in an authenticated task identifies its full range and disjoint project-only replies cannot claim it",async t=>{
+  const {folder,week,first,tasks}=fixture(t),history=new CalendarHistory("",folder);
+  const model={week,calendarPickers:{inbox:"inbox10"}};
+  const records={a:{...tasks.a,pid:"inbox10"}};
+  history.remember(week,records);
+  const known=history.range(first,week,Date.now(),2,model);
+  assert.equal(known.week.days[1].pending,undefined);
+  const switched={...model,calendarPickers:{inbox:"inbox20"}};
+  assert.equal(history.range(first,week,Date.now(),2,switched).week.days[1].pending,true);
+  await assert.rejects(history.revalidate(first,()=>({...week,projects:{other:"Other"},tasks:{a:{...tasks.a,pid:"other"}}}),1,model),/account/);
+  assert.deepEqual(history.range(first,week,Date.now(),1,model).tasks,records);
 });

@@ -6,6 +6,28 @@ const {createHash,randomUUID} = require("node:crypto");
 const SCHEMA = 1, FRESH_MS = 5 * 60000, PREVIEW_MS = 60000;
 const DAY=86400000;
 function inbox(week){return Object.keys(week?.projects||{}).find(id=>/^inbox\d+$/.test(id));}
+const digest=value=>createHash("sha256").update(value).digest("hex");
+function projectIds(row){
+  const ids=new Set(Object.keys(row?.projects||{}));
+  for(const task of Object.values(row?.tasks||{}))if(task.pid)ids.add(task.pid);
+  return [...ids].filter(id=>id&&!/^(inbox\d*|all|today|undated)$/i.test(id)).sort();
+}
+function ownerOf(row){
+  return row.account||inbox(row)||Object.values(row.tasks||{}).map(task=>task.pid).find(id=>/^inbox\d+$/.test(id));
+}
+function archiveKey(row){
+  const account=ownerOf(row);
+  if(account)return "account-"+digest(account);
+  const projects=projectIds(row);
+  return projects.length?"projects-"+digest(JSON.stringify(projects)):null;
+}
+function linkedProjects(row,projects){
+  const known=id=>Object.hasOwn(projects,id);
+  const evidence=projectIds(row);
+  if(!evidence.some(known))return false;
+  // A shared list alone cannot justify exposing tasks from another, unknown list.
+  return Object.values(row.tasks).every(task=>task.pid?known(task.pid):evidence.every(known));
+}
 const validDate = date => /^\d{4}-\d{2}-\d{2}$/.test(date);
 function dates(first, count) {
   const start = Date.parse(first+"T00:00:00Z");
@@ -16,6 +38,8 @@ class CalendarHistory {
     this.folder = folder || path.join(os.homedir(),".local/state/jery/calendar",
       "history-"+createHash("sha256").update(vault).digest("hex").slice(0,16));
     this.recent = new Map();
+    this.fileStamps = new WeakMap();
+    this.claimKeys = new WeakMap();
     this.requests = new Map();
     this.snapshots = new WeakMap();
   }
@@ -70,36 +94,105 @@ class CalendarHistory {
     }
     return Promise.allSettled(wait).then(results=>results.some(result=>result.status==="fulfilled"&&result.value));
   }
-  keep(row) {
-    this.recent.delete(row.day.date);
-    this.recent.set(row.day.date,row);
+  rows(date){
+    const rows=this.recent.get(date)||new Map(),dir=path.join(this.folder,date);
+    const load=(file,key)=>{
+      try{
+        const stat=fs.statSync(file,{throwIfNoEntry:false,bigint:true});
+        if(!stat)return;
+        const stamp=stat.ino+"/"+stat.mtimeNs+"/"+stat.size,previous=rows.get(key);
+        if(previous&&this.fileStamps.get(previous)===stamp)return;
+        const row=JSON.parse(fs.readFileSync(file,"utf8"));
+        if(row.schema===SCHEMA&&row.day?.date===date&&!row.day.pending&&!row.day.forecast&&!row.day.historyPreview&&
+           Array.isArray(row.day.entries)&&Array.isArray(row.day.gaps)&&row.tasks&&Number.isFinite(row.checked)&&
+           row.day.entries.every(entry=>row.tasks[entry.id])&&(key==="legacy"||archiveKey(row)===key)){
+          if(!previous||previous.checked<=row.checked){rows.set(key,row);this.fileStamps.set(row,stamp);}
+        }else rows.delete(key);
+      }catch{/* No usable confirmed row at this path. */}
+    }
+    load(path.join(this.folder,date+".json"),"legacy");
+    try{
+      for(const file of fs.readdirSync(dir)){
+        const key=file.slice(0,-5);
+        if(/^(account|projects)-[a-f0-9]{64}\.json$/.test(file))load(path.join(dir,file),key);
+      }
+    }catch{/* Earlier releases only had a single file per date. */}
+    if(rows.size)this.cacheRows(date,rows);
+    return rows;
+  }
+  cacheRows(date,rows){
+    this.recent.delete(date);this.recent.set(date,rows);
     if(this.recent.size>70)this.recent.delete(this.recent.keys().next().value);
   }
-  read(date) {
+  keep(row){
+    const key=archiveKey(row);
+    if(!key)return;
+    const date=row.day.date,rows=this.rows(date);rows.set(key,row);this.cacheRows(date,rows);
+  }
+  read(date,scope){
     if(!validDate(date))return;
-    if(this.recent.has(date))return this.recent.get(date);
-    try {
-      const row=JSON.parse(fs.readFileSync(path.join(this.folder,date+".json"),"utf8"));
-      if(row.schema!==SCHEMA || row.day?.date!==date || row.day.pending || row.day.forecast || row.day.historyPreview || !Array.isArray(row.day.entries) ||
-        !Array.isArray(row.day.gaps) || !row.tasks || !Number.isFinite(row.checked) ||
-        row.day.entries.some(e=>!row.tasks[e.id]))return;
-      this.keep(row);return row;
-    } catch {return;}
+    const rows=[...this.rows(date).values()].sort((a,b)=>b.checked-a.checked);
+    if(!scope){
+      if(rows.length===1||rows.length&&ownerOf(rows[0])&&rows.every(row=>ownerOf(row)===ownerOf(rows[0])))return rows[0];
+      return;
+    }
+    const {account,projects={}}=scope;
+    const matched=[];
+    const otherProjects=new Set(rows.filter(row=>ownerOf(row)&&ownerOf(row)!==account).flatMap(projectIds));
+    for(const row of rows){
+      const recorded=ownerOf(row);
+      const key=!recorded&&archiveKey(row);
+      if(!recorded&&!key)continue;
+      let owner=recorded;
+      // Preserve the original legacy JSON. A small exclusive claim prevents ambiguous re-adoption.
+      const dir=path.join(this.folder,date);
+      if(key&&!this.claimKeys.has(row))this.claimKeys.set(row,digest(JSON.stringify([key,row.checked,row.day,row.tasks])));
+      const claim=key&&path.join(dir,this.claimKeys.get(row)+".owner");
+      if(claim){
+        try{owner=fs.readFileSync(claim,"utf8");if(!owner)continue;}catch(error){if(error.code!=="ENOENT")continue;}
+      }
+      if(owner&&account){
+        if(owner!==account)continue;
+      }else if(!linkedProjects(row,projects))continue;
+      if(!owner&&account){
+        if(!projectIds(row).some(id=>Object.hasOwn(projects,id)&&!otherProjects.has(id)))continue;
+        try{
+          fs.mkdirSync(dir,{recursive:true,mode:0o700});
+          fs.writeFileSync(claim,account,{flag:"wx",mode:0o600});owner=account;
+        }catch(error){
+          if(error.code!=="EEXIST")continue;
+          try{owner=fs.readFileSync(claim,"utf8");}catch{continue;}
+          if(owner!==account)continue;
+        }
+      }
+      // An inferred owner may only contribute labels from this snapshot's real project IDs.
+      const safe=recorded?row:{...row,
+        projects:Object.fromEntries(Object.entries(row.projects||{}).filter(([id])=>Object.hasOwn(projects,id))),
+        colors:Object.fromEntries(Object.entries(row.colors||{}).filter(([id])=>Object.hasOwn(projects,id)))};
+      matched.push({owner,row:safe});
+    }
+    if(!account&&new Set(matched.map(hit=>hit.owner).filter(Boolean)).size>1)return;
+    return matched[0]?.row;
   }
   remember(week,tasks,account=inbox(week)) {
     const checked=Date.parse(week?.updated);
-    if(!Number.isFinite(checked))return;
+    const declared=ownerOf({...week,tasks});
+    if(!Number.isFinite(checked)||account&&declared&&account!==declared)return;
+    account ||= declared;
     for(const day of week.days) {
-      if(!validDate(day.date) || day.pending || day.forecast || day.historyPreview ||
-        !Array.isArray(day.entries) || day.entries.some(e=>!tasks?.[e.id]) || this.read(day.date)?.checked>=checked)continue;
+      if(!validDate(day.date)||day.pending||day.forecast||day.historyPreview||
+         !Array.isArray(day.entries)||day.entries.some(e=>!tasks?.[e.id]))continue;
       const records=Object.fromEntries(day.entries.map(e=>[e.id,tasks[e.id]]));
       const row={schema:SCHEMA,checked,day,tasks:records,projects:week.projects,colors:week.colors,account};
-      this.keep(row);
-      const dest=path.join(this.folder,day.date+".json"), tmp=dest+"."+randomUUID()+".tmp";
+      const key=archiveKey(row);
+      if(!key)continue;
+      const rows=this.rows(day.date);
+      if(rows.get(key)?.checked>=checked)continue;
+      rows.set(key,row);this.cacheRows(day.date,rows);
+      const dir=path.join(this.folder,day.date),dest=path.join(dir,key+".json"),tmp=dest+"."+randomUUID()+".tmp";
       try {
-        fs.mkdirSync(this.folder,{recursive:true,mode:0o700});
-        fs.writeFileSync(tmp,JSON.stringify(row),{mode:0o600,flag:"wx"});
-        fs.renameSync(tmp,dest);
+        fs.mkdirSync(dir,{recursive:true,mode:0o700});
+        fs.writeFileSync(tmp,JSON.stringify(row),{mode:0o600,flag:"wx"});fs.renameSync(tmp,dest);
       } catch {
         try{fs.unlinkSync(tmp);}catch{}
       }
@@ -108,11 +201,11 @@ class CalendarHistory {
   range(first,model,now=Date.now(),count=7,source) {
     const tasks={},projects={},colors={},partialTasks={};
     const snapshot=source&&this.snapshot(source);
+    const scope={account:snapshot?.account||inbox(model),projects:model?.projects||{}};
     let fresh=true,oldest=Infinity;
     const days=dates(first,count).map(date=>{
-      const row=this.read(date);
-      const owner=row?.account||inbox(row);
-      if(!row||snapshot?.account&&owner&&snapshot.account!==owner){
+      const row=this.read(date,scope);
+      if(!row){
         fresh=false;
         const preview=snapshot?.days.get(date);
         if(preview&&preview.expiry>now){Object.assign(partialTasks,preview.tasks);return preview.day;}
@@ -134,8 +227,11 @@ class CalendarHistory {
     if(!request){
       request=Promise.resolve().then(load).then(result=>{
         const {tasks,...week}=result;
-        const owner=inbox(week);
-        if(snapshot?.account&&owner&&snapshot.account!==owner)throw Error("Calendar account changed.");
+        const resultScope={...week,tasks},owner=ownerOf(resultScope);
+        if(snapshot){
+          const identified=snapshot.account&&owner;
+          if(identified?snapshot.account!==owner:!linkedProjects(resultScope,source.week?.projects||{}))throw Error("Calendar account changed.");
+        }
         this.remember(week,tasks,snapshot?.account||owner);
         return result;
       }).finally(()=>requests.delete(key));

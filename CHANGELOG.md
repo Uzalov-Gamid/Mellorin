@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Keep confirmed historical days separate by account when multiple accounts use the same vault. Reuse earlier archives when their list ownership is identifiable.
 - Group an expanded parent and its subtasks on the board. Tags wrap beneath the description, and a single-list board omits repeated list-color dots.
 - Reuse adjacent days from a partial local history read while browsing, even across calendar windows. Confirmed history takes precedence.
 - Open task and note actions directly in Arrange with a right-click or Shift+F10. Closing nested menus and date controls returns to the same filtered row.
