@@ -112,12 +112,14 @@ test("a cold history range keeps overlapping entries while local preview and ser
   const overlap = {date:dates[1],entries:[{id:"overlap"}],historyPreview:true};
   const cachedDay = {date:dates[2],entries:[{id:"cached"}]};
   const displayed=[]; let release;
-  calendar.rawWeek = {days:[overlap]}; calendar.rawTasks={overlap:{id:"overlap"}};
+  const forecast = {date:dates[0],forecast:true,entries:[{id:"recurrence"}]};
+  calendar.rawWeek = {days:[forecast,overlap]}; calendar.rawTasks={overlap:{id:"overlap"}};
   calendar.rangeDayCount=()=>3; calendar.version=1; calendar.localModel={week:{}};
   calendar.setWeek=(week,tasks)=>{displayed.push({days:week.days,tasks})}; calendar.refreshGrid=()=>{};
   calendar.plugin={calendarHistory:{range:()=>({week:{days:[pending[0],pending[1],cachedDay]},tasks:{cached:{id:"cached"}},fresh:false}),
     revalidate:()=>{throw Error("a stale navigation must not reach network");}},command:()=>new Promise(resolve=>{release=resolve;})};
   const request=calendar.loadHistory(dates[0],1,false);
+  assert.equal(displayed[0].days[0],pending[0]);
   assert.equal(displayed[0].days[1],overlap);
   assert.equal(displayed[0].tasks.overlap.id,"overlap");
   release({days:[{date:dates[0],entries:[],historyPreview:true},pending[1],pending[2]],tasks:{}});
@@ -129,4 +131,72 @@ test("a cold history range keeps overlapping entries while local preview and ser
   idle();
   await request;
   assert.equal(displayed.length,2);
+});
+
+function rangeFixture() {
+  const {calendar} = fixture();
+  const days = ["2026-12-07","2026-12-08","2026-12-09"].map(date=>({date,entries:[{id:"task"}]}));
+  const model = {week:{days},tasks:{task:{id:"task",title:"Original"}}};
+  const paints = [], commands = [];
+  delete calendar.showDate;
+  Object.assign(calendar, {
+    range:{mode:"day",count:5},version:0,cache:new Map(),desk:{},countdownGrid:{enabled:false},localModel:model,
+    setWeek(week,tasks){this.week=this.rawWeek=week;this.rawTasks=tasks;},
+    refreshGrid(){paints.push(this.week);},toolbar:{setAttribute(){}},
+    plugin:{
+      calendarRange:require("../calendar-range"),calendarOutbox:{list:()=>[]},
+      calendarProjection:{acknowledgedCalendarEntries:()=>[]},calendarHistory:{remember(){}},
+      command:async args=>{
+        commands.push(args);
+        return {days:[{date:args[1],entries:[],forecast:true}],tasks:{}};
+      }
+    }
+  });
+  return {calendar,model,paints,commands};
+}
+
+test("swiping through a saved snapshot, including its last day, paints once without calling a command", async () => {
+  const {calendar,model,paints,commands} = rangeFixture();
+  calendar.showDate("2026-12-09");
+  assert.equal(paints.length,1);
+  assert.deepEqual(paints[0].days,[model.week.days[2]]);
+  calendar.showDate("2026-12-08");
+  assert.equal(paints.length,2);
+  calendar.range={mode:"multi",count:2};
+  await calendar.loadRange("2026-12-08");
+  assert.deepEqual(paints[2].days,model.week.days.slice(1));
+  assert.equal(commands.length,0);
+});
+
+test("incomplete and forecast columns remain previews until their range is loaded", async () => {
+  const {calendar,model,commands} = rangeFixture();
+  model.calendarSchema=4;
+  for(const partial of [{forecast:true},{historyPreview:true},{pending:true},{entries:[{id:"missing"}]}]){
+    const full=model.week.days[2];model.week.days[2]={...full,...partial};
+    assert.equal(calendar.snapshotRange(full.date),null);
+    model.week.days[2]=full;
+  }
+  await calendar.loadRange("2026-12-10");
+  assert.equal(commands.length,1);
+  assert.deepEqual([...commands[0]],["snapshot-week","2026-12-10","1"]);
+  assert.ok(calendar.week.days[0].forecast);
+  assert.equal(calendar.week.days[0].date,"2026-12-10");
+  calendar.showDate("2026-12-09");
+  assert.equal(commands.length,1);
+  assert.equal(calendar.week.days[0],model.week.days[2]);
+});
+
+test("a snapshot arriving across a swipe updates tasks on the chosen date and ignores older reads", async () => {
+  const {calendar,model,commands}=rangeFixture();
+  const releases=[];
+  calendar.plugin.readModel=()=>new Promise(resolve=>releases.push(resolve));
+  const obsolete=calendar.fromSnapshot(),latest=calendar.fromSnapshot();
+  calendar.showDate("2026-12-09");
+  const revised={...model,tasks:{task:{id:"task",title:"Changed"}}};
+  releases[1](revised);await latest;
+  releases[0](model);await obsolete;
+  assert.equal(calendar.rawTasks.task.title,"Changed");
+  assert.equal(calendar.localModel,revised);
+  assert.equal(calendar.week.days[0].date,"2026-12-09");
+  assert.equal(commands.length,0);
 });

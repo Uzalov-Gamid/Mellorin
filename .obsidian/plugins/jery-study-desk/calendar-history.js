@@ -37,7 +37,7 @@ class CalendarHistory {
     if(!Number.isFinite(checked))return;
     for(const day of week.days) {
       if(!validDate(day.date) || day.pending || day.forecast || day.historyPreview ||
-        day.entries.some(e=>!tasks[e.id]) || this.read(day.date)?.checked>=checked)continue;
+        !Array.isArray(day.entries) || day.entries.some(e=>!tasks?.[e.id]) || this.read(day.date)?.checked>=checked)continue;
       const records=Object.fromEntries(day.entries.map(e=>[e.id,tasks[e.id]]));
       const row={schema:SCHEMA,checked,day,tasks:records,projects:week.projects,colors:week.colors};
       this.keep(row);
