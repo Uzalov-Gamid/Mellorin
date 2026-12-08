@@ -43,6 +43,7 @@
 - Schedule tasks from Arrange, create tasks and notes in the calendar, and open prayer markers for their times.
 - Move task blocks, choose which occurrences of a series to edit, and complete or undo tasks with offline queuing and conflict recovery.
 - Refresh the Balance widget from the local registry even when TickTick is offline. Upcoming payments remain visible when another billing date needs checking.
+- Show open retakes as full-width rows in Study & Projects, with available exam details and space for wrapped titles.
 
 ## 0.3.0 — Mellorin for Obsidian
 
