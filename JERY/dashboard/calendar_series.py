@@ -18,7 +18,7 @@ from .task_cards import calendar_record
 
 FREQUENCIES = {"DAILY", "WEEKLY", "MONTHLY", "YEARLY"}
 WEEKDAYS = ("MO", "TU", "WE", "TH", "FR", "SA", "SU")
-EDITABLE = {"start", "end", "allDay", "title", "body", "priority", "reminders", "repeatFlag", "targetPid", "timeZone"}
+EDITABLE = {"start", "end", "allDay", "title", "body", "priority", "reminders", "repeatFlag", "targetPid", "timeZone", "tags", "checklist", "columnId", "repeatFrom"}
 # Managed metadata can be checked and reproduced with the installed task CLI.
 SIMPLE_FIELDS = {"id", "projectId", "title", "content", "desc", "startDate", "dueDate",
                  "isAllDay", "priority", "timeZone", "reminders", "repeatFlag", "repeatFrom",
@@ -170,7 +170,8 @@ def shifted_rule(parts, delta, explicit_rule, tz, target_tz):
 
 def check_baseline(req, row, tz):
     base, changes = req.get("base") or {}, req["changes"]
-    remote = form(row, tz)
+    from .calendar_edit import card_details
+    remote = {**form(row, tz), **card_details(row)}
     if row["projectId"] != req["pid"] and changes.get("targetPid") not in (None, row["projectId"]):
         raise ValueError("The task changed in TickTick. Check the series list.")
     meta = base.get("recurrence")
@@ -180,6 +181,14 @@ def check_baseline(req, row, tz):
                 or (meta.get("timeZone") or str(tz)) != (row.get("timeZone") or str(tz))
                 or any(sorted(meta.get(k) or []) != sorted(row.get(k) or []) for k in ("exDate","exDates"))):
             raise ValueError("The task changed in TickTick. Check the series settings.")
+    for key in ("tags", "columnId", "checklist"):
+        if key in changes and (key not in base or remote[key] != base[key] and remote[key] != changes[key]):
+            raise ValueError("Conflict: the series details changed in TickTick.")
+    if "repeatFrom" in changes:
+        from .calendar_edit import repeat_basis
+        if ("repeatFrom" not in base or base.get("repeatFlag") != remote["repeatFlag"] or
+                repeat_basis(row) not in (base["repeatFrom"], changes["repeatFrom"])):
+            raise ValueError("Conflict: the recurrence base changed in TickTick.")
     if base.get("version") == version(row):
         return
     if (not base.get("version") or not isinstance(meta, dict)
@@ -240,7 +249,7 @@ def make_plan(req, row, read, tz):
     copying = not entire and bool(index or single and following)
     if copying:
         check_clone(row, read)
-    if single and changes.get("repeatFlag"):
+    if single and (changes.get("repeatFlag") or "repeatFrom" in changes):
         unsupported("a single occurrence cannot specify a new recurrence rule.")
     at_date = lambda d: d.isoformat(timespec="seconds")
     def occurrence(d):
@@ -250,7 +259,12 @@ def make_plan(req, row, read, tz):
     if (("start" in changes) != ("end" in changes) or "start" not in changes
             and changes.get("allDay", initial["allDay"]) != initial["allDay"]):
         raise ValueError("Check the start and end of the interval.")
-    chosen.update({k:v for k,v in changes.items() if k not in ("targetPid","repeatFlag")})
+    from .calendar_edit import validate_card_details, validate_repeat_basis
+    validate_card_details(changes, row)
+    validate_repeat_basis(changes, row)
+    chosen.update({k:v for k,v in changes.items() if k not in ("targetPid","repeatFlag","checklist")})
+    if "checklist" in changes:
+        chosen.update(items=changes["checklist"], kind="CHECKLIST")
     if "targetPid" in changes:
         if not isinstance(changes["targetPid"],str) or not changes["targetPid"].strip():
             raise ValueError("Check the task list.")

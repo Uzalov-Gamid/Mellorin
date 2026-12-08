@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Edit tags, list sections, checklists, reminders and repeat rules in task cards. Save and preview reusable task and note templates on this Mac.
 - Browse 1–14 calendar days, including locally cached history, and open the calendar in its own Obsidian window. Trackpad swipes advance one day at a time.
 - Schedule tasks from Arrange, create tasks and notes in the calendar, and open prayer markers for their times.
 - Move task blocks, choose which occurrences of a series to edit, and complete or undo tasks with offline queuing and conflict recovery.

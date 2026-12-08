@@ -225,7 +225,7 @@ class CalendarSeriesScope extends Modal {
     el.createEl("p",{cls:"wc-series-date",text:date+((this.entry.allDay??this.record.allDay)?" · all day":" · "+clock(displayed))});
     const form=el.createEl("form",{cls:"wc-series-form"});
     const options=form.createDiv({cls:"wc-series-options",attr:{role:"radiogroup","aria-label":"Apply changes to"}});
-    const onlySeries=Object.hasOwn(this.changes,"repeatFlag")||(this.selectionCount>1&&!this.allowSelected);
+    const onlySeries=Object.hasOwn(this.changes,"repeatFlag")||Object.hasOwn(this.changes,"repeatFrom")||(this.selectionCount>1&&!this.allowSelected);
     const name="wc-series-"+randomUUID();
     let selected;
     const scopes=this.calendar.plugin.calendarBulk.seriesScopes(this.record,this.entry,this.allowSelected);
@@ -732,7 +732,7 @@ class WeekCalendar extends MarkdownRenderChild {
   }
   async saveCalendarForm(op,req,record,entry,original){
     if(op!=="update"||!original?.series)return this.enqueueEdit(op,req);
-    const changes={},defaults={title:"",body:"",priority:0,repeatFlag:"",reminders:[]};
+    const changes={},defaults={title:"",body:"",priority:0,repeatFlag:"",repeatFrom:"",reminders:[],tags:[],checklist:[],columnId:""};
     for(const key of Object.keys(defaults)){
       if(!Object.hasOwn(req,key))continue;
       const prior=original[key]??defaults[key];
@@ -2277,6 +2277,9 @@ module.exports=class StudyPlugin extends Plugin {
     zone=runtime.timeZone;localPath=runtime.localPath;
     dateFormats.clear();
     calendarDate=new Intl.DateTimeFormat("sv-SE",{timeZone:zone,year:"numeric",month:"2-digit",day:"2-digit"});
+    calendarModule("calendar-details.js");
+    const {CalendarTemplates}=calendarModule("calendar-templates.js");
+    this.calendarTemplates=new CalendarTemplates(this.app.vault.adapter.getBasePath());
     const projection=calendarModule("calendar-projection.js");
     gridTime=projection.wallTime;gridStamp=projection.wallStamp;
     this.projectName=this.settings.projects?.name || "Project";

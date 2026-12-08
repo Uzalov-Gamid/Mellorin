@@ -2,11 +2,12 @@
 const fs = require("fs");
 const path = require("path");
 const os = require("os");
+const {detailKeys,detailValue,detailEqual,repeatBasis}=require("./calendar-details");
 const {shiftOccurrence} = require("./calendar-projection");
 const {createHash, randomUUID} = require("crypto");
 
 const OPERATIONS = new Set(["metadata", "create", "update", "delete", "unschedule", "move", "occurrence-move", "series-edit"]);
-const FIELDS = ["title", "body", "priority", "allDay", "start", "end", "repeatFlag", "reminders", "timeZone"];
+const FIELDS = ["title", "body", "priority", "allDay", "start", "end", "repeatFlag", "reminders", "timeZone", "repeatFrom", ...detailKeys];
 // Earlier versions persisted Russian error messages in the outbox.
 const LEGACY_TERMINAL = /изменилась|перемещена|закрыта|уже есть|проверь (?:название|дату|время|правило|список|приоритет)|некорректн|подтверди(?:ть)? (?:перенос|удаление|изменение)|выбери действие|у задачи есть подзадачи|предыдущая запись|заданы правилом|должно быть|недоступна|не найдена|конфликт/i;
 const TERMINAL_ERROR = /conflict|(?:task|history|subtasks) changed|task moved|task (?:was |has already been )closed|already exists in this list|check the (?:title|date|time(?! zone)|recurrence rule|list|priority|reminder time|task (?:list|title)|occurrence (?:date|time))|invalid (?:tag|task|relationship|interval|parent|original)|confirm (?:moving|deletion|the status change)|choose an action|this task has subtasks|previous change is awaiting|recurrence rule determines|end must be|(?:parent task|task) is unavailable|task not found/i;
@@ -22,11 +23,13 @@ function fieldValue(row, field) {
     const value = row[field] || row[field === "start" ? "end" : "start"];
     return value ? Date.parse(value) : null;
   }
+  if(field==="repeatFrom")return repeatBasis(row);
   if (field === "reminders") return JSON.stringify([...(row.reminders || [])].sort());
   return row[field];
 }
 
 function same(left, right, field) {
+  if(detailKeys.includes(field))return detailEqual(left,right,field);
   return fieldValue(left, field) === fieldValue(right, field);
 }
 
@@ -34,7 +37,7 @@ const SCHEDULE = ["start", "end", "allDay"];
 const SCALAR_FIELDS = FIELDS.filter(field => !SCHEDULE.includes(field));
 const DISPLAY_FIELDS = ["schedule", ...SCALAR_FIELDS];
 const FIELD_NAMES = {schedule:"schedule", title:"title", body:"description", priority:"priority",
-  repeatFlag:"recurrence rule", reminders:"reminders", timeZone:"time zone"};
+  repeatFlag:"recurrence rule", reminders:"reminders", timeZone:"time zone", tags:"tags", columnId:"section", checklist:"checklist",repeatFrom:"recurrence base"};
 
 function includesField(row, field) {
   return field === "schedule" ? SCHEDULE.every(key => Object.hasOwn(row, key)) : Object.hasOwn(row, field);
@@ -608,7 +611,7 @@ class CalendarOutbox {
 
   listItemNeedsRecovery(entry) {
     return entry.op==="create" && !entry.req.duplicateOf && !!entry.wire &&
-      (entry.req.kind==="NOTE" || entry.req.start==null && entry.req.end==null) &&
+      (entry.req.kind==="NOTE" || Object.hasOwn(entry.req,"repeatFrom") || detailKeys.some(key=>Object.hasOwn(entry.req,key)) || entry.req.start==null && entry.req.end==null) &&
       !/List item was not created\./i.test(entry.error);
   }
 
@@ -718,7 +721,12 @@ class CalendarOutbox {
       result.fields.push({field,base:known ? valueOf(base,field) : null,local:valueOf(desired,field),remote:valueOf(live,field)});
     }
     result.liveVersion=live.version;
-    if (live.series && !req.series) result.reason="The task became a series in TickTick. Check its recurrence rule.";
+    if(Object.hasOwn(req,"repeatFrom") && ((live.repeatFlag||"")!==(base.repeatFlag||"") ||
+        repeatBasis(live)!==repeatBasis(base) && repeatBasis(live)!==req.repeatFrom))
+      result.reason="Conflict: the recurrence base changed in TickTick.";
+    else if (detailKeys.some(field=>Object.hasOwn(req,field) && !detailEqual(live,base,field) && !detailEqual(live,req,field)))
+      result.reason="Conflict: these task details changed in TickTick. Review the current card.";
+    else if (live.series && !req.series) result.reason="The task became a series in TickTick. Check its recurrence rule.";
     else if (live.deleted || (live.status!=null && live.status!==0)) result.reason="The task is no longer active in TickTick.";
     else if (entry.op==="move" && live.repeatFlag!==req.rule) result.reason="The recurrence rule changed in TickTick. Check the dates before moving it.";
     else if (entry.op==="move" && /;BY/i.test(live.repeatFlag)) result.reason="The recurrence rule determines the days for this series.";
@@ -739,7 +747,8 @@ class CalendarOutbox {
     const base={pid:live.pid,...Object.fromEntries(FIELDS.filter(f=>Object.hasOwn(live,f)).map(f=>[f,live[f]]))};
     const next={...entry.req,base,pid:live.pid,version:liveVersion,request:randomUUID(),title:live.title,body:live.body,
       priority:live.priority,...valueOf(live,"schedule")};
-    delete next.delta; delete next.rule; delete next.repeatFlag; delete next.reminders; delete next.timeZone; delete next.targetPid;
+    delete next.delta; delete next.rule; delete next.repeatFlag; delete next.reminders; delete next.timeZone; delete next.targetPid; delete next.repeatFrom;
+    for(const key of detailKeys)delete next[key];
     const desired=entry.op==="move" ? moveTarget(entry.req) : entry.req;
     for (const {field} of comparison.fields) {
       if (field==="pid") next.targetPid=desired.targetPid;
@@ -802,6 +811,19 @@ class CalendarOutbox {
     } else if (live.deleted || live.status != null && live.status !== 0) {
       throw Error("The task was closed or deleted in TickTick.");
     }
+    if(update){
+      if(Object.hasOwn(req,"repeatFrom")){
+        if(!Object.hasOwn(base,"repeatFrom") || (live.repeatFlag||"")!==(base.repeatFlag||"") ||
+           repeatBasis(live)!==repeatBasis(base) && repeatBasis(live)!==req.repeatFrom)
+          throw Error("Conflict: the recurrence base changed in TickTick. Reopen the task.");
+        req.basisBefore={rule:live.repeatFlag||"",value:repeatBasis(live)};
+      }
+      for(const field of detailKeys.filter(field=>Object.hasOwn(req,field))){
+        if(!Object.hasOwn(base,field) || !detailEqual(live,base,field) && !detailEqual(live,req,field))
+          throw Error("Conflict: the "+FIELD_NAMES[field]+" also changed in TickTick. Reopen the task.");
+        (req.detailsBefore ||= {})[field]=detailValue(live,field);
+      }
+    }
     if(update && req.kind==="NOTE"){
       if(live.kind!=="NOTE")throw Error("Conflict: this item changed type in TickTick. Reopen it from the list.");
       for(const field of ["body","title"]){
@@ -823,7 +845,7 @@ class CalendarOutbox {
     for (const field of DISPLAY_FIELDS) {
       if (!includesField(base,field) || update && !includesField(req,field)) continue;
       if (update && sameField(base,req,field)) {
-        if (field==="repeatFlag" || field==="reminders" || field==="timeZone") delete req[field];
+        if (field==="repeatFlag" || field==="reminders" || field==="timeZone" || field==="repeatFrom" || detailKeys.includes(field)) delete req[field];
         else setField(req,field,live);
       } else if (!update && !sameField(live,base,field)) {
         throw Error("The task changed in TickTick. Check the "+FIELD_NAMES[field]+".");

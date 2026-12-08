@@ -1904,3 +1904,30 @@ body.jery-compact-window .workspace-tabs.mod-stacked .workspace-tab-header {
 .wc-arrange-drop{position:absolute;inset-inline:1px;z-index:10;pointer-events:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border-top:2px solid var(--interactive-accent);background:var(--background-primary);color:var(--text-normal);font-size:var(--font-ui-smaller);padding:0 .2rem}
 @container(max-width:40rem){.wc-arrange{width:42%;min-width:10rem;padding:.4rem;margin-inline-start:.25rem}}
 @container(max-width:27rem){.wc-arrange{position:absolute;inset-block:0;inset-inline-end:0;width:min(17rem,84%);z-index:8;box-shadow:var(--shadow-s)}}
+
+/* Task card tags, sections and checklist items share the title's content edge. */
+.wc-task-popover .wcp-details {min-width:0;margin-top:8px}
+.wc-task-popover .wcp-detail-bar,.wc-task-popover .wcp-tag-choices {display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+.wc-task-popover .wcp-detail-bar .wcp-button,.wc-task-popover .wcp-tag-choices .wcp-button {min-width:0;max-width:100%;font-size:var(--font-ui-small);height:auto;min-height:26px}
+.wc-task-popover .wcp-detail-bar .wcp-button[aria-expanded=true],.wc-task-popover .wcp-tag-choices .wcp-button[aria-pressed=true] {background:var(--background-modifier-active-hover);color:var(--text-accent)}
+.wc-task-popover .wcp-detail-box:not([hidden]) {display:grid;gap:6px;margin-top:6px;padding:8px;border:1px solid var(--background-modifier-border);border-radius:var(--radius-s);max-height:180px;overflow:auto}
+.wc-task-popover .wcp-detail-box input:not([type=checkbox]) {box-sizing:border-box;width:100%;min-width:0}
+.wc-task-popover .wcp-tag-choices span,.wc-task-popover .wcp-detail-summary {overflow-wrap:anywhere}
+.wc-task-popover .wcp-check-row {display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:4px;align-items:center}
+.wc-task-popover .wcp-section {max-width:100%;min-width:0}
+.wc-task-popover .wcp-detail-summary,.wc-task-popover .wcp-hint {color:var(--text-muted);font-size:var(--font-ui-small)}
+.wc-task-popover .wcp-custom-row {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:end;gap:8px}
+.wc-task-popover .wcp-custom-row input {width:100%;min-width:0}
+.wc-task-popover .wcp-repeat-days {display:flex;flex-wrap:wrap;gap:3px}
+.wc-task-popover .wcp-repeat-days button {padding:2px 5px}
+.wc-task-popover .wcp-repeat-days [aria-pressed=true] {background:var(--background-modifier-active-hover);color:var(--text-accent)}
+
+.wc-task-popover .wcp-template-panel {display:grid;gap:6px;max-height:210px;overflow:auto;margin:6px 0;padding:8px;border:1px solid var(--background-modifier-border);border-radius:var(--radius-s);font-size:var(--font-ui-small);overflow-wrap:anywhere}
+.wc-task-popover .wcp-template-names,.wc-task-popover .wcp-template-preview {display:flex;flex-wrap:wrap;gap:4px}
+.wc-task-popover .wcp-template-names button {max-width:100%;height:auto;white-space:normal}
+.wc-task-popover .wcp-template-names [aria-pressed=true] {color:var(--text-accent)}
+.wc-task-popover .wcp-template-preview {flex-direction:column;align-items:flex-start;margin-top:6px}
+.wc-task-popover .wcp-template-preview ul {margin:0;padding-inline-start:18px}
+.wc-task-popover .wcp-template-text {white-space:pre-wrap}
+.wc-task-popover .wcp-template-save summary {cursor:pointer}
+.wc-task-popover .wcp-template-save input {box-sizing:border-box;width:100%;margin:5px 0}
