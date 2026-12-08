@@ -143,8 +143,8 @@
 .wc-zone-name strong{flex:0 1 auto;font-size:.72rem;font-weight:650}
 .wc-zone-name small{flex:none;font-size:.63rem;font-variant-numeric:tabular-nums}
 @container wc-caption (max-width:145px){
-  .wc-zone-name strong {font:600 11px/1.1 system-ui,sans-serif}
-  .wc-zone-name small {font:500 9.5px/1.1 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+  .wc-zone-name strong {font:600 11px/1.1 "Arial Narrow",Arial,sans-serif}
+  .wc-zone-name small {font:500 9.5px/1.1 "Arial Narrow",Arial,sans-serif;font-variant-numeric:tabular-nums}
 }
 @container wc-caption (max-width:84px){
   .wc-zone-name small {display:grid;align-content:center;line-height:1;font-size:9px}
@@ -220,10 +220,11 @@ body.mod-macos .wc-expanded{--wc-window-controls-inset:var(--frame-left-space,80
 /* Share the row horizontally when a block header and its first task cannot stack. */
 .wc-body[data-step="60"] :is(.wc-first-quarter,.wc-first-half-hour),
 .wc-body[data-step="30"] .wc-first-quarter {
-  & > .wc-zone-name {inset-inline-start:auto;width:32%;}
-  & > .wc-roomy-caption {inset-inline-start:68%;inset-inline-end:auto;
-    width:calc(32% - 2px + var(--wc-caption-extra,0) * (100% + 4px))}
-  & > .wc-zone-events {inset-inline-end:33%;}
+  --wc-side-caption:max(32%,min(5.8rem,57%));
+  & > .wc-zone-name {inset-inline-start:auto;width:var(--wc-side-caption);max-height:100%}
+  & > .wc-roomy-caption {inset-inline-start:calc(100% - var(--wc-side-caption));inset-inline-end:auto;
+    width:calc(var(--wc-side-caption) - 2px + var(--wc-caption-extra,0) * (100% + 4px))}
+  & > .wc-zone-events {inset-inline-end:calc(var(--wc-side-caption) + 2px);}
   & > .wc-zone-events > button.wc-event,
   & > .wc-zone-events > .wc-host > button.wc-event {padding-block-start:var(--wc-task-padding);}
 }

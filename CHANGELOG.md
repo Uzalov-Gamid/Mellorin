@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Keep both block times visible at dense zoom. Narrow headings use compact type, with start and end stacked beside the name in the smallest lanes.
+- Keep both block times visible at dense zoom. Narrow headings use condensed type, with start and end stacked beside the name in the smallest lanes. Short blocks reserve space beside their first task.
 - Indicate a task sync conflict with a small warning beside its title. Keep the dashed outline for the selected free-time window.
 - Show a block’s name and time directly on its tint. Use clear space in adjoining lanes for the time range while keeping parallel tasks clickable.
 - Open task lists as a workspace with list, board and timeline views. Respect saved list modes and section order, including empty board columns. Select a task to view or edit it beside the list.
