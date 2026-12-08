@@ -440,7 +440,7 @@ function mount(calendar,pane,{setIcon,day,projectName,boardCommand}){
         },400);
       }
       name.onclick=selectTask;
-      if(options.mode==="board")line.oncontextmenu=e=>{
+      line.oncontextmenu=e=>{
         cancelSingle();boardStatus.empty();cardMenu.show(e,record,entry,name);
       };
       if(options.mode==="board")line.ondblclick=e=>{

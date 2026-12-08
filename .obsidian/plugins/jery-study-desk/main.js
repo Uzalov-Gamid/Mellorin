@@ -87,7 +87,13 @@ function projectName(name){
   return (name||"").replace(/[\p{Extended_Pictographic}\p{Regional_Indicator}\p{Emoji_Modifier}\uFE0F\u200D]/gu,"").trim();
 }
 function taskSchedule(task,at){
-  return task.occurrences?.[at]||task.schedule;
+  if(at==null||at==="")return task.schedule;
+  if(task.occurrences&&Object.hasOwn(task.occurrences,at))return task.occurrences[at];
+  if(!(task.repeatFlag||task.recurrence?.repeatFlag))return task.schedule;
+  const time=Number(at)*1000;
+  if(!Number.isFinite(new Date(time).getTime())||time===Date.parse(task.start||task.end))return task.schedule;
+  // A copied occurrence can outlive the snapshot range that supplied its formatted schedule.
+  return stamp(time,{day:"2-digit",month:"2-digit"}).replace("/",".")+" · "+(task.allDay?"All day":clock(time));
 }
 function taskRow(el,task,label=task.title,at="",detail=""){
   el.empty();el.addClass("jd-task-row","pr-"+task.priority);
@@ -98,15 +104,14 @@ function taskRow(el,task,label=task.title,at="",detail=""){
 function taskAnchor(el,desk,id,at="",label){
   const task=desk.data.tasks?.[id];
   if(!task)return;
-  const url=new URL("obsidian://jery-dashboard");
-  url.search=new URLSearchParams({vault:desk.app.vault.getName(),jeryTask:id,at}).toString();
-  taskRow(el.createEl("a",{href:url.href}),task,label,at);
+  const href=desk.plugin.taskBrowser.taskLink(desk.app.vault.getName(),id,at);
+  taskRow(href?el.createEl("a",{href}):el.createDiv(),task,label,at);
 }
 
 class TaskView extends ItemView {
   constructor(leaf,plugin){super(leaf);this.plugin=plugin;this.selection={};}
   getViewType(){return TASK_VIEW;}
-  getIcon(){return "list-checks";}
+  getIcon(){return this.note?"sticky-note":"list-checks";}
   getDisplayText(){return this.title||"Task details";}
   getState(){return this.selection;}
   async setState(state,result){
@@ -130,7 +135,7 @@ class TaskView extends ItemView {
     }
     const task=(this.selection.board&&data.tasks?.[id])||this.selection.snapshot||data.tasks?.[id];
     if(!task){root.createEl("p",{text:"The task is missing from the latest snapshot."});return;}
-    this.title=task.title;
+    this.title=task.title;this.note=this.plugin.calendarBulkExtra.isNote(task);
     this.leaf.updateHeader?.();
     this.plugin.taskBrowser.detail(root.createDiv({cls:"tb-detail"}),task,at,this.plugin,this.leaf,data.week?.colors?.[task.pid]);
     if(this.selection.board)this.plugin.calendarBoard.renderTaskChildren(root,task,data.tasks||{},this.leaf);
@@ -2390,7 +2395,8 @@ module.exports=class StudyPlugin extends Plugin {
       const task=rangeTask?{...rangeTask,card:base?.card||rangeTask.card,related:base?.related||rangeTask.related}:base;
       if(!task){new Notice("The task is missing from the latest snapshot.");return;}
       if(!newTab&&key==="jeryTask"){this.taskBrowser.openCard(this,leaf,task,at,model.week?.colors?.[task.pid]);return;}
-      if(!task.card||(at&&task.occurrences?.[at]&&task.occurrences[at]!==task.schedule)){
+      const specificOccurrence=at&&(key==="jeryTask"||task.occurrences?.[at]&&task.occurrences[at]!==task.schedule);
+      if(!task.card||specificOccurrence){
         if(leaf.getViewState().pinned)leaf=this.app.workspace.getLeaf("tab");
         await leaf.setViewState({type:TASK_VIEW,active:true,state:{id:value,at,snapshot:rangeTask?task:undefined}});
         return;

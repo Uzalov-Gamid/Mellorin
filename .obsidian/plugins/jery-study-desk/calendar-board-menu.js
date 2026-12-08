@@ -1,5 +1,6 @@
 const {randomUUID}=require("node:crypto");
 const {isNote}=require("./calendar-bulk-extra");
+const {taskLink}=require("./task-browser");
 const {canDuplicateTask,duplicateSelection}=require("./calendar-duplicate");
 
 function editable(record){
@@ -82,6 +83,11 @@ function mount(pane,{calendar,projectName,signal,notify,open,openWindow,openSche
         if(result.errors.length)throw Error(result.errors.join("\n"));
       });
       option("Copy title",()=>win.navigator.clipboard.writeText(latest().title));
+      const href=taskLink(calendar.app.vault.getName(),current.id,entry?.at);
+      if(href)option("Copy link",()=>{
+        latest();
+        return win.navigator.clipboard.writeText(href);
+      });
     }
     main();
     if(!menu.childElementCount)return;
