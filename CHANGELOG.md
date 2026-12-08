@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Keep the block name legible in narrow time lanes and show the time range alongside it when space permits.
 - Show the block color across the day for its full duration, including behind separate tasks scheduled in parallel.
 - Fill the current Obsidian window with the calendar, or open a calendar window that starts filled. Use the side rail for the grid, task lists, search and scheduling. List results now show sections, subtasks and aligned checkboxes.
 - Draw a single colored edge where the last task ends with its block, including short nested tasks.

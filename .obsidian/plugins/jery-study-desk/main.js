@@ -1191,15 +1191,17 @@ class WeekCalendar extends MarkdownRenderChild {
           }
           const color=this.week.colors[entry.pid];
           if(color&&CSS.supports("color",color))el.style.setProperty("--wc-zone-color",color);
-          const caption=el.createEl(entry.blockId?"button":"div",{cls:"wc-zone-name",attr:{id:"wc-zone-"+randomUUID()}});
+          const hoursLabel=weekTime(top)+"–"+weekTime(bottom);
+          const caption=el.createEl(entry.blockId?"button":"div",{cls:"wc-zone-name",
+            attr:{id:"wc-zone-"+randomUUID(),title:entry.label+" · "+hoursLabel}});
           el.setAttr("aria-description","Drag the header or empty space to move the block and its tasks.");
           if(entry.blockId){
             caption.type="button";
-            caption.setAttr("aria-label","Edit block: "+entry.label);
+            caption.setAttr("aria-label","Edit block: "+entry.label+" · "+hoursLabel);
             caption.onclick=()=>this.openBlock(column.date,entry.blockId);
           }
           caption.createEl("strong",{text:entry.label});
-          caption.createEl("small",{text:weekTime(top)+"–"+weekTime(bottom)});
+          caption.createEl("small",{text:hoursLabel});
           el.setAttr("aria-labelledby",caption.id);
           const inner=el.createDiv({cls:"wc-zone-events"});
           draw(inner,entry.children,top,bottom-top,captionOffset,bottom);
@@ -1294,9 +1296,9 @@ class WeekCalendar extends MarkdownRenderChild {
       const length=entry.occurrenceMinutes!=null?entry.occurrenceMinutes*60000:
         Date.parse(record.end||record.start)-Date.parse(record.start||record.end);
       // Only the first and last segments of an overnight task have a real edge.
-      for(const [edge,boundary,label] of [["start",at,"Change start"],["end",at+Math.max(0,length-1),"Change end"]]){
+      for(const [edge,boundary] of [["start",at],["end",at+Math.max(0,length-1)]]){
         if(Number.isFinite(boundary)&&day(boundary)===date){
-          el.createSpan({cls:"wc-task-edge",attr:{"data-edge":edge,"aria-hidden":"true",title:label}});
+          el.createSpan({cls:"wc-task-edge",attr:{"data-edge":edge,"aria-hidden":"true",title:""}});
         }
       }
     }
