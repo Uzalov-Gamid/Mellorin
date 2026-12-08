@@ -57,3 +57,27 @@ test("Find belongs to the focused calendar and yields to text fields and visible
   doc.querySelectorAll=()=>[dialog];assert.equal(findOrigin(event,panel),null);
   dialog.getClientRects=()=>[];assert.equal(findOrigin(event,panel),target);
 });
+
+test("the active calendar's temporary Obsidian scope owns forwarded Find and releases other shortcuts",()=>{
+  const {bindFindScope}=require("../calendar-search");
+  const calls=[],listeners={},frame={},win={addEventListener:(type,fn)=>{listeners["window:"+type]=fn;}};
+  const doc={defaultView:win,querySelectorAll:()=>[],activeElement:null};
+  const panel={ownerDocument:doc,contains:el=>el===grid||el===input,addEventListener:(type,fn)=>{listeners[type]=fn;}};
+  const grid={closest:sel=>sel===".wc-calendar"?panel:null},input={closest:sel=>sel===".wc-calendar"?panel:input};
+  const leaf={view:{scope:{}}},workspace={activeLeaf:leaf},keymap={
+    pushScope(scope){calls.push(["push",scope]);},popScope(scope){calls.push(["pop",scope]);}
+  };
+  class Scope {constructor(parent){this.parent=parent;}register(mod,key,fn){assert.equal(mod,null);assert.equal(key,null);this.handle=fn;}}
+  const abort=new AbortController();doc.activeElement=grid;
+  bindFindScope({panel,app:{workspace,keymap},owningCalendarLeaf:()=>leaf},Scope,from=>calls.push(["open",from]),abort.signal);
+  const scope=calls[0][1];assert.equal(scope.parent,leaf.view.scope);
+  const event={target:grid,key:"f",metaKey:true,composedPath:()=>[frame]};
+  assert.equal(scope.handle({...event,key:"e"}),undefined);
+  assert.equal(scope.handle(event),false);
+  assert.deepEqual(calls.map(x=>x[0]),["push","open"]);assert.equal(calls[1][1],grid);
+  doc.activeElement=input;listeners.focusout({relatedTarget:input});listeners.focusin();
+  assert.equal(calls.at(-1)[0],"pop");assert.equal(scope.handle({...event,target:input}),undefined);
+  doc.activeElement=grid;workspace.activeLeaf={};listeners.focusin();assert.equal(calls.length,3);
+  workspace.activeLeaf=leaf;listeners.focusin();assert.equal(calls.at(-1)[0],"push");
+  abort.abort();assert.equal(calls.at(-1)[0],"pop");
+});

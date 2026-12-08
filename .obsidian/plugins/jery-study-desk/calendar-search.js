@@ -60,10 +60,42 @@ function visible(el){
 
 function findOrigin(event,panel){
   if(!findShortcut(event))return null;
-  const doc=panel.ownerDocument,focused=doc.activeElement,target=event.composedPath()[0];
+  const doc=panel.ownerDocument,focused=doc.activeElement;
+  // Obsidian forwards the original target in a keymap event whose DOM path can
+  // contain just the window. Native events keep their innermost element.
+  const first=event.composedPath()[0],target=first?.closest?first:event.target;
   if(!panel.contains(focused)||!panel.contains(event.target)||target.closest?.(".wc-calendar")!==panel)return null;
   if(target.isContentEditable||target.closest(editing)||Array.from(doc.querySelectorAll(modal)).some(visible))return null;
   return focused;
+}
+
+// The host handles Find in its own keymap before later DOM listeners. Only push
+// a child scope while focus belongs to this calendar's non-editable controls.
+function bindFindScope(calendar, Scope, open, signal){
+  if(!Scope)return;
+  const panel=calendar.panel,doc=panel.ownerDocument,app=calendar.app;
+  let scope;
+  function release(){if(scope){app.keymap.popScope(scope);scope=null;}}
+  function eligible(el){return panel.contains(el)&&!el.isContentEditable&&!el.closest(editing);}
+  function sync(){
+    if(!eligible(doc.activeElement)||Array.from(doc.querySelectorAll(modal)).some(visible)){release();return;}
+    const leaf=calendar.owningCalendarLeaf?.();
+    if(scope||!leaf||app.workspace.activeLeaf!==leaf)return;
+    scope=new Scope(leaf.view.scope||app.scope);
+    // A catch-all binding can decline a key so the parent's ordinary shortcuts
+    // still run in other editors, dialogs, IME composition and keyboard layouts.
+    scope.register(null,null,event=>{
+      const origin=findOrigin(event,panel);
+      if(!origin)return;
+      open(origin);return false;
+    });
+    app.keymap.pushScope(scope);
+  }
+  panel.addEventListener("focusin",sync,{signal});
+  panel.addEventListener("focusout",event=>{if(!eligible(event.relatedTarget))release();},{signal});
+  doc.defaultView.addEventListener("focus",sync,{signal});
+  doc.defaultView.addEventListener("blur",release,{signal});
+  signal.addEventListener("abort",release,{once:true});sync();
 }
 
 // The window owns the search surface; replacing the grid or switching a list doesn't move it.
@@ -189,6 +221,7 @@ function mount(calendar,options){
       if(!dialog.contains(event.target)&&!calendar.searchButton?.contains(event.target))close(false);
     },{capture:true,signal:controller.signal});
   }
+  bindFindScope(calendar,options.Scope,open,lifetime.signal);
   win.addEventListener("keydown",event=>{
     const focused=findOrigin(event,calendar.panel);
     if(!focused)return;
@@ -199,4 +232,4 @@ function mount(calendar,options){
   attach(options);calendar.register?.(()=>api.dispose());return api;
 }
 
-module.exports={mount,matches,findShortcut,findOrigin};
+module.exports={mount,matches,findShortcut,findOrigin,bindFindScope};

@@ -1,4 +1,4 @@
-const {Plugin, ItemView, MarkdownRenderChild, MarkdownRenderer, Modal: ObsidianModal, Notice, Platform, setIcon, getIconIds, sanitizeHTMLToDom, getFrontMatterInfo, parseYaml, requestUrl} = require("obsidian");
+const {Plugin, ItemView, MarkdownRenderChild, MarkdownRenderer, Modal: ObsidianModal, Notice, Platform, Scope, setIcon, getIconIds, sanitizeHTMLToDom, getFrontMatterInfo, parseYaml, requestUrl} = require("obsidian");
 const {execFile} = require("child_process");
 const {promisify} = require("util");
 const {randomUUID} = require("crypto");
@@ -1563,7 +1563,7 @@ class WeekCalendar extends MarkdownRenderChild {
     this.listNavigation=this.plugin.calendarNavigation.mount(this,this.navigationPane,{setIcon,day,projectName});
     this.currentPage=null;this.pageView=null;this.pagePane=null;
     signal.addEventListener("abort",()=>{this.pageView?.dispose();this.pageView=null;},{once:true});
-    this.searchOverlay=this.plugin.calendarSearch.mount(this,{setIcon,projectName,day,
+    this.searchOverlay=this.plugin.calendarSearch.mount(this,{Scope,setIcon,projectName,day,
       openScope:key=>{this.toggleListNavigation(true);this.listNavigation.selectScope(key);},
       openRecord:(record,entry)=>{
         if(this.workspacePage)this.toggleListNavigation(true);

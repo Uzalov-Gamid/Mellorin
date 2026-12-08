@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Route Find through the focused calendar’s Obsidian keyboard scope, including separate windows. Text editors keep their own Find command.
 - Keep confirmed historical days separate by account when multiple accounts use the same vault. Reuse earlier archives when their list ownership is identifiable.
 - Group an expanded parent and its subtasks on the board. Tags wrap beneath the description, and a single-list board omits repeated list-color dots.
 - Reuse adjacent days from a partial local history read while browsing, even across calendar windows. Confirmed history takes precedence.
