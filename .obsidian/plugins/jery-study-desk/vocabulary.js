@@ -497,6 +497,19 @@ module.exports=({btn,day,Notice,setIcon})=>({
       )).catch(()=>new Map());
       dictionaryStatuses.then(entries=>display(entries.get(word.key)));
     }
+    function startRound(deck,mode,test,task,language){
+      if(!test&&mode!=="flashcards"){
+        app.saveLocalStorage("jery-vocabulary-active-v1",deck.filter(card=>!card.retention).map(card=>card.key));
+      }
+      const indices=deck.map((_,i)=>i);
+      const order=mode==="flashcards"?indices:[
+        ...shuffled(indices.filter(i=>!deck[i].retention)),...indices.filter(i=>deck[i].retention)
+      ];
+      save({id:crypto.randomUUID(),practiceOnly:test,task:test?null:task,mode,promptLanguage:language,
+        stage:{test:1,flashcards:0,spelling:4}[mode],index:0,deck,order,
+        matchOrder:mode==="flashcards"?shuffled(order):[],matched:[],answers:[],flipped:false,input:"",step:0});
+    }
+    let savingRound=false;
     const paint=()=>{
       root.empty();const s=get();
       const active=workspace.active(s);
@@ -537,17 +550,7 @@ module.exports=({btn,day,Notice,setIcon})=>({
             if(day(Date.now())!==today||!preview?.length){practice=false;paint();return;}
             const selected=picker?candidates.find(t=>t.id===picker.value):candidates[0];
             const task=selected?{id:selected.id,pid:selected.pid,start:selected.start,title:selected.title}:null;
-            const mode=selectedMode;
-            if(!test&&mode!=="flashcards"){
-              app.saveLocalStorage("jery-vocabulary-active-v1",preview.filter(card=>!card.retention).map(card=>card.key));
-            }
-            const indices=preview.map((_,i)=>i);
-            const order=mode==="flashcards"?indices:[
-              ...shuffled(indices.filter(i=>!preview[i].retention)),...indices.filter(i=>preview[i].retention)
-            ];
-            save({id:crypto.randomUUID(),practiceOnly:test,task:test?null:task,mode,promptLanguage,
-              stage:{test:1,flashcards:0,spelling:4}[mode],index:0,deck:preview,order,
-              matchOrder:mode==="flashcards"?shuffled(order):[],matched:[],answers:[],flipped:false,input:"",step:0});
+            startRound(preview,selectedMode,test,task,promptLanguage);
           }
           workspace.enter();
         }
@@ -678,29 +681,50 @@ module.exports=({btn,day,Notice,setIcon})=>({
           loadNext();
         }
         if(s.task&&!s.practiceOnly)content.createEl("p",{cls:"jd-muted",text:"TickTick · "+s.task.title+" · "+day(s.task.start)});
-        const label=s.practiceOnly?"Finish practice":s.resultSaved?"Retry sync":s.task?"Finish lesson and task":"Finish and save";
-        if(s.resultSaved)content.createEl("p",{text:"Lesson result saved. Task completion is awaiting confirmation in TickTick."});
-        btn(actions,label,async()=>{
-          const fresh=get();if(fresh?.id!==s.id){paint();return;}
+        const awaitingTask=s.closingTask??Boolean(s.resultSaved&&s.task);
+        const label=s.practiceOnly?"Finish practice":s.resultSaved&&awaitingTask?"Retry sync":s.task?"Finish lesson and task":"Finish and save";
+        if(s.resultSaved&&awaitingTask)content.createEl("p",{text:"Lesson result saved. Task completion is awaiting confirmation in TickTick."});
+        async function finishRound(again){
+          const fresh=get();
+          if(savingRound||!fresh||fresh.id!==s.id)return;
+          if(again&&(fresh.closingTask??Boolean(fresh.resultSaved&&fresh.task))){paint();return;}
           if(fresh.practiceOnly){
             stopSpeech();save(null);practice=false;workspace.leave();new Notice("Practice finished.");
             return;
           }
-          fresh.finished=fresh.finished||day(Date.now());save(fresh);
-          root.querySelector(".lesson-exit")?.remove();
-          if(!fresh.resultSaved){
-            back.disabled=true;
-            try{await commit(app.vault,fresh);}finally{back.disabled=false;}
-            if(get()?.id!==fresh.id){paint();return;}
-            fresh.resultSaved=true;save(fresh);
-          }
-          let message=fresh.mode==="flashcards"?"Flashcard review saved to your progress log.":"Result recorded in your vocabulary and progress log.";
+          savingRound=true;
           back.disabled=true;
-          try{if(fresh.task)message=await lessons.finish(fresh.task,fresh.id);}
-          catch(err){paint();throw err;}finally{back.disabled=false;}
-          if(get()?.id===fresh.id)save(null);
-          root.removeClass("jv-session");paint();new Notice(message);
-        },"mod-cta jd-primary");
+          try{
+            fresh.finished??=day(Date.now());
+            if(fresh.task)fresh.closingTask=!again;
+            save(fresh);
+            root.querySelector(".lesson-exit")?.remove();
+            if(!fresh.resultSaved){
+              await commit(app.vault,fresh);
+              if(get()?.id!==fresh.id)return;
+              fresh.resultSaved=true;save(fresh);
+            }
+            if(again){
+              const keys=fresh.deck.filter(card=>!card.retention).map(card=>card.key);
+              const deck=await buildDeck(app.vault,day(Date.now()),"test",[],keys);
+              if(get()?.id!==fresh.id)return;
+              if(!deck.length){new Notice("Progress saved. No words are due for another round.");paint();return;}
+              startRound(deck,"test",false,fresh.task,fresh.promptLanguage);
+              dictionaryStatuses=undefined;
+              paint();
+              return;
+            }
+            let message=fresh.mode==="flashcards"?"Flashcard review saved to your progress log.":"Result recorded in your vocabulary and progress log.";
+            if(fresh.task)message=await lessons.finish(fresh.task,fresh.id);
+            if(get()?.id===fresh.id)save(null);
+            root.removeClass("jv-session");paint();new Notice(message);
+          }catch(err){paint();throw err;}
+          finally{savingRound=false;back.disabled=false;}
+        }
+        if(s.mode==="test"&&!s.practiceOnly&&!awaitingTask){
+          btn(actions,"Продолжить обучение",()=>finishRound(true));
+        }
+        btn(actions,label,()=>finishRound(false),"mod-cta jd-primary");
         return;
       }
       if(s.mode==="flashcards"&&s.stage===1){

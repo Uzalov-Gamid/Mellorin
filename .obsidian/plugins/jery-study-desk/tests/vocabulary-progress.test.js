@@ -79,3 +79,62 @@ test("flashcards, practice and incomplete assessed results leave mastery untouch
   await assert.rejects(commit(vault,attempt("missing","spelling",deck,[])),/Missing exercise/);
   assert.equal(vault.files[dictionary],raw);
 });
+
+test("continuing a round saves progress once and leaves the linked task for the new round", async () => {
+  const vault = fixture();
+  const day = () => "2026-02-01";
+  const task = {id:"task-a", pid:"list-a", title:"Vocabulary practice", start:1};
+  const key = "jery-vocabulary-session-v1";
+  const initial = {
+    ...attempt("round-a", "test", await deckFor(vault), [answer(3)]),
+    stage:5, step:1, task, promptLanguage:"en"
+  };
+  const storage = new Map([[key, initial]]);
+  const app = {
+    vault,
+    loadLocalStorage: name => structuredClone(storage.get(name)),
+    saveLocalStorage: (name, value) => storage.set(name, structuredClone(value))
+  };
+  const buttons = new Map();
+  class Element extends EventTarget {
+    dataset = {};
+    style = {setProperty() {}};
+    addClass() {}
+    toggleClass() {}
+    setAttr() {}
+    focus() {}
+    querySelector() { return null; }
+    empty() { buttons.clear(); }
+    createEl() { return new Element(); }
+    createDiv() { return this.createEl(); }
+    createSpan() { return this.createEl(); }
+  }
+  const btn = (parent, label, action) => {
+    const button = parent.createEl("button");
+    buttons.set(label, action);
+    return button;
+  };
+  const root = new Element();
+  root.ownerDocument = {defaultView:{AbortController, CustomEvent}};
+  root.jdPendingEnglishLocation = {lesson:true};
+  const closed = [];
+  require("../vocabulary.js")({day, btn}).mount(root, app, {
+    finish: (...args) => closed.push(args)
+  });
+
+  const again = buttons.get("Продолжить обучение");
+  const finish = buttons.get("Finish lesson and task");
+  assert.equal(typeof again, "function");
+  await Promise.all([again(), again(), finish()]);
+  await again();
+  await finish();
+
+  const next = storage.get(key);
+  assert.notEqual(next.id, initial.id);
+  assert.deepEqual(next.task, task);
+  assert.equal(next.stage, 1);
+  assert.deepEqual(next.answers, []);
+  assert.equal(next.deck[0].progress, 5);
+  assert.equal((vault.files[journal].match(/vocabulary-session round-a/g) || []).length, 1);
+  assert.deepEqual(closed, []);
+});

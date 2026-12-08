@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Continue a vocabulary test with another round while keeping its linked task open. Completed rounds save their progress once.
 - On Linux, run dashboard commands with the configured user Python environment when it is available.
 - Give timed block headings their own space above the first task. At dense zoom, short tasks share the row with the heading and retain their full height.
 - Route Find through the focused calendar’s Obsidian keyboard scope, including separate windows. Text editors keep their own Find command.
