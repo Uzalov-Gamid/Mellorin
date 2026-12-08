@@ -16,6 +16,11 @@ from zoneinfo import ZoneInfo
 
 
 import sys
+# Linux installs dashboard dependencies in its user virtual environment.
+if sys.platform.startswith("linux"):
+    environment = Path.home() / ".local/share/jery-python"
+    if (environment / "bin/python").is_file() and Path(sys.prefix) != environment:
+        os.execv(environment / "bin/python", [str(environment / "bin/python"), *sys.argv])
 sys.dont_write_bytecode = True
 from dashboard.local_settings import setting, executable, local_path, ZONE
 from dashboard.occurrences import local, occurrences
