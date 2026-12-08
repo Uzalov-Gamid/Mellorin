@@ -1,7 +1,7 @@
 const MODEL="JERY/dashboard/study-data.json";
 
 function searchText(text) {
-  return text.normalize("NFC").toLocaleLowerCase("ru").replaceAll("ё", "е").trim();
+  return String(text??"").normalize("NFC").toLocaleLowerCase("ru").replaceAll("ё", "е").trim();
 }
 
 module.exports=({MarkdownRenderChild,Modal,btn,day,setIcon,taskSchedule,projectName,projectOrder=[],routineId})=>{
@@ -154,3 +154,4 @@ module.exports=({MarkdownRenderChild,Modal,btn,day,setIcon,taskSchedule,projectN
   }
   return {Browser,openCard,detail};
 };
+module.exports.searchText=searchText;

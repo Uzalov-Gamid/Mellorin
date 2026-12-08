@@ -102,6 +102,7 @@ function attach(input, label, setIcon) {
     popup.empty();
     if(input.type==="date")datePicker();else timePicker();
   });
+  return trigger;
 }
 
 module.exports={attach};

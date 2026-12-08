@@ -9,6 +9,21 @@ COCOA_EPOCH = 978307200
 DESKTOP = Path.home() / "Library/Group Containers/75TY9UT8AY.com.TickTick.task.mac/OSXCoreDataObjC.storedata"
 
 
+def desktop_inbox(username, database=DESKTOP):
+    """Match the authenticated CLI member to an existing Inbox in the macOS catalogue."""
+    if not username or not database.is_file():
+        return None
+    try:
+        with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True, timeout=0.15)) as db:
+            matches = db.execute("""SELECT DISTINCT p.ZENTITYID
+                FROM ZTTUSER AS u JOIN ZTTPROJECT AS p
+                  ON p.ZENTITYID = 'inbox' || CAST(u.ZSERVERID AS TEXT)
+                WHERE p.ZISINBOX=1 AND u.ZUSERNAME=? COLLATE NOCASE""", (username,)).fetchall()
+            return matches[0][0] if len(matches) == 1 else None
+    except (sqlite3.Error, OSError):
+        return None
+
+
 def desktop_rows(projects, start, end, database=DESKTOP):
     if not projects or not database.is_file():
         return

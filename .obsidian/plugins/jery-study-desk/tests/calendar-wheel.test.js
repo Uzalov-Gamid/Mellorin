@@ -37,7 +37,7 @@ function fixture({gridWidth = 500, reducedMotion = true} = {}) {
     calendar.gestureWheel(e);
     return !!e.handled;
   }
-  return {wheel, dates, viewport, idle:() => reset?.(), counts:() => ({animations, zooms})};
+  return {calendar, wheel, dates, viewport, idle:() => reset?.(), counts:() => ({animations, zooms})};
 }
 
 test("backward preview cannot turn into native scroll on its own transformed overflow", () => {
@@ -74,4 +74,59 @@ test("real overflow scrolls natively; vertical scroll, pinch and reduced motion 
   assert.ok(f.wheel(4, {deltaMode:1}));
   assert.deepEqual(f.dates, ["2026-12-09"]);
   assert.deepEqual(f.counts(), {animations:0,zooms:1});
+});
+
+test("paging rotates only the departing column and keeps its date and task targets distinct", () => {
+  const {calendar} = fixture();
+  const keys = ["2026-12-30", "2026-12-31", "2027-01-01", "2027-01-02"];
+  const moves = [];
+  function part(date, type) {
+    return {dataset:{date}, classList:{toggle(){}}, setAttribute(){}, removeAttribute(){},
+      after(node){moves.push([type,"after",this.dataset.date,node.dataset.date]);},
+      before(node){moves.push([type,"before",this.dataset.date,node.dataset.date]);}};
+  }
+  function column(date) {
+    return {header:part(date,"header"), cell:part(date,"cell"), lane:part(date,"lane"), dateButton:{setText(){}},
+      allKey:date,timedKey:date,prayerKey:date};
+  }
+  const slots = keys.slice(0,3).map(column);
+  calendar.columns = new Map(slots.map((slot,i)=>[keys[i],slot]));
+  const days = keys.map(date=>({date}));
+  assert.ok(calendar.shiftColumn(days.slice(1), keys[2]));
+  assert.deepEqual([...calendar.columns.keys()], keys.slice(1));
+  assert.equal(calendar.columns.get(keys[1]), slots[1]);
+  assert.equal(slots[1].timedKey, keys[1]);
+  assert.equal(calendar.columns.get(keys[3]), slots[0]);
+  assert.equal(slots[0].cell.dataset.date, keys[3]);
+  assert.equal(slots[0].timedKey, null);
+  assert.ok(calendar.shiftColumn(days.slice(0,3), keys[2]));
+  assert.deepEqual([...calendar.columns.values()], slots);
+  assert.deepEqual(moves.map(m=>m.slice(0,2)), ["after","before"].flatMap(how=>["header","cell","lane"].map(name=>[name,how])));
+  assert.equal(calendar.shiftColumn([{date:keys[1]},{date:keys[0]},{date:"2027-02-01"}],keys[2]), false);
+});
+
+test("a cold history range keeps overlapping entries while local preview and server response are in flight", async () => {
+  const {calendar,idle} = fixture();
+  const dates = ["2026-12-30","2026-12-31","2027-01-01"];
+  const pending = dates.map(date=>({date,pending:true,entries:[]}));
+  const overlap = {date:dates[1],entries:[{id:"overlap"}],historyPreview:true};
+  const cachedDay = {date:dates[2],entries:[{id:"cached"}]};
+  const displayed=[]; let release;
+  calendar.rawWeek = {days:[overlap]}; calendar.rawTasks={overlap:{id:"overlap"}};
+  calendar.rangeDayCount=()=>3; calendar.version=1; calendar.localModel={week:{}};
+  calendar.setWeek=(week,tasks)=>{displayed.push({days:week.days,tasks})}; calendar.refreshGrid=()=>{};
+  calendar.plugin={calendarHistory:{range:()=>({week:{days:[pending[0],pending[1],cachedDay]},tasks:{cached:{id:"cached"}},fresh:false}),
+    revalidate:()=>{throw Error("a stale navigation must not reach network");}},command:()=>new Promise(resolve=>{release=resolve;})};
+  const request=calendar.loadHistory(dates[0],1,false);
+  assert.equal(displayed[0].days[1],overlap);
+  assert.equal(displayed[0].tasks.overlap.id,"overlap");
+  release({days:[{date:dates[0],entries:[],historyPreview:true},pending[1],pending[2]],tasks:{}});
+  await new Promise(setImmediate);
+  assert.equal(displayed[1].days[1],overlap);
+  assert.equal(displayed[1].tasks.overlap.id,"overlap");
+  assert.equal(displayed[1].days[2],cachedDay);
+  calendar.version++;
+  idle();
+  await request;
+  assert.equal(displayed.length,2);
 });

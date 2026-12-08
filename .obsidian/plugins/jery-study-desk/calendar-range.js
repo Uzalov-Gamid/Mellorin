@@ -17,7 +17,7 @@ function startDate(range, weekStart, today, chosenDate) {
   return chosenDate || (range.mode === "week" ? weekStart : today);
 }
 
-function controls(nav, {range, start, changeRange, showDate, fieldPicker}) {
+function controls(nav, {range, changeRange}) {
   const group = nav.createDiv({cls:"wc-nav-group wc-range-controls"});
   const mode = group.createEl("select", {attr:{"aria-label":"Calendar view"}});
   for (const [value, text] of Object.entries(MODES)) {
@@ -44,13 +44,7 @@ function controls(nav, {range, start, changeRange, showDate, fieldPicker}) {
   mode.onchange = () => change(0);
   minus.onclick = () => change(-1);
   plus.onclick = () => change(1);
-  const date = group.createEl("input", {attr:{type:"date", "aria-label":"Start date", required:""}});
-  date.value = start;
-  fieldPicker?.(date,"Start date");
-  date.onchange = () => {
-    if (date.validity.valid && /^\d{4}-\d{2}-\d{2}$/.test(date.value)) showDate(date.value);
-    else date.value = start;
-  };
+
 }
 
 module.exports = {STORE, preference, length, startDate, controls};

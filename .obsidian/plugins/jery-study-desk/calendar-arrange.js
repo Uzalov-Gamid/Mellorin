@@ -1,12 +1,13 @@
 const {randomUUID} = require("node:crypto");
 const {wallTime,shiftOccurrence} = require("./calendar-projection");
 const {taskTags,isNote} = require("./calendar-bulk-extra");
+const {searchText} = require("./task-browser");
 
 const PRIORITIES = [[5,"High"],[3,"Medium"],[1,"Low"],[0,"No priority"]];
 const DRAG_TYPE = "application/x-mellorin-arrange-task";
 
-function taskGroups(tasks, state, projects, listOrder = []) {
-  const groups = new Map(), query = state.query.trim().toLocaleLowerCase();
+function taskGroups(tasks, state, projects, listOrder = [], now = Date.now(), midnight) {
+  const groups = new Map(), query = searchText(state.query);
   const add = (key, label, record) => {
     if (!groups.has(key)) groups.set(key, {key,label,rows:[]});
     groups.get(key).rows.push(record);
@@ -19,9 +20,13 @@ function taskGroups(tasks, state, projects, listOrder = []) {
   for (const record of rows.values()) {
     if (!record.id || record.deleted || record.status!==0 && !state.recentCompletions?.has(record.id)) continue;
     if (state.hideNotes && isNote(record)) continue;
-    const dated = !!(record.start || record.end);
+    const due = record.end || record.start, dated = !!due;
     if (state.dates === "undated" && dated || state.dates === "scheduled" && !dated) continue;
-    if (query && !record.title.toLocaleLowerCase().includes(query)) continue;
+    if (state.dates === "overdue" || state.dates === "undated-overdue") {
+      const overdue = dated && Date.parse(due) < (record.allDay ? midnight : now);
+      if (!overdue && (state.dates === "overdue" || dated)) continue;
+    }
+    if (query && !searchText(record.title).includes(query)) continue;
     if (state.mode === "Tag") {
       const tags = new Set(taskTags(record));
       if (!tags.size) add("", "No tag", record);
@@ -42,12 +47,13 @@ function taskGroups(tasks, state, projects, listOrder = []) {
 }
 
 // A child remains visible as a root if its parent is outside this filtered group.
-function taskTree(records) {
+function taskTree(records, hideHierarchy = false) {
   const nodes = new Map(), roots = [];
   const order = r => r.ticktickSnapshot?.sortOrder ?? r.sortOrder ?? 0;
   for (const r of [...records].sort((a,b) => order(a)-order(b) || a.title.localeCompare(b.title))) {
     nodes.set(r.id,{record:r,children:[]});
   }
+  if(hideHierarchy) return [...nodes.values()];
   for (const node of nodes.values()) {
     const seen = new Set([node.record.id]);
     let owner = nodes.get(node.record.parent), ancestor = owner;
@@ -82,7 +88,7 @@ function mount(calendar, pane, viewport, {setIcon, Notice, day}) {
   state.recentCompletions ||= new Map();
   const signal = calendar.selectionController.signal;
   const doc = pane.ownerDocument;
-  let tasks = {}, recordsRef, modelRef, filterBox, list, picker, modes, lastContent, moving, preview;
+  let tasks = {}, datesWeek, recordsRef, modelRef, filterBox, list, picker, modes, lastContent, moving, movingEntry, preview, drawnMinute;
   const icon = (host, name) => setIcon(host.createSpan({attr:{"aria-hidden":"true"}}),name);
   function button(host,label,glyph,action) {
     const node = host.createEl("button",{cls:"wc-arrange-icon",attr:{type:"button","aria-label":label,title:label}});
@@ -92,8 +98,12 @@ function mount(calendar, pane, viewport, {setIcon, Notice, day}) {
     const model = calendar.localModel;
     if (calendar.tasks === recordsRef && model === modelRef) return;
     recordsRef = calendar.tasks; modelRef = model;
-    tasks = !model || calendar.rawTasks === model.tasks ? calendar.tasks :
-      calendar.plugin.calendarProjection.projectCalendar(model.week,model.tasks,calendar.plugin.calendarOutbox.previewEntries(model.week.updated)).tasks;
+    if(!model || calendar.rawWeek===model.week && calendar.rawTasks===model.tasks){
+      tasks=calendar.tasks;datesWeek=calendar.week;
+    }else{
+      const projected=calendar.plugin.calendarProjection.projectCalendar(model.week,model.tasks,calendar.plugin.calendarOutbox.previewEntries(model.week.updated));
+      tasks=projected.tasks;datesWeek=projected.week;
+    }
   }
   function occurrence(record) {
     if (!record.repeatFlag && !record.recurrence?.repeatFlag) return;
@@ -109,7 +119,8 @@ function mount(calendar, pane, viewport, {setIcon, Notice, day}) {
     const focused=doc.activeElement?.matches(".wc-complete-task") && doc.activeElement.closest(".wc-arrange-task")?.dataset.task;
     list.empty();
     for (const tab of modes.children) tab.setAttribute("aria-pressed",String(tab.textContent === state.mode));
-    const groups = taskGroups(tasks,state,calendar.week.projects,calendar.plugin.settings?.plugin?.listOrder);
+    const now=Date.now();
+    const groups = taskGroups(tasks,state,calendar.week.projects,calendar.plugin.settings?.plugin?.listOrder,now,wallTime(day(now),"00:00"));
     const allLabel = {List:"All Lists",Tag:"All Tags",Priority:"All Priorities"}[state.mode];
     picker.replaceChildren();
     picker.createEl("option",{text:allLabel,attr:{value:"*"}});
@@ -159,7 +170,7 @@ function mount(calendar, pane, viewport, {setIcon, Notice, day}) {
           if(!collapsed)children.forEach(child=>row(child,depth+1));
         }
       }
-      taskTree(group.rows).forEach(node=>row(node,0));
+      taskTree(group.rows,state.hideHierarchy).forEach(node=>row(node,0));
     }
     if(!visible.length)list.createEl("p",{cls:"wc-arrange-empty",text:"No matching tasks"});
     list.scrollTop=oldScroll;
@@ -169,7 +180,9 @@ function mount(calendar, pane, viewport, {setIcon, Notice, day}) {
     if (pane.hidden) return;
     const previous = tasks;
     loadRecords();
-    if (lastContent && previous === tasks) return;
+    const minute=state.dates.includes("overdue")?Math.floor(Date.now()/60000):null;
+    if (lastContent && previous === tasks && drawnMinute===minute) return;
+    drawnMinute=minute;
     if (!lastContent) {
       pane.empty();
       const header = pane.createDiv({cls:"wc-arrange-header"});
@@ -194,13 +207,17 @@ function mount(calendar, pane, viewport, {setIcon, Notice, day}) {
       const query=filterBox.createEl("input",{attr:{type:"search",placeholder:"Search tasks","aria-label":"Search tasks"}});
       query.value=state.query;query.oninput=()=>{state.query=query.value;draw();};
       const dates=filterBox.createEl("select",{attr:{"aria-label":"Task schedule"}});
-      for(const [value,text] of [["all","All open tasks"],["undated","No date"],["scheduled","Scheduled"]])
+      for(const [value,text] of [["all","All open tasks"],["undated","No date"],["overdue","Overdue"],["undated-overdue","No date or overdue"],["scheduled","Scheduled"]])
         dates.createEl("option",{text,attr:{value}});
       dates.value=state.dates;dates.onchange=()=>{state.dates=dates.value;draw();};
       const visibility=filterBox.createEl("label",{cls:"wc-arrange-hide-notes"});
       const hide=visibility.createEl("input",{attr:{type:"checkbox"}});
       hide.checked=!!state.hideNotes;visibility.appendText("Hide notes");
       hide.onchange=()=>{state.hideNotes=hide.checked;draw();};
+      const hierarchy=filterBox.createEl("label",{cls:"wc-arrange-hide-notes"});
+      const flat=hierarchy.createEl("input",{attr:{type:"checkbox"}});
+      flat.checked=!!state.hideHierarchy;hierarchy.appendText("Hide task hierarchy");
+      flat.onchange=()=>{state.hideHierarchy=flat.checked;draw();};
       picker=pane.createEl("select",{cls:"wc-arrange-picker",attr:{"aria-label":"Filter task group"}});
       picker.onchange=()=>{state.choice=picker.value==="*"?null:picker.value.slice(2);draw();};
       list=pane.createDiv({cls:"wc-arrange-scroll"});
@@ -211,7 +228,8 @@ function mount(calendar, pane, viewport, {setIcon, Notice, day}) {
   }
   function endDrag() {
     if(!moving)return;
-    preview?.remove();preview=null;moving=null;
+    pane.parentElement?.classList.remove("wc-sidebar-dragging");
+    preview?.remove();preview=null;moving=null;movingEntry=null;
     calendar.releaseGrid();
   }
   function dropAt(event) {
@@ -222,15 +240,20 @@ function mount(calendar, pane, viewport, {setIcon, Notice, day}) {
       Math.max(0,Math.min(1425,Math.floor((event.clientY-rect.top)/rect.height*1440/15)*15));
     return {cell,minute};
   }
-  pane.addEventListener("dragstart",event=>{
-    const row=event.target.closest(".wc-arrange-task");
+  const sidebars=pane.parentElement;
+  sidebars.addEventListener("dragstart",event=>{
+    const row=event.target.closest(".wc-arrange-task,.wc-list-task");
+    if(!row)return;
+    loadRecords();
     const record=row && tasks[row.dataset.task];
-    if(!record || row.querySelector(".wc-complete-task")?.checked || !event.target.closest(".wc-arrange-name"))return;
+    if(!record || row.querySelector(".wc-complete-task")?.checked || !event.target.closest(".wc-arrange-name,.wc-list-task"))return;
+    movingEntry=row.calendarEntry||occurrence(record);
     moving=record;calendar.holdGrid();
+    sidebars.classList.add("wc-sidebar-dragging");
     event.dataTransfer.setData(DRAG_TYPE,record.id);event.dataTransfer.effectAllowed="move";
     calendar.taskPopup?.close();
   },{signal});
-  pane.addEventListener("dragend",endDrag,{signal});
+  sidebars.addEventListener("dragend",endDrag,{signal});
   viewport.addEventListener("dragover",event=>{
     if(!moving)return;
     const target=dropAt(event);
@@ -246,7 +269,7 @@ function mount(calendar, pane, viewport, {setIcon, Notice, day}) {
   },{signal});
   viewport.addEventListener("drop",async event=>{
     if(!moving)return;
-    const target=dropAt(event), source=moving;
+    const target=dropAt(event), source=moving, entry=movingEntry;
     if(!target || event.dataTransfer.getData(DRAG_TYPE)!==source.id)return;
     event.preventDefault();event.stopPropagation();endDrag();
     try{
@@ -255,7 +278,7 @@ function mount(calendar, pane, viewport, {setIcon, Notice, day}) {
       if(record?.status!==0 || record.deleted || record.version!==source.version ||
          record.start!==source.start || record.end!==source.end || record.pid!==source.pid)
         throw Error("The task changed. Pick it up again.");
-      const entry=occurrence(record), form=calendar.occurrenceForm(record,entry);
+      const form=calendar.occurrenceForm(record,entry);
       const estimate=calendar.localModel?.planner?.candidates?.[record.id]?.minutes;
       const schedule=scheduleTarget(record,entry,target.cell.dataset.date,target.minute,estimate);
       if(Date.parse(schedule.start)===Date.parse(form.start) && Date.parse(schedule.end)===Date.parse(form.end) && schedule.allDay===!!form.allDay)return;
@@ -264,7 +287,8 @@ function mount(calendar, pane, viewport, {setIcon, Notice, day}) {
     }catch(error){new Notice(error.message||"Could not schedule the task.");}
   },{signal});
   signal.addEventListener("abort",endDrag,{once:true});
-  return {render,clearRecent(){state.recentCompletions.clear();recordsRef=undefined;modelRef=undefined;lastContent=false;}};
+  return {render,open,occurrence,catalogue(){loadRecords();return {tasks,week:datesWeek};},
+    clearRecent(){state.recentCompletions.clear();recordsRef=undefined;modelRef=undefined;lastContent=false;}};
 }
 
 module.exports={mount,taskGroups,taskTree,scheduleTarget};

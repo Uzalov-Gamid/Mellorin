@@ -2,13 +2,31 @@ import json
 import sqlite3
 import tempfile
 import unittest
+from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 
-from dashboard.calendar_history import COCOA_EPOCH, completed_rows, desktop_rows
+from dashboard.calendar_history import COCOA_EPOCH, completed_rows, desktop_rows, desktop_inbox
 
 
 class HistoryTests(unittest.TestCase):
+    def test_inbox_matches_only_the_authenticated_member_in_a_multi_account_store(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "desktop"
+            self.assertIsNone(desktop_inbox("one@example.test", path))
+            with closing(sqlite3.connect(path)) as db, db:
+                db.execute("CREATE TABLE ZTTUSER(ZUSERNAME, ZSERVERID)")
+                db.execute("CREATE TABLE ZTTPROJECT(ZENTITYID, ZISINBOX)")
+                db.executemany("INSERT INTO ZTTUSER VALUES(?,?)",
+                               [("one@example.test",1), ("two@example.test",2)])
+                db.executemany("INSERT INTO ZTTPROJECT VALUES(?,?)",
+                               [("shared",0), ("inbox1",1), ("inbox2",1)])
+            self.assertEqual(desktop_inbox("TWO@example.test", path), "inbox2")
+            self.assertIsNone(desktop_inbox("unknown@example.test", path))
+            with closing(sqlite3.connect(path)) as db, db:
+                db.execute("INSERT INTO ZTTUSER VALUES('two@example.test',1)")
+            self.assertIsNone(desktop_inbox("two@example.test", path))
+
     def test_scoped_desktop_source_handles_overnight_and_other_accounts(self):
         day = datetime(2026, 11, 30, tzinfo=timezone.utc)
         stop = datetime(2026, 12, 7, tzinfo=timezone.utc)

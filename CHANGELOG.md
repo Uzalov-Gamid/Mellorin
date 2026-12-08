@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Browse lists, folders, Inbox, Today and undated tasks beside the calendar. Filter the Arrange drawer by overdue status and hierarchy.
+- Switch days by reusing visible columns. The compact toolbar and separate window retain the selected date, task and scroll position.
+- Keep short task titles and the edge of a surrounding block visible when the next task starts at the same time.
 - Edit tags, list sections, checklists, reminders and repeat rules in task cards. Save and preview reusable task and note templates on this Mac.
 - Browse 1–14 calendar days, including locally cached history, and open the calendar in its own Obsidian window. Trackpad swipes advance one day at a time.
 - Schedule tasks from Arrange, create tasks and notes in the calendar, and open prayer markers for their times.

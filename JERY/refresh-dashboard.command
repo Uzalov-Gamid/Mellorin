@@ -20,6 +20,7 @@ from dashboard.local_settings import setting, executable, local_path, ZONE
 from dashboard.occurrences import local, occurrences
 from dashboard.task_cards import catalogue, schedule, task as task_link
 from dashboard.ticktick_tasks import current_task_rows
+from dashboard.calendar_history import DESKTOP, desktop_inbox
 from dashboard.widgets import widget_sections
 from dashboard import study, calendar_plan, college_schedule, sync_history, sleep as sleep_log
 
@@ -32,18 +33,18 @@ DAY = timedelta(days=1)
 WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 
 
-def read_cli(*args):
+def read_cli(*args, optional=False):
     # TickTick requires the task ID both in the URL and in the update body.
     if args[:2] == ("task","update") and "--id" not in args[3:]:
         args = (*args, "--id", args[2])
     command = [CLI, *args, "--json"]
     for attempt in range(2):
-        result = subprocess.run(command, capture_output=True, text=True, timeout=45)
+        result = subprocess.run(command, capture_output=True, text=True, timeout=8 if optional else 45)
         if result.returncode == 0:
             if args[:2] == ('task', 'complete'):
                 return None  # The CLI returns plain text on success.
             return json.loads(result.stdout)
-        if attempt == 0 and args[:2] not in {('task', 'update'), ('task','create'), ('task','delete'), ('task','move'), ('task','complete')} and "429" in result.stderr:
+        if not optional and attempt == 0 and args[:2] not in {('task', 'update'), ('task','create'), ('task','delete'), ('task','move'), ('task','complete')} and "429" in result.stderr:
             sleep(60)
             continue
         result.check_returncode()
@@ -80,6 +81,44 @@ def free_intervals(start, end, occupied):
         yield cursor, end
 
 
+def optional_catalogue(*args):
+    try:
+        return read_cli(*args, optional=True)
+    except (subprocess.SubprocessError, OSError, ValueError):
+        return None
+
+
+def read_inbox(projects):
+    inboxes = {pid for pid in projects if re.fullmatch(r"inbox\d+", pid)}
+    if not inboxes and projects and DESKTOP.is_file():
+        # A project may be shared by multiple locally stored accounts. Only the
+        # service's explicit self marker identifies the current CLI account.
+        members = optional_catalogue("project", "members", next(iter(projects)))
+        members = members if isinstance(members, list) else []
+        names = {m["username"] for m in members if isinstance(m, dict) and m.get("self") is True
+                 and isinstance(m.get("username"), str) and m["username"]}
+        if len(names) == 1:
+            candidate = desktop_inbox(names.pop())
+            if candidate:
+                inboxes.add(candidate)
+    if not inboxes:
+        rows = optional_catalogue("task", "filter", "--status", "0")
+        rows = rows if isinstance(rows, list) else []
+        inboxes = {r["projectId"] for r in rows if isinstance(r, dict) and not r.get("deleted")
+                   and re.fullmatch(r"inbox\d+", str(r.get("projectId") or ""))}
+    if len(inboxes) != 1:
+        return None, None
+    inbox = inboxes.pop()
+    result = optional_catalogue("project", "data", inbox)
+    return inbox, result if isinstance(result, dict) and isinstance(result.get("tasks"), list) else None
+
+
+def catalogue_labels(rows, key):
+    return {r[key]: r.get("label") or r["name"] for r in (rows if isinstance(rows, list) else [])
+            if isinstance(r, dict) and isinstance(r.get(key), str) and r[key]
+            and isinstance(r.get("label") or r.get("name"), str)}
+
+
 def calendar(now, list_colors=None, pickers=None, *, day_count=7):
     today = now.date()
     last_day = today + timedelta(days=day_count-1)
@@ -89,25 +128,34 @@ def calendar(now, list_colors=None, pickers=None, *, day_count=7):
     if list_colors is not None:
         list_colors.update(colors)
     projects = {p["id"]: p["name"] for p in project_list}
-    def project_tasks(pid):
-        return read_cli("project", "data", pid)["tasks"]
+    def project_data(pid):
+        return read_cli("project", "data", pid)
 
+    regular = [pid for pid in projects if not re.fullmatch(r"inbox\d+", pid)]
     with ThreadPoolExecutor(max_workers=5) as pool:
+        inbox_result = pool.submit(read_inbox, projects)
         if pickers is not None:
-            folders = pool.submit(read_cli, "project", "group", "list")
-            tags = pool.submit(read_cli, "tag", "list")
-        groups = list(pool.map(project_tasks, projects))
+            folders = pool.submit(optional_catalogue, "project", "group", "list")
+            tags = pool.submit(optional_catalogue, "tag", "list")
+        data = dict(zip(regular, pool.map(project_data, regular)))
+        try:
+            inbox, result = inbox_result.result()
+        except (OSError, ValueError, subprocess.SubprocessError):
+            inbox, result = None, None
+        if inbox:
+            projects.setdefault(inbox, "Inbox")
+            if result is not None:
+                data[inbox] = result
         if pickers is not None:
+            pickers["inbox"] = inbox
+            pickers["inboxComplete"] = result is not None
+            pickers["sections"] = {pid: catalogue_labels(row.get("columns"), "id") for pid, row in data.items()}
             pickers["projectFolders"] = {p["id"]: p["groupId"] for p in project_list if p.get("groupId")}
-            # A missing optional catalogue still permits calendar/task sync.
-            for key, future, field in (("folders", folders, "id"), ("tags", tags, "name")):
-                try:
-                    pickers[key] = {r[field]: r.get("label") or r["name"] for r in future.result()}
-                except (subprocess.SubprocessError, OSError, ValueError, KeyError):
-                    pickers[key] = {}
+            pickers["folders"] = catalogue_labels(folders.result(), "id")
+            pickers["tags"] = catalogue_labels(tags.result(), "name")
     dated = read_cli("task", "filter", "--start-date", (today-DAY).isoformat(),
                      "--end-date", (last_day+2*DAY).isoformat(), "--status", "0,2")
-    tasks = current_task_rows(dict(zip(projects, groups)), dated)
+    tasks = current_task_rows({pid: result["tasks"] for pid, result in data.items()}, dated)
     for task in tasks.values():
         task["listColor"] = colors.get(task["projectId"], "")
     events = [event for task in tasks.values() for event in occurrences(task, start, end)]
