@@ -29,3 +29,31 @@ test("list, folder, hashtag and smart filter matches resolve to their own naviga
   assert.deepEqual(search("empty"),[["Tags","t/empty"]]);
   assert.deepEqual(search("#garden"),[["Tasks","reader"],["Tags","t/garden"]]);
 });
+
+test("calendar Find accepts one primary modifier on English and Russian keyboard layouts",()=>{
+  const {findShortcut}=require("../calendar-search");
+  assert.ok(findShortcut({key:"f",code:"KeyF",metaKey:true}));
+  assert.ok(findShortcut({key:"F",ctrlKey:true}));
+  assert.ok(findShortcut({key:"а",code:"KeyF",metaKey:true}));
+  for(const extra of [{metaKey:false},{ctrlKey:true},{altKey:true},{shiftKey:true},{isComposing:true},
+    {keyCode:229},{defaultPrevented:true},{key:"g"},{key:"r",code:"KeyF"}]){
+    assert.equal(findShortcut({key:"f",metaKey:true,...extra}),false);
+  }
+});
+
+test("Find belongs to the focused calendar and yields to text fields and visible dialogs",()=>{
+  const {findOrigin}=require("../calendar-search");
+  const doc={querySelectorAll:()=>[],defaultView:{getComputedStyle:()=>({visibility:"visible"})}};
+  const panel={ownerDocument:doc,contains:el=>el===target};
+  let nearest=panel,field=false;
+  const target={closest:selector=>selector===".wc-calendar"?nearest:(field?target:null)};
+  const event={target,key:"f",ctrlKey:true,composedPath:()=>[target]};
+  doc.activeElement=target;assert.equal(findOrigin(event,panel),target);
+  nearest={};assert.equal(findOrigin(event,panel),null);nearest=panel;
+  doc.activeElement={};assert.equal(findOrigin(event,panel),null);doc.activeElement=target;
+  field=true;assert.equal(findOrigin(event,panel),null);field=false;
+  target.isContentEditable=true;assert.equal(findOrigin(event,panel),null);target.isContentEditable=false;
+  const dialog={ownerDocument:doc,isConnected:true,getClientRects:()=>[{}],closest:()=>null};
+  doc.querySelectorAll=()=>[dialog];assert.equal(findOrigin(event,panel),null);
+  dialog.getClientRects=()=>[];assert.equal(findOrigin(event,panel),target);
+});

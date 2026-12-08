@@ -45,18 +45,43 @@ function matches(tasks,week,directory,query){
     a.rank-b.rank||a.name.localeCompare(b.name)||String(a.record?.id||a.scope).localeCompare(String(b.record?.id||b.scope)))}));
 }
 
+const editing='textarea,select,[role="textbox"],[role="searchbox"],[role="combobox"],input:not([type=button],[type=checkbox],[type=radio],[type=submit],[type=reset],[type=image])';
+const modal=':modal,dialog[open],[aria-modal="true"],.modal-container,[role="dialog"]:popover-open,.wc-task-popover[role="dialog"]';
+
+function findShortcut(event){
+  if(event.defaultPrevented||event.isComposing||event.keyCode===229||event.altKey||event.shiftKey||!!event.metaKey===!!event.ctrlKey)return false;
+  return event.key?.toLowerCase()==="f"||event.code==="KeyF"&&/^[а-яё]$/i.test(event.key);
+}
+
+function visible(el){
+  return el?.isConnected&&el.getClientRects().length>0&&!el.closest('[hidden],[inert],[aria-hidden="true"]')&&
+    el.ownerDocument.defaultView.getComputedStyle(el).visibility==="visible";
+}
+
+function findOrigin(event,panel){
+  if(!findShortcut(event))return null;
+  const doc=panel.ownerDocument,focused=doc.activeElement,target=event.composedPath()[0];
+  if(!panel.contains(focused)||!panel.contains(event.target)||target.closest?.(".wc-calendar")!==panel)return null;
+  if(target.isContentEditable||target.closest(editing)||Array.from(doc.querySelectorAll(modal)).some(visible))return null;
+  return focused;
+}
+
 // The window owns the search surface; replacing the grid or switching a list doesn't move it.
 function mount(calendar,options){
   const doc=calendar.panel.ownerDocument,win=doc.defaultView,existing=calendar.searchOverlay;
   if(existing?.document===doc){existing.attach(options);return existing;}
   existing?.dispose();
   const id="wc-global-search-"+randomUUID();
-  let dialog,input,body,closeButton,controller,buttons=[],active=-1;
+  let dialog,input,body,closeButton,controller,invoker,buttons=[],active=-1;
+  const lifetime=new win.AbortController();
+  const hint=/Mac|iPhone|iPad/.test(win.navigator.platform)?"⌘F":"Ctrl+F";
   const expanded=new Set();
   function attach(next){
     options=next;
     const trigger=calendar.searchButton;
     trigger?.setAttribute("aria-haspopup","dialog");
+    trigger?.setAttribute("aria-keyshortcuts","Meta+F Control+F");
+    if(trigger)trigger.title="Search all tasks ("+hint+")";
     trigger?.setAttribute("aria-expanded",String(!!dialog));
     if(dialog)trigger?.setAttribute("aria-controls",id);else trigger?.removeAttribute("aria-controls");
   }
@@ -64,7 +89,17 @@ function mount(calendar,options){
     if(!dialog)return;
     controller.abort();dialog.remove();dialog=input=body=closeButton=controller=null;buttons=[];active=-1;expanded.clear();
     attach(options);
-    if(focus)calendar.searchButton?.focus({preventScroll:true});
+    if(focus){
+      let target=invoker;
+      if(!visible(target)||target.matches(":disabled")){
+        const attr=["data-list-focus","data-arrange-focus","data-scope","data-folder"].find(key=>invoker?.hasAttribute(key));
+        target=attr?calendar.panel.querySelector("["+attr+'="'+win.CSS.escape(invoker.getAttribute(attr))+'"]'):null;
+      }
+      if(!visible(target)||target.matches(":disabled"))target=calendar.searchButton;
+      if(!visible(target))target=Array.from(calendar.panel.querySelectorAll('.wc-scroll,.wc-list-choice[aria-pressed="true"]')).find(visible);
+      target?.focus({preventScroll:true});
+    }
+    invoker=null;
   }
   function highlight(index,scroll=false){
     if(!buttons[index])return;
@@ -125,8 +160,9 @@ function mount(calendar,options){
     }
     highlight(0);
   }
-  function open(){
+  function open(from=doc.activeElement){
     if(dialog){input.focus({preventScroll:true});return;}
+    invoker=calendar.panel.contains(from)?from:calendar.searchButton;
     dialog=doc.body.createDiv({cls:"wc-global-search",attr:{id,popover:"manual",role:"dialog","aria-label":"Search"}});
     const head=dialog.createDiv({cls:"wc-search-head"});
     options.setIcon(head.createSpan({cls:"wc-search-glyph",attr:{"aria-hidden":"true"}}),"search");
@@ -153,8 +189,14 @@ function mount(calendar,options){
       if(!dialog.contains(event.target)&&!calendar.searchButton?.contains(event.target))close(false);
     },{capture:true,signal:controller.signal});
   }
-  const api={document:doc,attach,open,close,dispose:()=>close(false),toggle:()=>dialog?close():open()};
+  win.addEventListener("keydown",event=>{
+    const focused=findOrigin(event,calendar.panel);
+    if(!focused)return;
+    event.preventDefault();event.stopImmediatePropagation();
+    open(focused);
+  },{capture:true,signal:lifetime.signal});
+  const api={document:doc,attach,open,close,dispose(){lifetime.abort();close(false);},toggle:()=>dialog?close():open(calendar.searchButton)};
   attach(options);calendar.register?.(()=>api.dispose());return api;
 }
 
-module.exports={mount,matches};
+module.exports={mount,matches,findShortcut,findOrigin};
