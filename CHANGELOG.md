@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Open task and note actions directly in Arrange with a right-click or Shift+F10. Closing nested menus and date controls returns to the same filtered row.
 - Match SQL study continuations to an explicitly identified open exercise and suppress stale or ambiguous stopping points.
 - Copy a link to a saved task or note from List or Board. Links to recurring tasks keep the selected occurrence when opened.
 - Continue an unfinished study session from calendar options. Open the recorded stopping point in a separate window and keep the calendar in place.

@@ -2,6 +2,7 @@ const {randomUUID} = require("node:crypto");
 const {wallTime,shiftOccurrence} = require("./calendar-projection");
 const {taskTags,isNote} = require("./calendar-bulk-extra");
 const {searchText} = require("./task-browser");
+const cardActions = require("./calendar-board-menu");
 
 const PRIORITIES = [[5,"High"],[3,"Medium"],[1,"Low"],[0,"No priority"]];
 const DRAG_TYPE = "application/x-mellorin-arrange-task";
@@ -116,7 +117,7 @@ function scheduleTarget(record, entry, date, minute, estimate) {
   return {start:new Date(start).toISOString(),end:new Date(end).toISOString(),allDay};
 }
 
-function mount(calendar, pane, viewport, {setIcon, Notice, day}) {
+function mount(calendar, pane, viewport, {setIcon, Notice, day, projectName}) {
   const state = calendar.arrangeState ||= {query:"",
     filterOpen:false,closed:new Set(),closedTasks:new Set(),scroll:0};
   function restorePreferences(){
@@ -140,7 +141,7 @@ function mount(calendar, pane, viewport, {setIcon, Notice, day}) {
   const signal = calendar.selectionController.signal;
   const doc = pane.ownerDocument;
   let tasks = {}, datesWeek, recordsRef, modelRef, weekRef, filterBox, list, picker, modes, lastContent, moving, movingEntry, movingFromBoard=false, preview;
-  let drawn,choiceSources,optionsSignature,rowSources,foldRevision=0;
+  let drawn,choiceSources,optionsSignature,rowSources,cardMenu,foldRevision=0;
   const icon = (host, name) => setIcon(host.createSpan({attr:{"aria-hidden":"true"}}),name);
   function button(host,label,glyph,action) {
     const node = host.createEl("button",{cls:"wc-arrange-icon",attr:{type:"button","aria-label":label,title:label}});
@@ -163,8 +164,22 @@ function mount(calendar, pane, viewport, {setIcon, Notice, day}) {
     return Number.isFinite(at) ? {id:record.id,at:String(at/1000),allDay:!!record.allDay} : undefined;
   }
   function open(record, anchor, entry) {
-    calendar.openCalendarTask({record, entry, anchor, date:record.start || record.end ?
+    return calendar.openCalendarTask({record, entry, anchor, returnFocus:()=>resolveAnchor(anchor), date:record.start || record.end ?
       day(record.start || record.end) : calendar.desk.date || day(Date.now())});
+  }
+  function resolveAnchor(anchor) {
+    if(anchor?.isConnected)return anchor;
+    const key=anchor?.dataset.arrangeFocus;
+    return Array.from(list.querySelectorAll(".wc-arrange-name")).find(button=>button.dataset.arrangeFocus===key)||picker;
+  }
+  function showActions(event,record,entry,name) {
+    cardMenu ||= cardActions.mount(pane.parentElement,{calendar,projectName,signal,resolveAnchor,
+      notify:message=>new Notice(message),
+      open:(record,entry,anchor)=>open(record,anchor,entry),
+      openSchedule:(record,entry,anchor)=>open(record,anchor,entry)?.openSchedule(),
+      openWindow:(record,entry,anchor)=>calendar.plugin.calendarBoard.openTaskWindow(calendar,record,entry,anchor)
+    });
+    cardMenu.show(event,record,entry,name);
   }
   function sources(){
     return [tasks,datesWeek?.projects,datesWeek?.colors,calendar.localModel?.calendarPickers,calendar.plugin.settings?.plugin?.listOrder];
@@ -237,6 +252,10 @@ function mount(calendar, pane, viewport, {setIcon, Notice, day}) {
         const name = line.createEl("button",{cls:"wc-arrange-name",text:record.title,attr:{type:"button",title:record.title}});
         target(checkbox,groupKey,"check",record.id);target(name,groupKey,"open",record.id);
         name.draggable = !checkbox?.checked;name.onclick = ()=>open(record,name,entry);
+        line.oncontextmenu = event=>showActions(event,record,entry,name);
+        name.onkeydown = event=>{
+          if(event.key==="ContextMenu"||event.shiftKey&&event.key==="F10")showActions(event,record,entry,name);
+        };
         if (children.length) {
           const key = JSON.stringify([groupKey,record.id]), collapsed = state.closedTasks.has(key);
           const toggle = button(line,(collapsed?"Expand ":"Collapse ")+record.title,collapsed?"chevron-right":"chevron-down",()=>{
@@ -257,7 +276,7 @@ function mount(calendar, pane, viewport, {setIcon, Notice, day}) {
     }
   }
   function render() {
-    if (pane.hidden) return;
+    if (pane.hidden) {cardMenu?.hide();return;}
     loadRecords();
     if(lastContent&&same(drawn,[...sources(),moment(Date.now())]))return;
     if (!lastContent) {
@@ -370,7 +389,7 @@ function mount(calendar, pane, viewport, {setIcon, Notice, day}) {
   },{signal});
   signal.addEventListener("abort",endDrag,{once:true});
   return {render,open,occurrence,catalogue(){loadRecords();return {tasks,week:datesWeek};},
-    clearRecent(){state.recentCompletions.clear();state.query="";state.filterOpen=false;recordsRef=undefined;modelRef=undefined;lastContent=false;}};
+    clearRecent(){cardMenu?.hide();state.recentCompletions.clear();state.query="";state.filterOpen=false;recordsRef=undefined;modelRef=undefined;lastContent=false;}};
 }
 
 module.exports={STORE,mount,preferences,groupChoices,taskGroups,taskTree,scheduleTarget};

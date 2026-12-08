@@ -474,21 +474,25 @@ function rememberWindowOrigin(workspace,leaf,origin){
       workspace.setActiveLeaf(source,{focus:false});
       if(!foreground)return;
       panel.ownerDocument.defaultView.focus();
-      const target=anchor?.isConnected?anchor:panel.querySelector('[data-task="'+panel.ownerDocument.defaultView.CSS.escape(id)+'"] .wc-list-task-name');
+      const escape=panel.ownerDocument.defaultView.CSS?.escape;
+      const key=anchor?.dataset?.arrangeFocus;
+      const target=anchor?.isConnected?anchor:key?
+        panel.querySelector('[data-arrange-focus="'+escape(key)+'"]')||panel.querySelector(".wc-arrange:not([hidden]) .wc-arrange-picker"):
+        panel.querySelector('[data-task="'+escape(id)+'"] .wc-list-task-name');
       target?.focus({preventScroll:true});
     });
   });
   win.addEventListener("unload",cleanup,{once:true});
 }
-async function openTaskWindow(calendar,record,entry){
+async function openTaskWindow(calendar,record,entry,originButton){
   const app=calendar.app,workspace=app.workspace,at=entry?.at?String(entry.at):"";
   let opening=openingWindows.get(app);
   if(!opening){opening=new Map();openingWindows.set(app,opening);}
   const key=record.id+"/"+at;
   const panel=calendar.panel;
   const source=calendar.fillLeaf||calendar.owningCalendarLeaf?.()||workspace.activeLeaf;
-  const focused=panel?.ownerDocument.activeElement;
-  const anchor=focused?.closest(".wc-list-task")?.dataset.task===record.id?focused:null;
+  const focused=originButton||panel?.ownerDocument.activeElement;
+  const anchor=focused?.closest(".wc-list-task,.wc-arrange-task")?.dataset.task===record.id?focused:null;
   const origin=panel&&source?.view.containerEl.ownerDocument===panel.ownerDocument?{source,panel,id:record.id,anchor}:null;
   const open=async()=>{
     const primary=workspace.containerEl.ownerDocument;

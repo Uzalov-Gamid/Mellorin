@@ -18,11 +18,13 @@ async function changeCard(calendar,id,entry,patch){
   return calendar.saveCalendarForm("update",req,record,entry,form);
 }
 
-function mount(pane,{calendar,projectName,signal,notify,open,openWindow,openSchedule}){
+function mount(pane,{calendar,projectName,signal,notify,open,openWindow,openSchedule,resolveAnchor=anchor=>anchor}){
   const doc=pane.ownerDocument,win=doc.defaultView;
   const menu=pane.createDiv({cls:"wc-list-options wc-board-card-menu",attr:{popover:"auto",role:"menu","aria-label":"Task actions"}});
   let previous=null,point=null,back=null;
   function hide(){if(menu.matches(":popover-open"))menu.hidePopover();}
+  const origin=()=>resolveAnchor(previous);
+  const focusOrigin=()=>origin()?.focus({preventScroll:true});
   function place(){
     const rect=menu.getBoundingClientRect(),width=doc.documentElement.clientWidth,height=doc.documentElement.clientHeight;
     menu.style.left=Math.max(4,Math.min(point.x,width-rect.width-4))+"px";
@@ -39,7 +41,7 @@ function mount(pane,{calendar,projectName,signal,notify,open,openWindow,openSche
         try{action();place();focus();}catch(error){hide();notify(error.message);}
         return;
       }
-      hide();Promise.resolve().then(action).catch(error=>notify(error.message));
+      hide();focusOrigin();Promise.resolve().then(action).catch(error=>notify(error.message));
     };
   }
   function show(event,record,entry,anchor){
@@ -57,13 +59,14 @@ function mount(pane,{calendar,projectName,signal,notify,open,openWindow,openSche
       option("Back",main,{branch:true});items();
     }
     function main(){
-      menu.empty();back=null;menu.setAttribute("aria-label","Task actions");
+      menu.empty();back=null;
       const {tasks,week}=calendar.arranger.catalogue(),current=tasks[record.id];
       if(!current||current.deleted){hide();return;}
-      option("Open",()=>open(latest(),entry,anchor));
-      option("Open in new window",()=>openWindow(latest(),entry));
+      menu.setAttribute("aria-label",isNote(current)?"Note actions":"Task actions");
+      option("Open",()=>open(latest(),entry,origin()));
+      option("Open in new window",()=>openWindow(latest(),entry,origin()));
       if(editable(current)){
-        option("Date and time",()=>openSchedule(latest(),entry,anchor));
+        option("Date and time",()=>openSchedule(latest(),entry,origin()));
         option("Priority",()=>sub("Priority",()=>{
           for(const [value,title] of [[5,"High"],[3,"Medium"],[1,"Low"],[0,"None"]]){
             option(title,()=>changeCard(calendar,record.id,entry,{priority:value}),{checked:(latest().priority||0)===value});
@@ -98,7 +101,7 @@ function mount(pane,{calendar,projectName,signal,notify,open,openWindow,openSche
     if(e.key==="Escape"||e.key==="ArrowLeft"){
       e.preventDefault();e.stopPropagation();
       if(back){back();place();focus();}
-      else{hide();previous?.focus({preventScroll:true});}
+      else{hide();focusOrigin();}
       return;
     }
     if(e.key==="ArrowRight"&&e.target.getAttribute("aria-haspopup")==="menu"){

@@ -64,7 +64,7 @@ function draftSource(record){
     calendarTaskForm(record).base,initialDetails(record),repeatBasis(record)]);
 }
 
-function openCalendarTask(calendar, {anchor,date,start,end,entry,record,kind,pid,columnId,undated=false,resumeDraft=false,editOnOpen=false,dock,editDraft,latestRecord,onCommitted,completionOptions,onClose}, deps) {
+function openCalendarTask(calendar, {anchor,date,start,end,entry,record,kind,pid,columnId,undated=false,resumeDraft=false,editOnOpen=false,dock,editDraft,latestRecord,onCommitted,completionOptions,returnFocus,onClose}, deps) {
   const {setIcon,projectName,weekTime,day,clock,shiftDate,Notice,openEditor} = deps;
   const doc=calendar.panel.ownerDocument,win=doc.defaultView,events=new win.AbortController();
   const prior=doc.activeElement;
@@ -171,7 +171,10 @@ function openCalendarTask(calendar, {anchor,date,start,end,entry,record,kind,pid
   function close(restore=true,saved=false){
     if(closed)return;
     closed=true;closePicker(false);events.abort();observer.disconnect();win.cancelAnimationFrame(frame);card.remove();
-    if(restore&&prior?.isConnected&&(!doc.activeElement||doc.activeElement===doc.body))prior.focus?.({preventScroll:true});
+    if(restore&&(!doc.activeElement||doc.activeElement===doc.body)){
+      const target=returnFocus?.()||prior;
+      if(target?.isConnected)target.focus?.({preventScroll:true});
+    }
     onClose?.(saved);
     if(holdingGrid)queueMicrotask(()=>calendar.releaseGrid());
   }
@@ -184,7 +187,7 @@ function openCalendarTask(calendar, {anchor,date,start,end,entry,record,kind,pid
     }
   },{...options,capture:true});
   win.addEventListener("keydown",e=>{
-    if(dock&&!card.contains(e.target))return;
+    if(dock&&!card.contains(e.target)||e.target?.closest?.(".wc-board-card-menu"))return;
     if(e.key==="Enter" && (e.metaKey||e.ctrlKey) && !e.shiftKey && !e.altKey &&
         !e.isComposing && e.keyCode!==229 && e.target?.matches?.(".wcp-body-input") && card.contains(e.target)){
       e.preventDefault();e.stopImmediatePropagation();if(!e.repeat)save();return;

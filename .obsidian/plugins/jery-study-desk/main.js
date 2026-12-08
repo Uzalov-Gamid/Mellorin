@@ -871,7 +871,7 @@ class WeekCalendar extends MarkdownRenderChild {
       this.taskPopup=null;this.selectedCalendarTask=null;this.scheduleWindowSave();
       this.resumeGrid();
     }},dependencies);
-    this.taskPopup=popup;
+    this.taskPopup=popup;return popup;
   }
   occurrenceForm(record,entry){
     const form=this.plugin.calendarTaskForm(record,this.tasks);
@@ -1564,7 +1564,7 @@ class WeekCalendar extends MarkdownRenderChild {
     });
     this.arrangePane=workspace.createEl("aside",{cls:"wc-arrange",attr:{"aria-label":"Arrange tasks"}});
     this.arrangePane.hidden=!this.arrangeOpen;
-    this.arranger=this.plugin.calendarArrange.mount(this,this.arrangePane,viewport,{setIcon,Notice,day});
+    this.arranger=this.plugin.calendarArrange.mount(this,this.arrangePane,viewport,{setIcon,Notice,day,projectName});
     this.listNavigation=this.plugin.calendarNavigation.mount(this,this.navigationPane,{setIcon,day,projectName});
     this.currentPage=null;this.pageView=null;this.pagePane=null;
     signal.addEventListener("abort",()=>{this.pageView?.dispose();this.pageView=null;},{once:true});
