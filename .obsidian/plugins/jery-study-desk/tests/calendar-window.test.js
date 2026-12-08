@@ -9,18 +9,20 @@ test("only the visible popout claims its saved date, task and scroll after windo
   const main={},floating={},saved={date:"2027-01-02",selected:"2027-01-03",arrangeOpen:true,
     scroll:{x:10,y:180},task:{id:"example",date:"2027-01-03",at:"12345"}};
   const calendar=Object.create(Calendar.prototype);
-  const seeds=new WeakMap([[floating,saved]]),modes=[];
-  Object.assign(calendar,{setExpanded:(value,focus)=>modes.push([value,focus]),app:{workspace:{containerEl:{ownerDocument:main}},loadLocalStorage:()=>null},
+  const host={},leaf={view:{containerEl:{ownerDocument:main,contains:el=>el===host}}};
+  const seeds=new WeakMap([[leaf,saved]]),modes=[];
+  Object.assign(calendar,{host,setExpanded:(value,focus)=>modes.push([value,focus]),
+    app:{workspace:{containerEl:{ownerDocument:main},getLeavesOfType:()=>[leaf]},loadLocalStorage:()=>null},
     panel:{ownerDocument:main,clientWidth:400},plugin:{calendarWindowSeeds:seeds},desk:{selectDate(date){this.date=date;}}});
   calendar.initializeCalendarWindow();
-  calendar.panel.ownerDocument=floating;calendar.panel.clientWidth=0;
+  calendar.panel.ownerDocument=floating;leaf.view.containerEl.ownerDocument=floating;calendar.panel.clientWidth=0;
   calendar.initializeCalendarWindow();
-  assert.ok(seeds.has(floating));assert.equal(calendar.windowInitialized,undefined);
+  assert.ok(seeds.has(leaf));assert.equal(calendar.windowInitialized,undefined);
   assert.deepEqual(modes,[]);
   calendar.panel.clientWidth=400;calendar.initializeCalendarWindow();
   assert.equal(calendar.chosenStart,saved.date);assert.equal(calendar.desk.date,saved.selected);
   assert.equal(calendar.reopenTask,saved.task);assert.equal(calendar.initialViewport,saved.scroll);
-  assert.equal(seeds.has(floating),false);
+  assert.equal(seeds.has(leaf),false);
   calendar.desk.date="2027-01-04";calendar.initializeCalendarWindow();
   assert.equal(calendar.desk.date,"2027-01-04");
   assert.deepEqual(modes,[[true,false]]);
@@ -28,8 +30,8 @@ test("only the visible popout claims its saved date, task and scroll after windo
 
 test("an explicitly saved page view survives reload in an existing calendar window",()=>{
   const calendar=Object.create(Calendar.prototype);
-  const doc={},saved={date:"2027-02-01",fillWindow:false};
-  Object.assign(calendar,{app:{workspace:{containerEl:{ownerDocument:{}}},loadLocalStorage:()=>saved},
+  const doc={},saved={date:"2027-02-01",fillWindow:false},leaf={view:{containerEl:{contains:()=>true}}};
+  Object.assign(calendar,{app:{workspace:{containerEl:{ownerDocument:{}},getLeavesOfType:()=>[leaf]},loadLocalStorage:()=>saved},
     panel:{ownerDocument:doc,clientWidth:360},plugin:{},setExpanded(){throw Error("unexpected fill");},
     desk:{selectDate(date){this.date=date;}}});
   calendar.initializeCalendarWindow();
@@ -123,4 +125,17 @@ test("reloading a filled main-window leaf transfers its route once without repla
   assert.equal(next.initialViewport,state.scroll);assert.equal(next.arrangeOpen,true);
   render(host,300).initializeCalendarWindow();
   assert.deepEqual(modes,[true]);
+});
+
+test("the saved scroll waits for a measurable grid and wins over the first layout pass",()=>{
+  let frame,saveCount=0;
+  const vp={scrollTop:0,scrollLeft:0,clientWidth:840,clientHeight:960,scrollHeight:960};
+  const calendar=Object.assign(Object.create(Calendar.prototype),{initialViewport:{x:12,y:385},
+    panel:{ownerDocument:{defaultView:{requestAnimationFrame:cb=>{frame=cb;return 1;}}},querySelector:()=>vp},
+    scheduleWindowSave:()=>saveCount++});
+  calendar.restoreWindowScroll();frame();
+  assert.equal(calendar.initialViewport.y,385);
+  vp.scrollHeight=2400;
+  calendar.restoreWindowScroll();calendar.restoreWindowScroll();frame();
+  assert.deepEqual([vp.scrollLeft,vp.scrollTop,saveCount],[12,385,1]);assert.equal(calendar.initialViewport,null);
 });

@@ -372,6 +372,7 @@ class WeekCalendar extends MarkdownRenderChild {
     this.register(()=>{
       clearTimeout(this.windowSaveTimer);this.saveWindowPosition();
       this.disposed=true;this.renderAfterTask=false;this.scopeDialog?.close();this.bulkConfirm?.close();this.taskPopup?.close();this.selectionController?.abort();
+      if(this.scrollRestoreFrame)this.panel.ownerDocument.defaultView.cancelAnimationFrame(this.scrollRestoreFrame);
       clearTimeout(this.gridClick);this.setExpanded(false,false);this.desk.root.remove();this.panel.remove();
     });
     this.heightKey="jery-week-all-day-height/"+this.app.vault.getName();
@@ -440,10 +441,13 @@ class WeekCalendar extends MarkdownRenderChild {
   get isCalendarWindow(){
     return !!this.panel && this.panel.ownerDocument!==this.app.workspace.containerEl.ownerDocument;
   }
+  owningCalendarLeaf(){
+    return this.app?.workspace.getLeavesOfType?.("markdown").find(leaf=>leaf.view.containerEl.contains(this.host));
+  }
   rememberExpandedView(){
     if(!this.expanded||!this.panel?.isConnected)return;
-    const leaf=this.app.workspace.getLeavesOfType("markdown").find(l=>l.view.containerEl.contains(this.host));
-    if(leaf)this.panel.ownerDocument[CALENDAR_RELOAD]={leaf:new WeakRef(leaf),state:{...this.windowPosition(),fillWindow:true}};
+    const leaf=this.fillLeaf||this.owningCalendarLeaf();
+    if(leaf)this.panel.ownerDocument[CALENDAR_RELOAD]={leaf:new WeakRef(leaf),state:{...this.windowPosition(),fillWindow:true,listsOpen:!!this.navigationState?.open}};
   }
   initializeCalendarWindow(){
     // Obsidian may render a hidden measuring copy before adopting the view into its popout.
@@ -454,11 +458,14 @@ class WeekCalendar extends MarkdownRenderChild {
     const handoff=doc[CALENDAR_RELOAD];
     const restore=handoff?.leaf.deref()?.view.containerEl.contains(this.host)?handoff.state:null;
     if(!this.isCalendarWindow&&!restore)return;
+    const leaf=this.owningCalendarLeaf();
+    if(!leaf)return;
     if(restore)delete doc[CALENDAR_RELOAD];
     this.windowInitialized=this.isCalendarWindow;
     this.restoredFilledPage=!!restore&&!this.windowInitialized;
-    const state=restore||this.plugin.calendarWindowSeeds?.get(doc)||this.app.loadLocalStorage(CALENDAR_WINDOW);
-    this.plugin.calendarWindowSeeds?.delete(doc);
+    const state=restore||this.plugin.calendarWindowSeeds?.get(leaf)||this.app.loadLocalStorage(CALENDAR_WINDOW);
+    this.plugin.calendarWindowSeeds?.delete(leaf);
+    if(restore&&this.navigationState&&typeof restore.listsOpen==="boolean")this.navigationState.open=restore.listsOpen;
     if(state?.fillWindow!==false)this.setExpanded(true,false);
     if(!state || !/^\d{4}-\d{2}-\d{2}$/.test(state.date))return;
     this.chosenStart=state.date;
@@ -468,11 +475,22 @@ class WeekCalendar extends MarkdownRenderChild {
     this.arrangeOpen=!!state.arrangeOpen;
     return state;
   }
+  restoreWindowScroll(){
+    if(!this.initialViewport||this.scrollRestoreFrame||this.disposed)return;
+    const win=this.panel.ownerDocument.defaultView;
+    this.scrollRestoreFrame=win.requestAnimationFrame(()=>{
+      this.scrollRestoreFrame=0;
+      const scroll=this.initialViewport,vp=this.panel.querySelector(".wc-scroll");
+      if(this.disposed||!scroll||!vp?.clientWidth||!vp.clientHeight||scroll.y>0&&vp.scrollHeight<=vp.clientHeight)return;
+      vp.scrollLeft=scroll.x;vp.scrollTop=scroll.y;this.initialViewport=null;
+      this.scheduleWindowSave();
+    });
+  }
   windowPosition(){
     const viewport=this.panel?.querySelector(".wc-scroll");
     if(!this.week||!viewport?.isConnected||!viewport.clientWidth)return this.lastWindowPosition||null;
     return {date:this.week.days[0].date,selected:this.desk.date,
-      scroll:{x:viewport.scrollLeft,y:viewport.scrollTop},
+      scroll:this.initialViewport||{x:viewport.scrollLeft,y:viewport.scrollTop},
       ...(this.isCalendarWindow?{fillWindow:!!this.expanded}:{}),
       arrangeOpen:!!this.arrangeOpen,task:this.selectedCalendarTask||this.reopenTask||null};
   }
@@ -510,6 +528,7 @@ class WeekCalendar extends MarkdownRenderChild {
     const x=vp?.scrollLeft||0,y=vp?.scrollTop||0;
     this.expanded=expanded;
     if(expanded){
+      this.fillLeaf=this.owningCalendarLeaf();
       doc.body.appendChild(panel);
       panel.addClass("wc-expanded");
       this.fillController=new doc.defaultView.AbortController();
@@ -519,7 +538,7 @@ class WeekCalendar extends MarkdownRenderChild {
         event.preventDefault();event.stopPropagation();this.setExpanded(false);
       },{signal:this.fillController.signal});
     }else{
-      this.fillController?.abort();
+      this.fillController?.abort();this.fillLeaf=null;
       this.host.prepend(panel);
       panel.removeClass("wc-expanded");
     }
@@ -766,6 +785,7 @@ class WeekCalendar extends MarkdownRenderChild {
     const root=this.panel,vp=root.querySelector(".wc-scroll");
     const initial=this.initializeCalendarWindow();
     this.updateSidePanels();
+    this.restoreWindowScroll();
     this.sizeBlockCaptions(root);
     if(!vp?.clientWidth||!this.week)return;
     if(initial){
@@ -1393,7 +1413,6 @@ class WeekCalendar extends MarkdownRenderChild {
     const root=this.panel,old=root.querySelector(".wc-scroll");
     this.initializeCalendarWindow();
     const scroll=this.initialViewport||(old?{x:old.scrollLeft,y:old.scrollTop}:null);
-    this.initialViewport=null;
     const rangeField=root.ownerDocument.activeElement;
     const rangeLabel=root.contains(rangeField)&&rangeField.closest(".wc-range-controls")?rangeField.getAttribute("aria-label"):null;
     root.empty();
@@ -1518,7 +1537,8 @@ class WeekCalendar extends MarkdownRenderChild {
     });
     this.arranger.render();
     this.fitColumns();this.marquee.refresh();bulkToolbar.update(this.marquee.getSelection());this.desk.render();
-    viewport.scrollTop=scroll?.y??8*this.hour;viewport.scrollLeft=scroll?.x??0;
+    const position=this.initialViewport||scroll;
+    viewport.scrollTop=position?.y??8*this.hour;viewport.scrollLeft=position?.x??0;
     if(rangeLabel){
       const field=Array.from(nav.querySelectorAll(".wc-range-controls [aria-label]")).find(el=>el.getAttribute("aria-label")===rangeLabel);
       if(field && !field.disabled && !field.closest("[hidden]"))field.focus({preventScroll:true});
@@ -2395,7 +2415,7 @@ module.exports=class StudyPlugin extends Plugin {
         const route=this.app.loadLocalStorage(CALENDAR_WINDOW)||source?.windowPosition();
         if(route){
           this.calendarWindowSeeds??=new WeakMap();
-          this.calendarWindowSeeds.set(leaf.view.containerEl.ownerDocument,route);
+          this.calendarWindowSeeds.set(leaf,route);
         }
         await leaf.setViewState({type:"markdown",active:true,state:{file:file.path,mode:"preview",
           ...(route?{jeryDashboardRoute:route}:{})}});
