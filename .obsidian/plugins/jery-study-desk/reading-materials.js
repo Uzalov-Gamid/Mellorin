@@ -77,9 +77,8 @@ const materials = [
 
 function practiceMenu(actions,hasDraft,begin,setIcon,makeButton){
   const mode=actions.createEl("details",{cls:"ef-practice"});
-  const toggle=mode.createEl("summary",{cls:"ef-practice-toggle"});
+  const toggle=mode.createEl("summary",{cls:"ef-practice-toggle",attr:{"aria-label":"Practice mode",title:"Practice mode"}});
   setIcon?.(toggle.createSpan({attr:{"aria-hidden":"true"}}),"flask-conical");
-  toggle.createSpan({text:"Practice mode"});
   const panel=mode.createDiv({cls:"ef-practice-panel"});
   panel.createEl("p",{text:"Progress is saved only for this attempt. Your vocabulary, lesson history and task stay as they are."});
   const label=hasDraft?"Resume practice":"Start practice";
@@ -213,7 +212,7 @@ function renderLibrary({root,items,selected,select,start,draft,testDraft,generat
   if(kind==="speaking")speakingRail(choices,heading,setIcon);
   const actions=brief.createDiv({cls:"lesson-actions"});
   practiceMenu(actions,testDraft,()=>start(true),setIcon).disabled=Boolean(busy);
-  const launch=actions.createEl("button",{cls:"jd-button mod-cta lesson-start",text:draft?.material?.id===selected.id?"Continue lesson":"Start lesson",attr:{type:"button"}});
+  const launch=actions.createEl("button",{cls:"jd-button mod-cta lesson-start",text:draft?.material?.id===selected.id?"Continue":"Start",attr:{type:"button"}});
   launch.disabled=Boolean(busy);launch.onclick=()=>start();
 }
 module.exports={materials,renderLibrary,practiceMenu,formatHeading};

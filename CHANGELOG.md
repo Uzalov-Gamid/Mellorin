@@ -44,6 +44,7 @@
 - Move task blocks, choose which occurrences of a series to edit, and complete or undo tasks with offline queuing and conflict recovery.
 - Refresh the Balance widget from the local registry even when TickTick is offline. Upcoming payments remain visible when another billing date needs checking.
 - Show open retakes as full-width rows in Study & Projects, with available exam details and space for wrapped titles.
+- Vocabulary now offers Test, Flashcards and Spelling. Flashcards browse the dictionary in batches. Test and Spelling share an active set and track progress for each word.
 
 ## 0.3.0 — Mellorin for Obsidian
 

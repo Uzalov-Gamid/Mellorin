@@ -112,8 +112,10 @@ function lessonWorkspace(root,render){
     render();
     notify();
     root.querySelector(".jl-workspace,.jv-prompt,.lesson-intro,.lesson-heading")?.classList.add("jd-panel-enter");
-    const scroll=root.closest(".markdown-preview-view");
-    if(active&&scroll)scroll.scrollTop=0;
+    // The English overview positions its pane when the location event is delivered.
+    if(active&&!root.closest(".jd-english-layout")){
+      root.closest(".markdown-preview-view")?.scrollTo({top:0,behavior:"instant"});
+    }
     if(!root.contains(root.ownerDocument.activeElement)){
       const target=active?root.querySelector(".lesson-heading h3"):root.querySelector(".lesson-start");
       if(target){if(active)target.tabIndex=-1;target.focus({preventScroll:true});}
@@ -136,26 +138,27 @@ function lessonWorkspace(root,render){
       back.createSpan({text:"Back to materials"});back.disabled=disabled;
       back.onclick=leave||(()=>move(false));
       const exit=footer.createDiv({cls:"lesson-exit"});
-      let more,popup;
+      let trigger,popup;
       function close(focus){
         popup?.remove();popup=null;
-        more?.setAttr("aria-expanded","false");
-        if(focus)more?.focus({preventScroll:true});
+        trigger?.setAttr("aria-expanded","false");
+        if(focus)trigger?.focus({preventScroll:true});
       }
       if(discard){
-        more=exit.createEl("button",{cls:"jd-button lesson-discard",attr:{type:"button","aria-label":"Draft actions","aria-expanded":"false","aria-haspopup":"dialog"}});
-        if(setIcon)setIcon(more,"ellipsis");else more.textContent="…";
-        more.disabled=disabled;
-        more.onclick=()=>{
+        trigger=exit.createEl("button",{cls:"jd-button lesson-discard",attr:{type:"button","aria-label":"Delete lesson draft","aria-expanded":"false","aria-haspopup":"dialog"}});
+        if(setIcon)setIcon(trigger,"x");else trigger.textContent="×";
+        trigger.disabled=disabled;
+        trigger.onclick=()=>{
           if(popup){close(true);return;}
           popup=exit.createDiv({cls:"lesson-discard-popover",attr:{role:"dialog","aria-label":"Delete this lesson draft?"}});
           popup.createEl("strong",{text:"Delete this lesson draft?"});
           popup.createEl("p",{text:"This attempt’s answers will be deleted."});
-          const keep=popup.createEl("button",{text:"Continue lesson",cls:"jd-button",attr:{type:"button"}});
+          const actions=popup.createDiv({cls:"lesson-discard-actions"});
+          const keep=actions.createEl("button",{text:"Cancel",cls:"jd-button",attr:{type:"button"}});
           keep.onclick=()=>close(true);
-          const remove=popup.createEl("button",{text:"Delete draft",cls:"jd-button lesson-discard-confirm",attr:{type:"button"}});
+          const remove=actions.createEl("button",{text:"Delete draft",cls:"jd-button lesson-discard-confirm",attr:{type:"button"}});
           remove.onclick=()=>{close(false);discard();};
-          more.setAttr("aria-expanded","true");keep.focus({preventScroll:true});
+          trigger.setAttr("aria-expanded","true");keep.focus({preventScroll:true});
         };
       }
       const controller=new root.ownerDocument.defaultView.AbortController();

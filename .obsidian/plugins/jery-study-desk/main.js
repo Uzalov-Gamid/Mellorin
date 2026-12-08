@@ -1981,11 +1981,14 @@ class Desk extends MarkdownRenderChild {
       manualScroll=false;
       arrival?.cancel();
       win.cancelAnimationFrame(scrollFrame);
+      const target=sections.get(key)?.detail;
+      if(!target||active){
+        root.closest(".markdown-preview-view")?.scrollTo({top:0,behavior:"instant"});
+        return;
+      }
       scrollFrame=win.requestAnimationFrame(()=>{
-        if(signal.aborted)return;
-        const target=sections.get(key)?.detail;
-        if(!target||active){const pane=root.closest(".markdown-preview-view");if(pane)pane.scrollTop=0;}
-        else if(reveal)arrival=this.plugin.revealCard(target,{block:"start",smooth:true});
+        if(signal.aborted||manualScroll)return;
+        if(reveal)arrival=this.plugin.revealCard(target,{block:"start",smooth:true});
         else{
           target.scrollIntoView({block:"start",behavior:"instant"});
           target.focus({preventScroll:true});
@@ -2032,10 +2035,18 @@ class Desk extends MarkdownRenderChild {
       if(!this.choosing)this.nav?.[event.detail.replace?"replace":"changed"]();
     },{signal});
     const doc=layout.ownerDocument;
-    function allowScroll(event){
-      if(event.target?.closest?.(".markdown-preview-view")!==root.closest(".markdown-preview-view"))return;
+    const allowScroll=event=>{
+      const pane=root.closest(".markdown-preview-view");
+      if(!pane||event.target?.closest?.(".markdown-preview-view")!==pane)return;
+      // A native drag can end outside the window, leaving Obsidian's edge-scroll
+      // animation running. The next manual interaction takes control of this pane.
+      const drag=this.app.dragManager;
+      const edgeTarget=drag?.edgeScroll?.targetEl;
+      if(edgeTarget&&(edgeTarget===pane||!edgeTarget.isConnected)&&!drag.dragStart&&!drag.draggable){
+        drag.onDragEnd?.();
+      }
       manualScroll=true;
-    }
+    };
     for(const name of ["wheel","touchstart","pointerdown","keydown"])doc.addEventListener(name,allowScroll,{signal,capture:true,passive:true});
     this.englishPage={go,dispose:()=>{controller.abort();win.cancelAnimationFrame(scrollFrame);arrival?.cancel();},refreshHome:async()=>{
       const current=content.querySelector(".jd-english-home");
@@ -2058,7 +2069,7 @@ class Desk extends MarkdownRenderChild {
     if(initialKey)go(initialKey,initialLocation);
     const initialVersion=entryVersion;
     Promise.all(loads).then(()=>{
-      if(initialKey&&!signal.aborted&&!manualScroll&&entryVersion===initialVersion&&this.key===initialKey)scrollTo(initialKey,this.englishLocation?.lesson);
+      if(initialKey&&!this.englishLocation?.lesson&&!signal.aborted&&!manualScroll&&entryVersion===initialVersion&&this.key===initialKey)scrollTo(initialKey);
     });
   }
   async mountEnglishSection(detail,obj,objects,beginEntry){

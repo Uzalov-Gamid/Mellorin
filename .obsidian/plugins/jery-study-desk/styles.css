@@ -806,8 +806,7 @@ body.jery-compact-window .workspace-tabs.mod-stacked .workspace-tab-header {
   .jl-material-browser {grid-template-columns:minmax(0,1fr);gap:1.15rem}
   .jl-material-browser .jl-topic-brief {padding:.9rem 0 0;border-inline-start:0;border-top:1px solid var(--desk-rule)}
 }
-.jv-deck-brief {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem}
-.jv-deck-brief > :is(.lesson-intro,.jv-deck-stats) {grid-column:1 / -1}
+.jv-deck-brief {display:flex;flex-direction:column;gap:1rem}
 .jv-deck-stats {display:flex;flex-wrap:wrap;gap:.65rem 1.35rem;padding-block:.75rem;border-block:1px solid var(--desk-rule)}
 .jv-deck-stats > div {display:flex;align-items:baseline;gap:.4rem}
 .jv-deck-stats strong {font-size:1rem;color:var(--text-normal)}
@@ -818,9 +817,15 @@ body.jery-compact-window .workspace-tabs.mod-stacked .workspace-tab-header {
 }
 .jv-deck-brief .jv-deck-route li {display:inline-block;margin:0;padding:0;color:var(--text-muted);font-size:.8rem}
 .jv-deck-brief .jv-deck-route li + li::before {content:"›";margin-inline-end:.45rem;color:var(--jd-accent)}
-@container (max-width:56rem) {
-  .jv-deck-brief {grid-template-columns:minmax(0,1fr)}
+/* The overview can be much taller than a lesson. Obsidian may keep its measured
+   minimum height on the reading sizer until the next preview update. */
+.markdown-preview-view.jery-dashboard:has(.english-in-session) {
+  overscroll-behavior-y:none;
 }
+.markdown-preview-view.jery-dashboard > .markdown-preview-sizer:has(.english-in-session) {
+  min-height:0 !important;
+}
+
 /* In a lesson, hide the surrounding navigation only in its own reading pane. */
 .markdown-preview-view.jery-dashboard > .markdown-preview-sizer:has(> .el-pre > .block-language-jery-study .english-in-session)
   > :is(.el-div:has(> .dash-brand),.el-pre:has(> .block-language-jery-navigation)),
@@ -945,14 +950,8 @@ body.jery-compact-window .workspace-tabs.mod-stacked .workspace-tab-header {
   border-radius:7px;background:var(--background-primary);box-shadow:0 4px 16px rgb(0 0 0 / .1);
 }
 .lesson-discard-popover p {margin:0 0 .45rem;line-height:1.4}
-.jery-dashboard .jd-desk .lesson-discard-popover button.jd-button {
-  display:inline-flex;align-items:center;min-height:1.9rem;margin-block:.15rem;
-  padding:.3rem .55rem;border:1px solid var(--desk-rule);border-radius:5px;background:transparent;
-  box-shadow:none;color:var(--text-normal);font:.8rem/1.3 var(--font-interface);
-}
-.jery-dashboard .jd-desk .lesson-discard-popover button.lesson-discard-confirm {color:var(--text-error);border-color:color-mix(in srgb,var(--text-error) 55%,var(--desk-rule))}
-.jery-dashboard .jd-desk .lesson-discard-popover button.jd-button:hover {background:var(--background-modifier-hover)}
-.lesson-discard-popover button + button {margin-inline-start:.4rem}
+.lesson-discard-actions {display:flex;justify-content:flex-end;align-items:center;gap:.45rem;flex-wrap:wrap}
+.jery-dashboard .jd-desk .lesson-discard-actions .lesson-discard-confirm {color:var(--text-error)}
 @container (max-width:47rem) {
   .english-in-session .jl-workspace {height:auto;grid-template-columns:minmax(0,1fr);gap:var(--dashboard-widget-gap,.8rem)}
   .english-in-session .jl-workspace > .jl-body {height:var(--lesson-panel-height)}
@@ -1180,10 +1179,10 @@ body.jery-compact-window .workspace-tabs.mod-stacked .workspace-tab-header {
 .ef-error-samples {list-style:none;padding:0;border-block-start:1px solid var(--desk-rule)}
 .ef-error-samples li {display:flex;align-items:baseline;flex-wrap:wrap;justify-content:space-between;gap:.18rem .7rem;margin:0;padding:.35rem 0;border-block-end:1px solid var(--desk-rule);font-size:.86rem}
 .ef-error-samples small {font-size:.72rem;color:var(--text-muted)}
-.ef-practice {position:relative;min-width:0;max-width:100%;margin:0}
-.ef-practice > .ef-practice-toggle {display:inline-flex;list-style:none;align-items:center;gap:.32rem;min-height:2rem;padding:.15rem .3rem;cursor:pointer;color:var(--text-muted);font-size:.78rem}
+.jd-english-section .lesson-actions > details.ef-practice {position:relative;min-width:0;max-width:100%;margin:0;padding:0}
+.ef-practice > .ef-practice-toggle {display:grid;place-items:center;list-style:none;box-sizing:border-box;height:max(44px,calc(2.55rem + 2px));aspect-ratio:1;padding:0;border:1px solid var(--background-modifier-border);border-radius:5px;background:var(--background-secondary);cursor:pointer;color:var(--text-normal)}
 .ef-practice > summary::-webkit-details-marker {display:none}
-.ef-practice-toggle svg {width:.85rem;height:.85rem}
+.ef-practice-toggle svg {display:block;width:22px;height:22px}
 .ef-practice > summary:is(:hover,:focus-visible),.ef-practice[open] > summary {color:var(--jd-accent)}
 .ef-practice-panel {position:absolute;bottom:100%;inset-inline-end:0;z-index:8;width:min(16.5rem,75vw);padding:.65rem .8rem;border:1px solid var(--desk-rule);border-radius:5px;background:var(--background-primary);box-shadow:0 3px 10px #38281915}
 .jery-dashboard .jd-desk .ef-practice-panel p {margin:.05rem 0 .55rem;font-size:.8rem;color:var(--text-muted);font-weight:400;line-height:1.5}
@@ -1200,7 +1199,6 @@ body.jery-compact-window .workspace-tabs.mod-stacked .workspace-tab-header {
   .ef-practice-panel {inset-inline-start:0;inset-inline-end:auto}
 }
 @container english-material (max-width:23rem) {
-  .jv-deck-brief {grid-template-columns:minmax(0,1fr)}
   .ef-library-writing .rd-choices {grid-template-columns:minmax(0,1fr)}
   .ef-library .lesson-actions,.jl-topic-brief .lesson-actions {gap:.3rem}
 }
@@ -1300,20 +1298,22 @@ body.jery-compact-window .workspace-tabs.mod-stacked .workspace-tab-header {
 }
 .jd-english-section > :is(.ef-library,.jl-material-browser,.jv-deck-brief) {flex:1 0 auto}
 .jd-english-section :is(.ef-library-speaking,.ef-library-writing) {grid-template-rows:auto minmax(min-content,1fr)}
-.jd-english-section .jv-deck-brief {grid-template-rows:auto auto minmax(min-content,1fr) auto}
-.jv-deck-brief > .jv-deck-heading,.jv-deck-brief > .lesson-actions {grid-column:1 / -1}
 .jv-deck-brief .jv-deck-heading p {margin:.4rem 0 0}
 .jd-english-section :is(.ef-library,.jl-material-browser,.jv-deck-brief) .lesson-actions {
-  align-self:stretch;align-items:center;justify-content:flex-end;margin-block-start:auto;
+  align-self:stretch;align-items:flex-end;justify-content:flex-end;column-gap:8px;margin-block-start:auto;
 }
 .jd-english-section :is(.ef-library,.jl-material-browser,.jv-deck-brief) .lesson-actions > .lesson-start {
-  order:1;margin-inline-start:auto;margin-inline-end:0;
+  order:1;margin-inline:0;
+}
+@container english-material (max-width:24rem) {
+  .jd-english-section :is(.ef-library,.jl-material-browser,.jv-deck-brief) .lesson-actions:has(> .ef-practice) {
+    display:grid;grid-template-columns:minmax(0,max-content) minmax(0,max-content);justify-content:end;
+  }
+  .lesson-actions > .jd-field {grid-column:1/-1}
+  .lesson-actions > .lesson-start {min-width:0;white-space:normal;height:auto}
 }
 @container english-material (max-width:36rem) {
   .jd-english-section :is(.ef-library-grammar,.ef-library-errors,.jl-material-browser) {grid-template-rows:auto minmax(min-content,1fr)}
-}
-@container english-material (max-width:23rem) {
-  .jd-english-section .jv-deck-brief {grid-template-rows:auto auto auto minmax(min-content,1fr) auto}
 }
 .ef-format-heading,.ef-catalog-head,.ef-rail-nav {display:flex;align-items:center}
 .ef-format-heading {gap:.4rem}
@@ -1967,6 +1967,208 @@ body.jery-compact-window .workspace-tabs.mod-stacked .workspace-tab-header {
 
 .jd-shortcuts {display:grid;grid-template-columns:max-content minmax(0,1fr);gap:.65rem 1rem;align-items:baseline}
 .jd-shortcuts dd {margin:0}
+
+/* Vocabulary uses the lesson controls and theme colors in each practice mode. */
+.jv-deck-brief > .jd-field {max-width:18rem;margin:0}
+.jv-modes {
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,8rem),1fr));
+  gap:.5rem;
+}
+.jv-trainer .jv-modes > .jv-mode,
+.jv-trainer .jv-match-column > button {
+  min-width:0;
+  height:auto;
+  white-space:normal;
+  overflow-wrap:anywhere;
+}
+.jv-match {
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:.5rem;
+}
+.jv-match-column {
+  display:grid;
+  grid-auto-rows:1fr;
+  gap:.4rem;
+  min-width:0;
+}
+.jv-match-column > button:disabled {opacity:.45}
+.jv-dots .is-wrong {background:var(--text-error)}
+
+.jv-feedback-panel {
+  box-sizing:border-box;
+  flex:1 1 100%;
+  min-width:0;
+  max-height:min(16rem,35dvh);
+  overflow:auto;
+  padding:.65rem .8rem;
+  border-inline-start:3px solid var(--jv-verdict);
+  border-radius:4px;
+  background:var(--background-secondary);
+}
+.jv-response {
+  display:grid;
+  gap:.12rem;
+  overflow-wrap:anywhere;
+}
+.jv-response + .jv-response {
+  padding-top:.4rem;
+  border-block-start:1px solid var(--desk-rule);
+}
+.jv-response.is-wrong {color:var(--text-error)}
+.jv-response.is-correct {color:var(--jv-ink)}
+.jv-response small,.jv-result-word small {color:var(--text-muted)}
+
+.jv-results {
+  display:grid;
+  gap:1px;
+  min-width:0;
+}
+.jv-result {
+  --jv-outcome:var(--desk-rule);
+  display:grid;
+  grid-template-columns:minmax(0,1fr) auto;
+  align-items:center;
+  gap:.75rem;
+  padding:.5rem .85rem;
+  border-inline-start:3px solid var(--jv-outcome);
+  background:linear-gradient(to right,color-mix(in srgb,var(--jv-outcome) 8%,transparent),transparent);
+}
+.jv-result.is-correct {--jv-outcome:var(--jv-ink)}
+.jv-result.is-wrong {--jv-outcome:var(--text-error)}
+.jv-result-word {display:grid;gap:.1rem;min-width:0;overflow-wrap:anywhere}
+.jv-result-ring {
+  position:relative;
+  display:grid;
+  place-items:center;
+  min-width:3.1rem;
+  aspect-ratio:1;
+  font:650 .76rem/1.2 var(--font-interface);
+  font-variant-numeric:tabular-nums;
+}
+.jv-result-ring::before {
+  content:"";
+  position:absolute;
+  inset:0;
+  border-radius:50%;
+  background:conic-gradient(var(--jv-ink) var(--jv-progress),var(--desk-rule) 0);
+  mask:radial-gradient(closest-side,transparent calc(100% - 3px),#000 calc(100% - 2px));
+}
+
+.jv-match-exercise > :is(.jv-match-heading,.jv-match,.jv-match-feedback) {
+  width:min(100%,66rem);margin-inline:auto
+}
+.jv-match-heading {display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:.3rem 1rem}
+.jv-match-heading h4 {margin:0}
+.jv-match-heading small {white-space:nowrap;color:var(--text-muted)}
+.jv-match-exercise > .jv-match {margin-block:auto;gap:clamp(.45rem,1.4cqi,1.1rem)}
+.jv-match-exercise .jv-match-column {gap:clamp(.35rem,1dvh,.65rem)}
+.jv-match-exercise > .jv-match-feedback {min-height:1.4em;margin-block:0;color:var(--text-error)}
+.jery-dashboard .jd-desk .jv-trainer .jv-match-column > button.jd-button:is([aria-pressed=true],.is-mismatch) {
+  --match-ink:var(--jv-ink);
+  border-color:var(--match-ink);
+  box-shadow:inset 0 0 0 2px var(--match-ink);
+  background:color-mix(in srgb,var(--match-ink) 16%,var(--background-primary));
+}
+.jery-dashboard .jd-desk .jv-trainer .jv-match-column > button.jd-button.is-mismatch {
+  --match-ink:var(--text-error)
+}
+
+.jv-flash-layout {display:grid;grid-template-columns:minmax(0,1fr);gap:1rem;align-items:start}
+.jv-flash-word,.jv-video-examples {display:grid;min-width:0;gap:.85rem}
+.jv-flash-word .jv-word {margin:0}
+.jv-flash-translation:not([hidden]) {display:grid;gap:.35rem}
+.jv-video-examples {padding:.75rem;border:1px solid var(--desk-rule);border-radius:6px;background:var(--background-primary)}
+.jv-video-heading {display:flex;align-items:center;justify-content:space-between;gap:.5rem}
+/* Match the video-only YouGlish viewport, including its 200px minimum.
+   The widget's document height includes an extra footer below this surface. */
+.jv-video-surface {position:relative;box-sizing:border-box;min-height:200px;height:0;padding:25px 0 42%;background:#000;overflow:hidden}
+.jv-video-examples .jv-video-surface iframe {position:absolute;inset:0;display:block;width:100%;height:100%;margin:0;padding:0;border:0;border-radius:0;background:#000}
+.jv-video-count {color:var(--text-muted);font-size:.8rem;font-variant-numeric:tabular-nums}
+.jv-video-caption {margin:0;line-height:1.45;overflow-wrap:anywhere}
+.jv-video-caption mark {background:color-mix(in srgb,var(--jd-accent) 18%,transparent);color:var(--text-normal)}
+.jv-video-controls {display:flex;align-items:center;flex-wrap:wrap;gap:.35rem;padding-block-start:.6rem;border-block-start:1px solid var(--desk-rule)}
+.jv-video-controls .jd-button {display:inline-grid;place-items:center;min-width:2.1rem;height:2.1rem;padding:.3rem}
+.jv-video-controls svg {width:1rem;height:1rem}
+.jv-video-settings {display:flex;align-items:center;flex-wrap:wrap;gap:.5rem 1rem}
+.jv-video-settings label {display:inline-flex;align-items:center;gap:.4rem;font-size:.8rem;color:var(--text-muted)}
+.jv-video-examples select {max-width:100%;font:inherit;font-size:.8rem}
+.jv-video-examples > a {justify-self:start;font-size:.8rem}
+.jv-session-body:has(> .jv-card-mode) {
+  position:relative;overflow:clip;container:jv-player / inline-size;
+}
+.jv-session-body > .jv-card-mode {transition:margin-inline-end 220ms ease}
+.jv-session-body > .jv-video-examples {
+  position:absolute;inset-block:0;inset-inline-end:0;z-index:2;box-sizing:border-box;
+  width:min(100%,max(23rem,40%));align-content:start;overflow:auto;overscroll-behavior:contain;
+  padding:var(--dashboard-widget-padding,1rem);border:1px solid var(--desk-rule);
+  border-radius:8px;animation:jv-drawer-in 220ms ease-out;
+}
+@container jv-player (min-width:48rem) {
+  .jv-examples-open > .jv-card-mode {margin-inline-end:calc(max(23rem,40%) + .8rem)}
+}
+@keyframes jv-drawer-in {
+  from {transform:translateX(100%);opacity:0}
+  to {transform:translateX(0);opacity:1}
+}
+@media (prefers-reduced-motion:reduce) {
+  .jv-session-body > .jv-card-mode {transition:none}
+  .jv-session-body > .jv-video-examples {animation:none}
+}
+
+.jv-spelling-audio {flex:1 0 5rem!important;display:grid;place-items:center}
+.jery-dashboard .jd-desk .jv-spelling .jv-spelling-audio button.jv-listen {
+  display:grid;place-items:center;width:clamp(4.5rem,9cqi,6rem);height:auto;aspect-ratio:1;
+  padding:0;border-radius:50%;color:var(--jd-accent);box-shadow:0 0 1.2rem color-mix(in srgb,var(--jd-accent) 18%,transparent)
+}
+.jv-spelling-audio svg {width:2rem;height:2rem}
+.jv-entry-row {margin-block-start:auto;display:flex;align-items:center;gap:clamp(.3rem,1cqi,.8rem);width:100%}
+.jv-session .jv-entry-row .jv-answer {flex:1;min-width:0;max-width:none;margin:0}
+.jv-session .jv-entry-row .jv-answer input {box-sizing:border-box;min-height:3.4rem;font-size:clamp(1.2rem,2.4cqi,1.8rem);padding:.5em .7em}
+.jv-entry-row > button {flex:none;display:grid;place-items:center}
+.jv-entry-row svg {width:1.2rem;height:1.2rem}
+.jv-answer-correct {
+  --jv-success:var(--text-success,#338963);
+  animation:jv-spelling-success .65s ease-out;
+}
+.jv-answer-correct .jv-answer input {animation:jv-answer-success .65s ease-out}
+@keyframes jv-spelling-success {
+  0%,65% {
+    background-color:color-mix(in srgb,var(--jv-success) 16%,var(--background-primary));
+    box-shadow:inset 0 0 0 3px var(--jv-success);
+  }
+}
+@keyframes jv-answer-success {
+  0%,65% {
+    border-color:var(--jv-success);
+    background-color:color-mix(in srgb,var(--jv-success) 25%,var(--background-primary));
+    box-shadow:0 0 0 2px var(--jv-success);
+  }
+}
+
+/* Fit the lesson to its Obsidian pane, including the heading and footer. */
+.markdown-preview-view.jery-dashboard:has(.english-in-session) {container-type:size}
+.markdown-preview-view.jery-dashboard > .markdown-preview-sizer:has(.english-in-session) {padding-block-end:0!important}
+.jery-dashboard .jd-desk .jd-card.english-in-session:has(> .jv-session-body) {
+  display:flex;flex-direction:column;height:max(16rem,calc(100cqh - 2px));box-sizing:border-box
+}
+.english-in-session > .jv-session-body {flex:1 1 0;min-height:0}
+.jd-card.english-in-session.jv-session .jv-session-body > .jv-prompt {height:100%}
+@container english-hub (min-width:47.01rem) {
+  .jery-dashboard .jd-desk .jd-card.english-in-session:has(> .jl-workspace) {
+    display:flex;flex-direction:column;height:max(16rem,calc(100cqh - 2px));box-sizing:border-box
+  }
+  .english-in-session > .jl-workspace {flex:1 1 0;min-height:0;height:auto}
+}
+.jv-entry-row {--entry-height:clamp(3.4rem,5.8cqi,4.1rem)}
+.jv-session .jv-entry-row .jv-answer input,
+.jery-dashboard .jd-desk .jv-entry-row > button.jd-button {
+  box-sizing:border-box;height:var(--entry-height);min-height:var(--entry-height);margin:0
+}
+.jery-dashboard .jd-desk .jv-entry-row > button.jd-button {
+  width:var(--entry-height);min-width:var(--entry-height);padding:0
+}
 
 .wc-prayer-marks {display:contents}
 .wc-day button.wc-prayer-mark {
