@@ -74,7 +74,7 @@ function groups(entries){
   const aliases=new Map(),result=new Map();
   for(const {req,remoteId} of entries)if(req.id&&remoteId)aliases.set(req.id,remoteId);
   for(const entry of entries){
-    if(entry.detached)continue;
+    if(entry.detached || entry.op==="board" && entry.req.action!=="moveCard")continue;
     const id=entry.remoteId||aliases.get(entry.req.id)||entry.req.id;
     if(!id)continue;
     if(!result.has(id))result.set(id,[]);
@@ -114,6 +114,11 @@ function updatePatch(entry,record){
 
 function apply(record,op,r,id){
   if(op==="delete")return null;
+  if(op==="board"){
+    const placement={columnId:r.columnId};
+    if(r.sortOrder!==undefined)placement.sortOrder=r.sortOrder;
+    return {...record,...placement,ticktickSnapshot:{...record.ticktickSnapshot,...placement}};
+  }
   if(op==="metadata")return projectedMetadata(record,r.action);
   if(op==="occurrence-move")return record;
   if(op==="unschedule")return {...record,start:null,end:null,recurrence:undefined,repeatFlag:"",allDay:false,reminders:[]};
@@ -569,6 +574,10 @@ function acknowledgedCalendarEntries(week,tasks,entries,{complete=false}={}){
           else if(remote?.status!==2 && Math.floor(first(remote||{})/1000)===action.at)break;
         }else expected.status=["reopen","undo-complete"].includes(action.type)?0:-1;
       }
+      else if(e.op==="board"){
+        expected={...expected,columnId:r.columnId};
+        if(r.sortOrder!==undefined)expected.sortOrder=r.sortOrder;
+      }
       else if(e.op==="delete")expected=null;
       else if(e.op==="unschedule"){
         expected={...expected,start:null,end:null,repeatFlag:""};delete expected.reminders;
@@ -594,6 +603,7 @@ function acknowledgedCalendarEntries(week,tasks,entries,{complete=false}={}){
         if(key==="reminders")return Array.isArray(remote.reminders)&&[...value].sort().join(",")===[...remote.reminders].sort().join(",");
         if(key==="body")return value===(remote.editBody??remote.body??"");
         if(key==="completedTime")return value===(remote.ticktickSnapshot?.completedTime??null);
+        if(key==="sortOrder")return value===(remote.ticktickSnapshot?.sortOrder??remote.sortOrder);
         if(key==="parent")return value===(remote.parent||null);
         if(key==="allDay")return !expected.start&&!expected.end&&expected.start===null||value===!!remote.allDay;
         return value===remote[key];

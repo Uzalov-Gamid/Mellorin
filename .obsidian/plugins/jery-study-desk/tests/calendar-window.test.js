@@ -163,6 +163,7 @@ test("returning to Obsidian delivers the latest atomic snapshot without a file-w
   plugin.refreshAutomatically();
   snapshot={tasks:{b:{title:"New phone task"}}};mtime++;
   release();await pending;
+  plugin.lastRefreshStarted=Date.now()-10000;
   plugin.refreshAutomatically();
   assert.equal(commands,1);
   assert.deepEqual(await Promise.all(renders),[["New phone task"]]);

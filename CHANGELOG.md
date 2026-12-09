@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Apply lesson completion, study bookings, college reminders and board changes in the local calendar immediately. The calendar delivers queued changes to TickTick after reconnection.
+- Share the automatic snapshot interval across window focus, reconnect and calendar writes to reduce TickTick rate limits.
 - Sync calendar task edits automatically across Obsidian and TickTick. Pending local edits take precedence in the fields they change. Phone edits to other fields flow back into open calendar views.
 - Recover creates and confirmed deletions after a lost response. Calendar sync shows the current delivery state while retries run in the background.
 - Rotate the ten active Test and Spelling words. Three independent correct answers free a place for another word. After two saved rounds, returning words share up to two places when the dictionary has enough alternatives.

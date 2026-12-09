@@ -6,7 +6,8 @@ const {completedEditHistory,detailKeys,detailValue,detailEqual,repeatBasis}=requ
 const {shiftOccurrence} = require("./calendar-projection");
 const {createHash, randomUUID} = require("crypto");
 
-const OPERATIONS = new Set(["metadata", "create", "update", "delete", "unschedule", "move", "occurrence-move", "series-edit"]);
+const boardSync=require("./calendar-board-sync");
+const OPERATIONS = new Set(["board", "metadata", "create", "update", "delete", "unschedule", "move", "occurrence-move", "series-edit"]);
 const FIELDS = ["title", "body", "priority", "allDay", "start", "end", "repeatFlag", "reminders", "timeZone", "repeatFrom", ...detailKeys];
 // Earlier versions persisted Russian error messages in the outbox.
 const LEGACY_TERMINAL = /изменилась|перемещена|закрыта|уже есть|проверь (?:название|дату|время|правило|список|приоритет)|некорректн|подтверди(?:ть)? (?:перенос|удаление|изменение)|выбери действие|у задачи есть подзадачи|предыдущая запись|заданы правилом|должно быть|недоступна|не найдена|конфликт/i;
@@ -323,7 +324,8 @@ class CalendarOutbox {
     if (!options.path && !vault) throw Error("Local calendar storage was not found.");
     this.file = options.path || path.join(os.homedir(), ".local/state/jery/calendar",
       "outbox-" + createHash("sha256").update(vault).digest("hex").slice(0, 16) + ".json");
-    this.remote = options.remote || ((op, req) => plugin.command(["calendar-edit", op, JSON.stringify(req)]));
+    this.remote = options.remote || ((op, req) => plugin.command(op==="board"
+      ?["calendar-board",JSON.stringify(req)]:["calendar-edit",op,JSON.stringify(req)]));
     this.onChange = options.onChange || (() => {});
     this.onSynced = options.onSynced || (() => {});
     this.online = () => this.retry(undefined, false);
@@ -354,6 +356,10 @@ class CalendarOutbox {
     }
     for(const [id,item] of Object.entries(this.state.seriesRows||{}))rows.set(id,item);
     let entries=this.list();
+    if(this.state.sectionAliases)entries=entries.map(e=>{
+      const req=boardSync.canonicalRequest(e.req,this.state.sectionAliases);
+      return req===e.req?e:{...e,req};
+    });
     if(rows.size)entries=[...Array.from(rows.values(),({row,confirmedAt})=>({op:"confirmed-row",req:{id:row.id},record:row,confirmedAt})),...entries];
     if (!entries.some(e=>e.req.scope==="selected" && e.wire && !e.expected)) return entries;
     return entries.map(e=>{
@@ -388,6 +394,16 @@ class CalendarOutbox {
       catch (error) { console.error("JERY: could not refresh the calendar queue view.", error); }
     }
     return changed;
+  }
+
+  enqueueBoard(requests){
+    const edits=requests.map(boardSync.boardEdit);
+    this.enqueueBatch(edits);
+    return edits.map(({req})=>({id:req.action==="moveCard"?req.id:(this.state.sectionAliases?.[req.columnId]||req.columnId),queued:true}));
+  }
+
+  boardDirectory(raw){
+    return boardSync.directory(raw,this.list(),this.state.sectionAliases);
   }
 
   enqueue(op, req) {
@@ -624,12 +640,14 @@ class CalendarOutbox {
   // Some TickTick clients omit modifiedTime or send multiple edits in the same
   // second. A fresh read after our successful write establishes ordering even
   // for old receipts: retire the overlay only if the snapshot agrees with it.
-  async reconcileSnapshot(tasks, updated) {
+  async reconcileSnapshot(tasks, updated, directory) {
     if (!this.enabled || !tasks) return;
+    const boardKeys=boardSync.acknowledgedSections(this.list(),directory?.sections,updated,this.state.sectionAliases);
+    if(boardKeys.length)this.acknowledge(boardKeys,tasks);
     if(this.state.seriesRows)await this.reconcileSeriesRows(tasks,updated);
     const groups=new Map();
     for (const e of this.state.entries) {
-      if (e.status!=="sent") continue;
+      if (e.status!=="sent" || boardSync.isSection(e)) continue;
       const id=e.remoteId || e.req.id;
       if (!groups.has(id)) groups.set(id,[]);
       groups.get(id).push(e);
@@ -637,6 +655,13 @@ class CalendarOutbox {
     for (const id of this.snapshotChecks.keys()) if (!groups.has(id)) this.snapshotChecks.delete(id);
     for (const [id,entries] of groups) {
       const e=entries.at(-1);
+      // A full project fetch started after the verified board write. A subsequent
+      // phone drag (even back to the old rank) now owns the placement.
+      if(e.op==="board"){
+        if(directory?.sections?.[e.req.pid] && Date.parse(updated)>e.sentAt)
+          this.acknowledge(entries.map(item=>item.key),tasks);
+        continue;
+      }
       const receipts=e.op==="series-edit" ? e.expected||[] : [{id,remoteModified:e.remoteModified,remoteVersion:e.remoteVersion,
         pid:e.remotePid || e.wire?.targetPid || e.req.targetPid || e.wire?.pid || e.req.pid}];
       if (!receipts.length || e.op!=="series-edit" && receipts.some(r=>tasks[r.id]&&!tasks[r.id].version ||
@@ -784,12 +809,12 @@ class CalendarOutbox {
     const seen = new Set(), pending = [];
     for (const e of this.state.entries) {
       if (e.status === "sent" || e.status === "local") continue;
-      const id = e.remoteId || this.state.aliases[e.req.id] || e.req.id;
+      const id = boardSync.resource(e,this.state.sectionAliases,this.state.aliases);
       if (seen.has(id)) continue;
       const source=e.req.duplicateOf?.id;
       const waiting=source && (seen.has(source) || seen.has(this.state.aliases[source]));
       seen.add(id);
-      if (waiting)continue;
+      if(waiting || boardSync.blocked(e,this.state.sectionAliases))continue;
       if (e.status === "pending" || canRebase(e)) pending.push(e);
     }
     return pending;
@@ -899,7 +924,9 @@ class CalendarOutbox {
 
   async prepare(entry) {
     if (entry.wire) return entry.wire;
-    const {base, baseTask, keepAnchorOverride, ...req} = entry.req;
+    if(entry.op==="board")return boardSync.wire(entry,this.state.aliases,this.state.sectionAliases);
+    const intent=boardSync.canonicalRequest(entry.req,this.state.sectionAliases);
+    const {base, baseTask, keepAnchorOverride, ...req}=intent;
     if(entry.op==="update" && noteUpdate(entry.req)) req.kind="NOTE";
     const remoteId = entry.remoteId || this.state.aliases[req.id];
     if (remoteId) {
@@ -991,8 +1018,8 @@ class CalendarOutbox {
       for(const field of detailKeys.filter(field=>Object.hasOwn(req,field))){
         if(!Object.hasOwn(base,field))throw Error("No original data is available for the "+FIELD_NAMES[field]+".");
         const current=detailValue(live,field);
-        if(detailEqual(entry.req,base,field)){delete req[field];continue;}
-        req[field]=mergeDetail(field,detailValue(base,field),detailValue(entry.req,field),current);
+        if(detailEqual(intent,base,field)){delete req[field];continue;}
+        req[field]=mergeDetail(field,detailValue(base,field),detailValue(intent,field),current);
         (req.detailsBefore ||= {})[field]=current;
       }
     }
@@ -1015,7 +1042,7 @@ class CalendarOutbox {
       throw Error("The task changed in TickTick. Review it before editing.");
     for (const field of DISPLAY_FIELDS) {
       if (!includesField(base,field) || update && !includesField(req,field)) continue;
-      if (update && sameField(base,entry.req,field)) {
+      if (update && sameField(base,intent,field)) {
         if (field==="repeatFlag" || field==="reminders" || field==="timeZone" || field==="repeatFrom" || detailKeys.includes(field)) delete req[field];
         else setField(req,field,live);
       } else if (!update && !sameField(live,base,field)) {
@@ -1061,7 +1088,8 @@ class CalendarOutbox {
           e.wire = wire;
           if (wire.history) e.req.history=wire.history;
         },rebased ? "data" : "silent")) continue;
-        const result = await this.remote(entry.op, wire);
+        const reply=await this.remote(entry.op,wire);
+        const result=entry.op==="board"?boardSync.result(entry,wire,reply):reply;
         if (!result?.id || result.operation !== entry.op) throw Error("TickTick has not confirmed the change yet.");
         if (entry.op==="series-edit" && (result.id!==wire.id || !Array.isArray(result.expected) ||
             !result.expected.length || !result.branchId || !result.expected.some(row=>row.id===result.id) ||
@@ -1078,6 +1106,10 @@ class CalendarOutbox {
           if(!confirmed) throw Error("TickTick has not confirmed all selected occurrences yet.");
         }
         modify((e, state) => {
+          if(e.op==="board" && e.req.action==="createSection"){
+            state.sectionAliases ||= {};
+            state.sectionAliases[e.req.columnId]=result.sectionId;
+          }
           if (e.op==="series-edit") {
             e.expected=result.expected;
             e.branchId=result.branchId;
@@ -1122,7 +1154,7 @@ class CalendarOutbox {
                   state.aliases[item.req.id]===result.id))item.remoteId=result.id;
             }
           }
-        },entry.op==="create" || entry.op==="series-edit" || result.pid && result.pid!==(wire.targetPid||wire.pid) ? "data" : "status");
+        },entry.op==="create" || entry.op==="board" || entry.op==="series-edit" || result.pid && result.pid!==(wire.targetPid||wire.pid) ? "data" : "status");
         sent = true;
       } catch (error) {
         if(error.remoteDeleted && !entry.wire){

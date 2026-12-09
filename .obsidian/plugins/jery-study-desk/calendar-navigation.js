@@ -311,7 +311,8 @@ function mount(calendar,pane,{setIcon,day,projectName,boardCommand}){
   }
   function render(force=false){
     if(pane.hidden)return;
-    const {tasks,week}=calendar.arranger.catalogue(),directory=calendar.localModel?.calendarPickers,today=day(Date.now());
+    const {tasks,week}=calendar.arranger.catalogue(),raw=calendar.localModel?.calendarPickers,today=day(Date.now());
+    const queue=calendar.plugin.calendarOutbox,directory=queue?.boardDirectory?queue.boardDirectory(raw):raw;
     if(!force && tasks===previous && week===previousWeek && directory===previousDirectory && today===previousDay)return;
     previous=tasks;previousWeek=week;previousDirectory=directory;previousDay=today;
     const active=pane.getRootNode().activeElement;
@@ -487,14 +488,15 @@ function mount(calendar,pane,{setIcon,day,projectName,boardCommand}){
       if(derived)columns=boardSort.groupedColumns(results,options.boardGroup,{today,day});
       else if(inProject){
         board.reconcile(app,pid,sections,results);
-        columns=board.projectColumns(boardColumns(results,pid,sections),board.visibleLayout(app,pid));
+        columns=board.projectColumns(boardColumns(results,pid,sections),board.visibleLayout(app,pid,queue?.state?.sectionAliases,queue?.state?.aliases));
       }else{
         columns=data.groups.map(group=>({pid:group.pid,key:"",title:projectName(projects[group.pid]),roots:group.sections.flatMap(s=>s.roots)}));
       }
       columns=boardSort.columns(columns,options.boardSort);
       boardView=board.renderBoard(feed,{columns,state:viewPosition,calendar,iconButton,drawRow,projectId:pid,derived,
         manualOrder:options.boardSort.field==="manual",showInputBox:options.showInputBox,
-        command:boardCommand||calendar.runBoardCommand?.bind(calendar),redraw:()=>{if(!signal.aborted)render(true);},
+        command:boardCommand||calendar.runBoardCommand?.bind(calendar),
+        batch:boardCommand?undefined:calendar.runBoardCommands?.bind(calendar),redraw:()=>{if(!signal.aborted)render(true);},
         notify:message=>boardStatus.setText(message||"Could not save this board change.")});
     }else{
       for(const group of data.groups){

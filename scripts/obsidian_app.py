@@ -16,7 +16,7 @@ PLUGIN = ".obsidian/plugins/jery-study-desk/"
 PLUGIN_FILES = """
 calendar-lesson-resume.js
 calendar-resize-overlap.js
-calendar-board-sort.js
+calendar-board-sort.js calendar-board-sync.js
 calendar-board-gestures.js calendar-board-menu.js
 calendar-board.js calendar-countdown.js calendar-focus.js
 calendar-list-timeline.js calendar-search.js

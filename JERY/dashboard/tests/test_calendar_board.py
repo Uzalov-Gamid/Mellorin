@@ -39,12 +39,14 @@ class BoardTest(unittest.TestCase):
                 result["name"] = args[-1]
         else:
             self.assertEqual(args[:2], ("task", "update"))
-            self.assertEqual(args[2:9], ("t", "--id", "t", "--project", "p", "--column-id", "a"))
+            self.assertEqual(args[2:7], ("t", "--id", "t", "--project", "p"))
             result = self.task
             if not self.ignore:
-                result["columnId"] = args[8]
-                if len(args) > 9:
-                    result["sortOrder"] = int(args[9].split("=")[1])
+                if "--column-id" in args:
+                    result["columnId"] = args[args.index("--column-id") + 1]
+                for arg in args:
+                    if arg.startswith("--sort-order="):
+                        result["sortOrder"] = int(arg.split("=")[1])
         if self.timeout:
             self.timeout = False
             raise TimeoutError("Lost acknowledgement")
@@ -123,3 +125,33 @@ class BoardTest(unittest.TestCase):
         self.ignore = True
         with self.assertRaisesRegex(ValueError, "not confirmed"):
             self.run_action("moveCard", taskId="t", columnId="a")
+
+    def test_calendar_commands_apply_local_placement_and_rename_only_once(self):
+        rename = dict(columnId="a", name="Local name", before="Inbox", request=str(uuid.uuid4()))
+        self.sections["a"]["name"] = "Mobile rename"
+        self.assertEqual(self.run_action("renameSection", **rename)["name"], "Local name")
+        self.sections["a"]["name"] = "Later mobile rename"
+        self.run_action("renameSection", **rename)
+        self.assertEqual(self.sections["a"]["name"], "Later mobile rename")
+
+        move = dict(taskId="t", columnId="a", sortOrder=7, before="", request=str(uuid.uuid4()))
+        self.task["columnId"] = "phone"
+        self.timeout = True
+        with self.assertRaises(TimeoutError):
+            self.run_action("moveCard", **move)
+        self.run_action("moveCard", **move)
+        self.assertEqual((self.task["columnId"],self.task["sortOrder"]), ("a",7))
+        self.task["sortOrder"] = 99
+        self.run_action("moveCard", **move)
+        self.assertEqual(self.task["sortOrder"],99)
+        self.assertEqual(len(self.writes),2)
+        with self.assertRaisesRegex(ValueError, "conflict"):
+            self.run_action("moveCard", **dict(move,sortOrder=42))
+
+    def test_unassigned_rank_update_then_move_back_to_unassigned(self):
+        result = self.run_action("moveCard", columnId="", taskId="t", sortOrder=0, request=str(uuid.uuid4()))
+        self.assertEqual(result["sortOrder"], 0)
+        self.assertNotIn("--column-id", self.writes[0])
+        self.task["columnId"] = "a"
+        self.run_action("moveCard", columnId="", taskId="t", request=str(uuid.uuid4()))
+        self.assertEqual(self.task["columnId"], "")

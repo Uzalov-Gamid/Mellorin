@@ -140,8 +140,8 @@ module.exports=({kind,config,btn,day,Notice,setIcon,displayName,review=checkWith
             session.recording=true;save(session);await saveEnglishResult(app.vault,kind,session,config,displayName,await lessonVocabulary(app,session));
             session.resultSaved=true;save(session);
           }
-          if(close&&session.task)await links.finish(session.task,session.id);
-          remove(session);new Notice("Lesson saved.");
+          const completion=close&&session.task?await links.finish(session.task,session.id):"";
+          remove(session);new Notice(completion||"Lesson saved.");
         }finally{busy=false;draw();}
       }
       function retry(message,numbers){
