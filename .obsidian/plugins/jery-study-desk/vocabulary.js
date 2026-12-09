@@ -40,11 +40,17 @@ function wordVariants(base){
 }
 const escapeReg=s=>s.replace(/[.*+?^${}()|[\]\\]/g,"\\$&");
 const masteryMark=/\s*<!-- mastery (\d{1,3}) -->/;
+const rotationMark=/\s*<!-- rotation (\d+) (\d+) -->/;
+const roundMark=/^<!-- vocabulary-round (\d+) -->$/m;
+const ROTATE_AFTER=3, REST_ROUNDS=2, RETURN_SLOTS=2;
 function parsed(line){
   const m=line.match(/^\|\s*([^|]+?)\s*\|\s*([^|]+?)\s*\|\s*([^|]+?)\s*\|\s*(\d\d\.\d\d\.\d{4})\s*\|\s*(focus|learning|known)\s*\|\s*$/);
   if(!m)return null;
   const [,key,meaning,source,added,status]=m;
   const entry={key,meaning,source,added,status};
+  const rotation=source.match(rotationMark);
+  entry.streak=rotation?Number(rotation[1]):0;
+  entry.lastRound=rotation?Number(rotation[2]):0;
   const mark=source.match(masteryMark);
   // The dictionary's status can also be changed by another lesson or by hand.
   const recorded=mark?Number(mark[1]):[...reviewHistory(entry).values()].filter(Boolean).length*5;
@@ -118,7 +124,7 @@ function originalSentences(text){
 }
 const ACTIVE_SET_SIZE=10;
 
-function selectWords(words,today,mode,excludedKeys,activeKeys){
+function selectWords(words,today,mode,excludedKeys,activeKeys,round){
   if(mode==="flashcards"){
     const seen=new Set(excludedKeys);
     return words.filter(word=>!seen.has(word.key)).slice(0,ACTIVE_SET_SIZE);
@@ -126,24 +132,42 @@ function selectWords(words,today,mode,excludedKeys,activeKeys){
 
   const date=dayNumber(today);
   const active=words.filter(word=>word.status!=="known"&&word.progress!==100);
-  const byKey=new Map(active.map(word=>[word.key,word]));
+  const resting=active.filter(word=>word.streak>=ROTATE_AFTER)
+    .sort((a,b)=>a.lastRound-b.lastRound);
+  const due=resting.filter(word=>round-word.lastRound>=REST_ROUNDS);
+  const byKey=new Map(active.filter(word=>word.streak<ROTATE_AFTER).map(word=>[word.key,word]));
+  const misses=activeKeys.filter(key=>byKey.get(key)?.lastRound===round && round>0 && byKey.get(key).streak===0);
+  const returning=due.slice(0,Math.min(RETURN_SLOTS,Math.max(0,ACTIVE_SET_SIZE-misses.length)));
+  const coreSize=ACTIVE_SET_SIZE-returning.length;
   const selected=[];
-  for(const key of activeKeys){
+  const keep=activeKeys.filter(key=>byKey.has(key));
+  for(const key of keep.length>coreSize?[...misses,...keep]:keep){
     if(byKey.has(key)){
       selected.push(byKey.get(key));
       byKey.delete(key);
-      if(selected.length===ACTIVE_SET_SIZE)break;
+      if(selected.length===coreSize)break;
     }
   }
 
-  // Preserve the current group. Dates only decide who takes a newly vacant place.
+  // Keep the words still being learned, then fill vacancies from the dictionary.
   const waiting=[...byKey.values()].map(word=>({word,schedule:reviewSchedule(word,reviewHistory(word))}));
   function priority({word,schedule}){
     if(schedule.due<=date&&(schedule.reviewed||word.status==="focus"))return 0;
     return schedule.reviewed?2:1;
   }
   waiting.sort((a,b)=>priority(a)-priority(b)||a.schedule.due-b.schedule.due);
-  for(const {word} of waiting.slice(0,ACTIVE_SET_SIZE-selected.length))selected.push(word);
+  for(const {word} of waiting.slice(0,coreSize-selected.length))selected.push(word);
+  selected.push(...returning.map(word=>({...word,returning:true})));
+  // A small dictionary can run out of alternatives. Offer the least recently seen
+  // remaining words first, so even a one-word dictionary stays usable.
+  if(selected.length<ACTIVE_SET_SIZE){
+    const used=new Set(returning.map(word=>word.key));
+    for(const word of resting){
+      if(used.has(word.key))continue;
+      selected.push({...word,returning:true});
+      if(selected.length===ACTIVE_SET_SIZE)break;
+    }
+  }
 
   const review=words.filter(word=>word.status==="known")
     .map(word=>({word,due:reviewSchedule(word,reviewHistory(word)).due}))
@@ -155,8 +179,10 @@ function selectWords(words,today,mode,excludedKeys,activeKeys){
 async function buildDeck(vault,today,mode="test",excludedKeys=[],activeKeys=[]){
   const dictionary=vault.getAbstractFileByPath(DICTIONARY);
   if(!dictionary)throw Error("Vocabulary file missing.");
-  const words=(await vault.cachedRead(dictionary)).split("\n").map(parsed).filter(Boolean);
-  const selected=selectWords(words,today,mode,excludedKeys,Array.isArray(activeKeys)?activeKeys:[]);
+  const raw=await vault.cachedRead(dictionary);
+  const words=raw.split("\n").map(parsed).filter(Boolean);
+  const round=Number(raw.match(roundMark)?.[1]||0);
+  const selected=selectWords(words,today,mode,excludedKeys,Array.isArray(activeKeys)?activeKeys:[],round);
   if(!selected.length)return [];
   const notes=vault.getMarkdownFiles().filter(f=>/^Learning\/English\/(reading|listening)\/\d{4}-/.test(f.path));
   const sources=(await Promise.all(notes.map(async f=>originalSentences(await vault.cachedRead(f)).map(sentence=>({sentence,path:f.path}))))).flat();
@@ -172,7 +198,7 @@ async function buildDeck(vault,today,mode="test",excludedKeys=[],activeKeys=[]){
     const meaning=quizMeaning(w.meaning);
     const distractors=shuffled([...new Set(words.map(o=>quizMeaning(o.meaning)))].filter(x=>x&&x!==meaning)).slice(0,3);
     return {key:w.key,word,answers:answers.length?answers:[word],status:w.status,meaning:w.meaning,
-      progress:w.progress,reviewState:{added:w.added,source:w.source},retention:Boolean(w.retention),
+      progress:w.progress,reviewState:{added:w.added,source:w.source},retention:Boolean(w.retention),returning:Boolean(w.returning),
       sentence,path:src?.path||"",gap,cloze:sentence.replace(pattern,"_____"),options:shuffled([meaning,...distractors])};
   });
 }
@@ -221,9 +247,10 @@ function validateResults(s){
   }
   return byKey;
 }
-function addResults(raw,byKey,date,mark){
+function addResults(raw,byKey,date,mark,rotate){
   // Write the receipt with the updates, so retrying a failed journal write cannot award points twice.
   if(raw.includes(mark))return raw;
+  const round=Number(raw.match(roundMark)?.[1]||0)+1;
   const seen=new Set();
   const body=raw.split("\n").map(line=>{
     const entry=parsed(line);
@@ -232,12 +259,18 @@ function addResults(raw,byKey,date,mark){
     const receipt=seen.size===0?" "+mark:"";
     seen.add(entry.key);
     const {progress,passed,status}=wordResult(entry,byKey.get(entry.key),date);
-    const src=entry.source.replace(masteryMark,"").replace(new RegExp("; урок слов "+escapeReg(date)+" [✓✗]","g"),"");
+    let src=entry.source.replace(masteryMark,"").replace(new RegExp("; урок слов "+escapeReg(date)+" [✓✗]","g"),"");
+    if(rotate){
+      const streak=byKey.get(entry.key).every(independent)?Math.min(ROTATE_AFTER,entry.streak+1):0;
+      src=src.replace(rotationMark,"")+" <!-- rotation "+streak+" "+round+" -->";
+    }
     const source=src+"; урок слов "+date+" "+(passed?"✓":"✗")+" <!-- mastery "+progress+" -->"+receipt;
     return "| "+[entry.key,entry.meaning,source,entry.added,status].join(" | ")+" |";
   }).join("\n");
   if(seen.size!==byKey.size)throw Error("The dictionary has changed. Check the original words before saving.");
-  return body;
+  if(!rotate)return body;
+  const counter="<!-- vocabulary-round "+round+" -->";
+  return roundMark.test(body)?body.replace(roundMark,counter):body.replace(/^\|/m,counter+"\n\n|");
 }
 async function commit(vault,s){
   if(s.practiceOnly)return;
@@ -252,7 +285,7 @@ async function commit(vault,s){
   if(s.mode!=="flashcards"){
     const dictionary=vault.getAbstractFileByPath(DICTIONARY);
     if(!dictionary)throw Error("Vocabulary file missing.");
-    await vault.process(dictionary,raw=>addResults(raw,byKey,date,mark));
+    await vault.process(dictionary,raw=>addResults(raw,byKey,date,mark,s.mode==="test"||s.mode==="spelling"));
   }
   const errors=s.answers.filter(a=>!independent(a));
   const errorsText=errors.map(a=>stages[a.stage]+": "+a.key+" — "+JSON.stringify(a.value.replace(/[\r\n]/g," ").slice(0,180)));
@@ -783,7 +816,7 @@ module.exports=({btn,day,Notice,setIcon})=>({
         const answer=s.answers.find(a=>a.key===key&&(s.mode||a.stage===s.stage));
         dots.createSpan({cls:answer?(!answer.ok||answer.hinted?"is-wrong":"is-done"):i<s.index?"is-done":i===s.index?"is-current":""});
       }
-      bar.createEl("small",{text:"Word "+(s.index+1)+" of "+s.deck.length+(w.retention?" · Retention check":"")});
+      bar.createEl("small",{text:"Word "+(s.index+1)+" of "+s.deck.length+(w.retention?" · Retention check":w.returning?" · Returning word":"")});
       const speak=()=>{
         stopSpeech();
         const russian=s.mode==="spelling"&&s.promptLanguage==="ru";

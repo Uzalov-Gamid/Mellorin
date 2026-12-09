@@ -1,5 +1,5 @@
 const {randomUUID} = require("crypto");
-const {initialDetails,writeDetails,renderDetails,repeatBasis}=require("./calendar-details");
+const {completedEditHistory,initialDetails,writeDetails,renderDetails,repeatBasis}=require("./calendar-details");
 const {applyTemplate,templatePanel}=require("./calendar-templates");
 const {navigationKey} = require("./keyboard.js");
 
@@ -54,7 +54,8 @@ function calendarTaskForm(record,tasks={}){
     base.repeatFlag=record.repeatFlag??record.recurrence?.repeatFlag??"";
   }
   const children=record.children??Object.values(tasks).filter(task=>task.parent===record.id).length;
-  return {...base,base,series:!!base.repeatFlag,version:record.version,children};
+  const history=completedEditHistory(record);
+  return {...base,base,series:!!base.repeatFlag,version:record.version,children,...(history?{history}:{})};
 }
 
 // A resumed draft still belongs to the revision that was open when editing began.
@@ -76,8 +77,8 @@ function openCalendarTask(calendar, {anchor,date,start,end,entry,record,kind,pid
   const request=editDraft?.request||randomUUID();
   const initialRect=anchor?.getBoundingClientRect?.()||anchor;
   const lists={...calendar.week.projects,...calendar.localModel?.week?.projects};
-  const snapshot=editDraft?.snapshot|| (record?structuredClone(record):null);
-  const source=dock&&record?draftSource(snapshot):null;
+  let snapshot=editDraft?.snapshot|| (record?structuredClone(record):null);
+  let source=dock&&record?draftSource(snapshot):null;
   const pending=!!snapshot?.seriesEditPending;
   if(snapshot&&!lists[snapshot.pid])lists[snapshot.pid]=snapshot.project||"Inbox";
   let note=snapshot?isNote(snapshot):kind==="NOTE";
@@ -320,6 +321,14 @@ function openCalendarTask(calendar, {anchor,date,start,end,entry,record,kind,pid
   }
   function edit(withDates=false){
     if(saving)return;
+    // The checkbox can complete a task while its read-only card stays open.
+    const current=latestRecord?latestRecord():calendar.tasks?.[snapshot?.id];
+    if(!editor && current?.id===snapshot.id && !current.deleted){
+      snapshot=structuredClone(current);
+      source=dock?draftSource(snapshot):null;
+      Object.assign(state,initialDetails(snapshot),{pid:snapshot.pid,title:snapshot.title,priority:snapshot.priority||0,
+        undated:!snapshot.start&&!snapshot.end});
+    }
     original=calendar.occurrenceForm(snapshot,entry);
     const details={...initialDetails(snapshot),repeatFrom:repeatBasis(snapshot)};
     original={...original,...details,base:{...original.base,...details}};
@@ -567,7 +576,7 @@ function openCalendarTask(calendar, {anchor,date,start,end,entry,record,kind,pid
     }
     if(record)templateButton(footer);
     if(record&&!note&&!editor&&!pending){
-      button(footer,"All actions","ellipsis",()=>{close(false);openEditor(calendar,date,start,record,entry);},"wcp-icon",true);
+      button(footer,"All actions","ellipsis",()=>{const current=latestRecord?latestRecord():calendar.tasks?.[record.id];close(false);openEditor(calendar,date,start,current||record,entry);},"wcp-icon",true);
     }
     if(editor){
       submitButton=button(footer,record?"Save":"Create",null,save,"wcp-commit");

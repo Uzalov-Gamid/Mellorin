@@ -44,7 +44,10 @@ def edit_metadata(req, read, store):
     if old_receipt and old_receipt["fingerprint"] != fingerprint:
         raise ValueError("Operation ID conflict.")
     if "result" in old_receipt:
-        return old_receipt["result"]
+        result = old_receipt["result"]
+        if kind == "complete" and not req.get("series") and "completedTime" in old_receipt:
+            return dict(result, completedTime=old_receipt["completedTime"])
+        return result
 
     row = locate(read, rid, pid)
     current_pid = row["projectId"]
@@ -98,6 +101,8 @@ def edit_metadata(req, read, store):
             if row.get("deleted") or not (row.get("status") == 2 or flag and row.get("status") == 0 and anchor(row) != at):
                 raise ValueError("Conflict: TickTick did not confirm the completion.")
         result = verified_result(row, "metadata")
+        if not flag:
+            result["completedTime"] = row.get("completedTime")
         write_json(receipt, {"fingerprint": fingerprint, "result": result, "completedOccurrence": at,
                              "completedTime": row.get("completedTime")})
         return result

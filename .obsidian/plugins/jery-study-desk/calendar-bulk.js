@@ -163,9 +163,7 @@ async function applyBulk(calendar, selection, action, hooks = {}) {
       const {record, entry, form} = currentForm(calendar, group);
       const req = {id:record.id, pid:record.pid, base:form.base, version:form.version, request:randomUUID()};
       if (record.status === 2) {
-        req.history = {};
-        if (Object.hasOwn(record.ticktickSnapshot || {}, "completedTime"))
-          req.history.completedTime=record.ticktickSnapshot.completedTime;
+        req.history = form.history;
         if (action.type === "schedule" && action.patch?.repeatFlag)
           throw Error("A completed task cannot have a new recurrence rule.");
       }

@@ -138,3 +138,60 @@ test("continuing a round saves progress once and leaves the linked task for the 
   assert.equal((vault.files[journal].match(/vocabulary-session round-a/g) || []).length, 1);
   assert.deepEqual(closed, []);
 });
+
+test("three independent answers rotate words for two assessed rounds and spread their return over later tens",async()=>{
+  const vault=fixture(),date="2026-02-01";
+  vault.files[dictionary]=Array.from({length:35},(_,i)=>
+    "| word "+i+" | meaning "+i+" | lesson | 01.01.2026 | learning |").join("\n");
+  let active=[];
+  const next=()=>buildDeck(vault,date,"test",[],active);
+  const keys=deck=>deck.map(card=>card.key);
+  const finish=async(id,deck,mode="test",miss,help)=>{
+    active=keys(deck);
+    const session=attempt(id,mode,deck,deck.map(card=>({key:card.key,stage:mode==="test"?3:4,
+      ok:card.key!==miss,hinted:card.key===help,value:card.word})),date);
+    await commit(vault,session);
+    return session;
+  };
+  const initial=await next(),first=keys(initial),miss=first[0],help=first[1];
+  await finish("1",initial);
+  await finish("2",await next(),"spelling");
+  const third=await next();
+  assert.deepEqual(keys(third),first);
+  const session=await finish("3",third,"test",miss,help);
+  const after=vault.files[dictionary];
+  await commit(vault,session);
+  await commit(vault,{...session,id:"dry",practiceOnly:true});
+  await commit(vault,{...session,id:"cards",mode:"flashcards",answers:[],matched:third.map((_,i)=>i)});
+  assert.equal(vault.files[dictionary],after);
+  const fourth=await next();
+  assert.equal(fourth.length,10);
+  assert.deepEqual(keys(fourth).filter(key=>first.includes(key)),[miss,help]);
+  await finish("4",fourth);
+  const fifth=await next();
+  assert.deepEqual(keys(fifth),keys(fourth));
+  await finish("5",fifth);
+  const sixth=await next();
+  const returns=sixth.filter(card=>card.returning);
+  assert.equal(returns.length,2);
+  assert.ok(returns.every(card=>first.slice(2).includes(card.key)));
+  assert.equal(new Set(keys(sixth)).size,10);
+  await finish("6",sixth,"spelling",returns[0].key);
+  const seventh=await next();
+  assert.ok(seventh.some(card=>card.key===returns[0].key&&!card.returning));
+  assert.ok(seventh.filter(card=>card.returning).every(card=>!keys(returns).includes(card.key)));
+});
+
+test("rotation keeps a small dictionary usable and legacy rounds do not advance its counter",async()=>{
+  const vault=fixture();
+  const legacy=attempt("old",undefined,await deckFor(vault),[1,2,3,4].map(stage=>answer(stage)));
+  await commit(vault,legacy);
+  assert.doesNotMatch(vault.files[dictionary],/vocabulary-round/);
+  for(let i=1;i<=5;i++){
+    const deck=await buildDeck(vault,"2026-02-01","test",[],["read"]);
+    assert.equal(deck.length,1);
+    await commit(vault,attempt("test-"+i,"test",deck,[answer(3)]));
+  }
+  assert.match(vault.files[dictionary],/<!-- vocabulary-round 5 -->/);
+  assert.equal((vault.files[dictionary].match(/<!-- rotation /g)||[]).length,1);
+});

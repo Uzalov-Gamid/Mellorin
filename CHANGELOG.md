@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Rotate the ten active Test and Spelling words. Three independent correct answers free a place for another word. After two saved rounds, returning words share up to two places when the dictionary has enough alternatives.
+- Complete tasks using the TickTick CLI’s supported arguments.
+- Rename, reschedule and resize completed one-off tasks from the calendar while preserving their completion time. Edits made immediately after checking a task wait for TickTick to confirm completion.
+- Retry an unsent edit of a completed task from Calendar sync. Check an uncertain deletion there without sending a second delete request.
+
 ## 0.4.0 — Calendar workspace and vocabulary practice
 
 Open the calendar in its own Obsidian window, schedule tasks from your lists and switch between List, Board and Timeline. Vocabulary practice now supports flashcards, spelling and consecutive test rounds. The dashboard can also refresh your balance offline.

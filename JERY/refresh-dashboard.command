@@ -45,12 +45,13 @@ def read_cli(*args, optional=False):
     # TickTick requires the task ID both in the URL and in the update body.
     if args[:2] == ("task","update") and "--id" not in args[3:]:
         args = (*args, "--id", args[2])
-    command = [CLI, *args, "--json"]
+    plain_completion = args[:2] == ("task", "complete")
+    command = [CLI, *args] if plain_completion else [CLI, *args, "--json"]
     writes = args[:2] in {("task", op) for op in ("update","create","delete","move","complete")} or args[:3] in {("project","column","create"), ("project","column","update")}
     for attempt in range(2):
         result = subprocess.run(command, capture_output=True, text=True, timeout=8 if optional else 45)
         if result.returncode == 0:
-            if args[:2] == ('task', 'complete'):
+            if plain_completion:
                 return None  # The CLI returns plain text on success.
             return json.loads(result.stdout)
         if not optional and attempt == 0 and not writes and "429" in result.stderr:

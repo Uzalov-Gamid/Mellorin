@@ -122,7 +122,10 @@ function projectedMetadata(row,action){
     const raw={...row.ticktickSnapshot};
     if(action.type==="tags")raw.tags=next.tags;
     else if(action.type==="parent")raw.parentId=next.parent;
-    else raw.status=next.status;
+    else{
+      if(action.type==="complete" && row.status===0)delete raw.completedTime;
+      raw.status=next.status;
+    }
     next.ticktickSnapshot=raw;
   }
   return next;

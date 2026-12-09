@@ -102,3 +102,67 @@ test("the unchanged time slot repaints when the record enters or leaves sync con
   draw();record.localStatus="conflict";draw();draw();delete record.localStatus;draw();
   assert.deepEqual(paints,[undefined,"conflict",undefined]);
 });
+
+test("complete, rename and drag before sync use the same completed occurrence across a restart",async t=>{
+  const {Calendar,plugin}=renderer(),calendar=Object.create(Calendar.prototype);
+  const {calendarTaskForm}=require("../calendar-popover");
+  const {completeTask}=require("../calendar-bulk-extra");
+  const temp=fs.mkdtempSync(path.join(os.tmpdir(),"mellorin-completed-drag-"));
+  t.after(()=>fs.rmSync(temp,{recursive:true,force:true}));
+  const file=path.join(temp,"outbox.json");
+  plugin.calendarOutbox=new CalendarOutbox(plugin,{path:file});
+  Object.assign(plugin,{calendarTaskForm,calendarProjection:projection});
+  calendar.plugin=plugin;calendar.withCalendarBlocks=week=>week;
+  const start="2030-05-04T10:00:00Z",end="2030-05-04T10:30:00Z",completedTime="2030-05-04T10:31:09Z";
+  const task={id:"t",pid:"p",title:"Example",status:0,version:"open",start,end,allDay:false,ticktickSnapshot:{completedTime:null}};
+  const entry={id:"t",at:String(Date.parse(start)/1000),start:600,end:630,allDay:false};
+  const week={updated:start,projects:{p:"Example"},days:[{date:"2030-05-04",entries:[entry],zones:[],gaps:[]}]};
+  const refresh=()=>calendar.setWeek(week,{t:task});
+  refresh();completeTask(calendar,task,entry);refresh();
+  const done=calendar.tasks.t, form=calendar.occurrenceForm(done,entry);
+  assert.equal(done.status,2);
+  assert.deepEqual(form.history,{});
+  await calendar.saveCalendarForm("update",{id:"t",pid:"p",title:"Revised",base:form.base,
+    start,end,allDay:false},done,entry,form);
+  refresh();
+  await calendar.moveTask(calendar.tasks.t,{delta:60,minutes:30,allDay:false},entry);
+  const entries=plugin.calendarOutbox.list();
+  assert.equal(entries.length,3);
+  assert.equal(entries[1].historyAfter,entries[0].key);
+  assert.equal(entries[2].historyAfter,entries[1].key);
+  let live={...task},writes=[];
+  const queue=new CalendarOutbox(plugin,{path:file,remote:async(op,wire)=>{
+    if(op==="inspect")return {...live};
+    writes.push(op);
+    if(op==="metadata")Object.assign(live,{completedTime,status:2,version:"done"});
+    else{
+      assert.equal(wire.version,live.version);
+      assert.deepEqual(wire.history,{completedTime});
+      Object.assign(live,{title:wire.title,start:wire.start,end:wire.end,version:"v"+writes.length});
+    }
+    return {id:"t",pid:"p",operation:op,remoteVersion:live.version,completedTime};
+  }});
+  queue.start();t.after(()=>queue.stop());await queue.flush();
+  assert.deepEqual(writes,["metadata","update","update"]);
+  assert.deepEqual([live.title,live.status,live.start,live.end,live.completedTime],
+    ["Revised",2,"2030-05-04T11:00:00.000Z","2030-05-04T11:30:00.000Z",completedTime]);
+});
+
+test("only an unsent legacy edit made against the completed revision can be recovered",async t=>{
+  const temp=fs.mkdtempSync(path.join(os.tmpdir(),"mellorin-retry-completed-"));
+  t.after(()=>fs.rmSync(temp,{recursive:true,force:true}));
+  const file=path.join(temp,"queue.json"),queue=new CalendarOutbox({},{path:file});
+  const record={id:"t",pid:"p",title:"Task",version:"v",status:2,ticktickSnapshot:{completedTime:"stamp"}};
+  queue.enqueue("update",{id:"t",pid:"p",base:{title:"Task"},baseTask:record,version:"v",title:"Updated"});
+  queue.change(state=>{Object.assign(state.entries[0],{status:"conflict",error:"The task was closed or deleted in TickTick."});return true;});
+  const [entry]=queue.list();
+  assert.equal(queue.canRetryCompletedEdit(entry),true);
+  assert.equal(queue.canRetryCompletedEdit({...entry,wire:{}}),false);
+  assert.equal(queue.canRetryCompletedEdit({...entry,req:{...entry.req,baseTask:{...record,status:0}}}),false);
+  assert.equal(queue.candidates().length,0);
+  await queue.retry(entry.key);
+  queue.remote=async()=>({...record,completedTime:"new completion"});
+  await assert.rejects(queue.prepare(queue.list()[0]),/history changed/);
+  queue.remote=async()=>({...record,completedTime:"stamp"});
+  assert.deepEqual((await queue.prepare(queue.list()[0])).history,{completedTime:"stamp"});
+});

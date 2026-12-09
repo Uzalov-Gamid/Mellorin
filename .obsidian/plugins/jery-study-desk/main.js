@@ -869,6 +869,14 @@ class WeekCalendar extends MarkdownRenderChild {
     return {...form,start:new Date(start).toISOString(),end:new Date(end).toISOString(),allDay:!!entry.allDay};
   }
   async saveCalendarForm(op,req,record,entry,original){
+    if(record?.historyOnly || entry?.historyOnly || record?.deleted)
+      throw Error("Wait for TickTick to confirm this task.");
+    if(original?.series && (record?.status===2 || entry?.completed))
+      throw Error("View recurrence history in TickTick.");
+    if(original?.history){
+      if(req.repeatFlag)throw Error("A completed task cannot have a new recurrence rule.");
+      req={...req,history:original.history};
+    }
     if(op!=="update"||!original?.series)return this.enqueueEdit(op,req);
     const changes={},defaults={title:"",body:"",priority:0,repeatFlag:"",repeatFrom:"",reminders:[],tags:[],checklist:[],columnId:""};
     for(const key of Object.keys(defaults)){
@@ -1059,12 +1067,12 @@ class WeekCalendar extends MarkdownRenderChild {
       if(rule){
         const start=Number(entry.at)*1000+delta*60000;
         await this.editSeries(record,entry,{start:new Date(start).toISOString(),end:new Date(start+minutes*60000).toISOString(),allDay});
-      }else if(target.edge||allDay!==!!entry.allDay){
+      }else if(record.status===2||target.edge||allDay!==!!entry.allDay){
         const form=this.plugin.calendarTaskForm(record,this.tasks);
         const start=(target.edge?Date.parse(req.start):Number(entry.at)*1000)+delta*60000;
-        this.enqueueEdit("update",{...req,base:form.base,version:form.version,title:form.title,
+        await this.saveCalendarForm("update",{...req,base:form.base,version:form.version,title:form.title,
           body:form.body||"",priority:form.priority||0,allDay,start:target.edge==="end"?req.start:new Date(start).toISOString(),
-          end:target.edge==="start"?req.end:new Date(start+minutes*60000).toISOString(),...(form.reminders?{reminders:form.reminders}:{})});
+          end:target.edge==="start"?req.end:new Date(start+minutes*60000).toISOString(),...(form.reminders?{reminders:form.reminders}:{})},record,entry,form);
       }else this.enqueueEdit("move",req);
     }catch(error){new Notice(error.message||"Could not save the move on this Mac.");}
   }
@@ -1337,6 +1345,13 @@ class WeekCalendar extends MarkdownRenderChild {
         btn(actions,"Discard changes",()=>{queue.discard(e.key);modal.close();this.plugin.refreshDashboard("calendar").catch(()=>{});});
       };
       if(e.status==="local")btn(actions,"Undo move",discard);
+      if(e.op==="delete" && e.status==="conflict" && e.wire){
+        btn(actions,"Check deletion",async()=>{
+          try{await queue.checkDeletion(e.key);modal.close();this.queueDetails();}
+          catch(error){new Notice(error.message);}
+        });
+      }
+      if(queue.canRetryCompletedEdit(e))btn(actions,"Retry sync",()=>{modal.close();return queue.retry(e.key);});
       if(e.error && ["pending","conflict"].includes(e.status) && queue.listItemNeedsRecovery(e)){
         btn(actions,"Retry sync",()=>{modal.close();return queue.retry(e.key);});
         continue;
@@ -1366,7 +1381,8 @@ class WeekCalendar extends MarkdownRenderChild {
     el.calendarEntry=entry;
     const preview=!!(record.historyOnly||entry.historyOnly);
     if(!preview&&!record.deleted&&!record.seriesEditPending&&[-1,0,2].includes(record.status))this.selectableEntries.set(el,entry);
-    if(!preview&&record.status===0&&!entry.completed&&!record.seriesEditPending&&(record.start||record.end)){
+    const movable=record.status===0&&!entry.completed || record.status===2&&!record.repeatFlag&&!record.recurrence?.repeatFlag;
+    if(!preview&&!record.deleted&&movable&&!record.seriesEditPending&&(record.start||record.end)){
       const calendar=this;this.moveItems.set(el,{get record(){return calendar.tasks[entry.id]||record;},entry});el.addClass("wc-movable");
     }
     if(el.hasClass("wc-movable")&&!entry.allDay){
