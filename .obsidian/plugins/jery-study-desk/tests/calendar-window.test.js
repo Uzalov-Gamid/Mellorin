@@ -69,19 +69,24 @@ test("Fill window keeps geometry, scroll and window controls local to the origin
   assert.deepEqual(observed,[true,false]);assert.equal(escape(),false);
 });
 
-test("a block caption gives a neighbouring lane back when zoom brings its task into the header",()=>{
+test("fitting the calendar columns resizes block captions and updates the visible days",()=>{
   let zoom=126;
-  const {sizeCaptions}=require("../calendar-blocks");
   const caption={firstEndMinutes:60,clearMinutes:[10,0,40],parentElement:{classList:{toggle(){}}},
     style:{setProperty(key,value){this[key]=value;}}};
-  const container={querySelectorAll:()=>[caption],ownerDocument:{defaultView:{getComputedStyle:()=>({
+  const container={querySelector:()=>({clientWidth:840}),querySelectorAll:()=>[caption],ownerDocument:{defaultView:{getComputedStyle:()=>({
     lineHeight:"19.55px",getPropertyValue:()=>zoom+"px"
   })}}};
-  sizeCaptions(container);
+  let layouts=0;
+  const calendar=Object.assign(Object.create(Calendar.prototype),{
+    panel:container,week:{},plugin:{calendarBlocks:require("../calendar-blocks")},
+    initializeCalendarWindow(){},updateSidePanels(){},restoreWindowScroll(){},updateVisibleDays(){layouts++;}
+  });
+  calendar.fitColumns();
   assert.equal(caption.style["--wc-caption-extra"],"1");
   zoom=48;
-  sizeCaptions(container);
+  calendar.fitColumns();
   assert.equal(caption.style["--wc-caption-extra"],"0");
+  assert.equal(layouts,2);
 });
 
 test("plugin unload owns cached Markdown calendars and releases their body-level panels",()=>{

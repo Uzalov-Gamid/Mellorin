@@ -778,7 +778,7 @@ class WeekCalendar extends MarkdownRenderChild {
     const initial=this.initializeCalendarWindow();
     this.updateSidePanels();
     this.restoreWindowScroll();
-    this.sizeBlockCaptions(root);
+    this.plugin.calendarBlocks.sizeCaptions(root);
     if(!vp?.clientWidth||!this.week)return;
     if(initial){
       if(initial.scroll){vp.scrollLeft=initial.scroll.x;vp.scrollTop=initial.scroll.y;}
