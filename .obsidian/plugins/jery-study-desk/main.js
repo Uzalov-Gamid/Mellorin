@@ -396,7 +396,7 @@ class WeekCalendar extends MarkdownRenderChild {
     this.registerEvent(this.app.workspace.on("active-leaf-change",leaf=>{
       const active=leaf?.view.containerEl.contains(this.host);
       if(this.expanded&&!active&&leaf?.view.containerEl.ownerDocument===this.panel.ownerDocument)this.setExpanded(false,false);
-      if(active&&this.historyNeedsRefresh&&this.panel.offsetWidth)this.loadRange(this.week.days[0].date);
+      if(active&&this.historyNeedsRefresh&&this.panel.offsetWidth)this.loadRange(this.week.days[0].date,true);
     }));
     this.register(()=>{this.version++;clearTimeout(this.swipeTimer);});
     const root=this.panel;
@@ -417,6 +417,7 @@ class WeekCalendar extends MarkdownRenderChild {
       if(file.path==="JERY/dashboard/calendar-journal.json")this.desk.read().then(()=>this.desk.render()).catch(e=>new Notice(e.message));
     };
     for(const event of ["create","modify"])this.registerEvent(this.app.vault.on(event,changed));
+    this.registerEvent(this.app.workspace.on("jery:calendar-snapshot",()=>this.fromSnapshot()));
     this.registerEvent(this.app.metadataCache.on("changed",file=>{
       if(file.path==="Sport/nutrition.md")this.desk.render();
     }));
@@ -597,7 +598,7 @@ class WeekCalendar extends MarkdownRenderChild {
       const first=this.week?.days[0].date||this.plugin.calendarRange.startDate(this.range,
         model.week.days[0].date,day(Date.now()),this.chosenStart);
       if(first<model.week.days[0].date&&this.week&&!this.panel.offsetWidth){this.historyNeedsRefresh=true;return;}
-      await this.loadRange(first);
+      await this.loadRange(first,!!this.week && first<model.week.days[0].date);
     }catch{if(!this.week&&!this.disposed&&this.snapshotRead===read)this.loadRange(day(Date.now()));}
   }
   remember(){
@@ -1083,7 +1084,7 @@ class WeekCalendar extends MarkdownRenderChild {
     this.rawWeek=week;this.rawTasks=tasks;
     const projected=this.plugin.calendarProjection.projectCalendar(week,tasks,this.plugin.calendarOutbox.previewEntries(week.updated));
     this.week=this.withCalendarBlocks(projected.week,projected.tasks);this.tasks=projected.tasks;
-    this.taskPopup?.refreshCompletion?.();
+    this.taskPopup?.refreshRecord?.();
   }
   holdGrid(){this.pointerHolds=(this.pointerHolds||0)+1;}
   releaseGrid(){this.pointerHolds=Math.max(0,(this.pointerHolds||0)-1);this.resumeGrid();}
@@ -1327,49 +1328,36 @@ class WeekCalendar extends MarkdownRenderChild {
     const queue=this.plugin.calendarOutbox,modal=new Modal(this.app);
     modal.open();modal.modalEl.addClass("wc-sync-dialog");
     modal.contentEl.createEl("h3",{text:"Calendar sync"});
-    const labels={local:"Saved on Mac",pending:"Queued",sending:"Sending",sent:"Sent",conflict:"Conflict"};
-    const entries=queue.list();
-    if(!entries.length)modal.contentEl.createEl("p",{text:"All changes sent."});
-    for(const e of entries){
-      const item=modal.contentEl.createDiv({cls:"wc-queue-entry"});
-      const heading=item.createDiv({cls:"wc-sync-row"});
-      heading.createEl("strong",{text:e.req.title||e.req.baseTask?.title||"Task"});
-      heading.createEl("small",{text:labels[e.status]||e.status});
-      if(e.error)item.createEl("p",{text:e.error});
-      if(e.status==="local")item.createEl("p",{text:"One occurrence moved locally."});
-      const actions=item.createDiv({cls:"wc-sync-actions"});
-      const discard=()=>{
-        const affected=queue.discardImpact(e.key);if(!affected.length)return;
-        actions.empty();actions.createEl("p",{text:"Discard local changes to this task ("+affected.length+")?"});
-        btn(actions,"Back",()=>{modal.close();this.queueDetails();});
-        btn(actions,"Discard changes",()=>{queue.discard(e.key);modal.close();this.plugin.refreshDashboard("calendar").catch(()=>{});});
-      };
-      if(e.status==="local")btn(actions,"Undo move",discard);
-      if(e.op==="delete" && e.status==="conflict" && e.wire){
-        btn(actions,"Check deletion",async()=>{
-          try{await queue.checkDeletion(e.key);modal.close();this.queueDetails();}
-          catch(error){new Notice(error.message);}
-        });
+    const rows=modal.contentEl.createDiv();
+    const labels={local:"Saved on Mac",pending:"Queued",sending:"Sending",sent:"Sent",conflict:"Could not sync"};
+    let confirming=null;
+    const render=()=>{
+      rows.empty();
+      const entries=queue.list();
+      if(!entries.length)rows.createEl("p",{text:"All changes synced."});
+      for(const e of entries){
+        const item=rows.createDiv({cls:"wc-queue-entry"});
+        const heading=item.createDiv({cls:"wc-sync-row"});
+        heading.createEl("strong",{text:e.req.title||e.req.baseTask?.title||"Task"});
+        heading.createEl("small",{text:labels[e.status]||e.status});
+        if(e.status==="pending" && e.error)item.createEl("p",{text:"Saved on this Mac. Sync will retry automatically."});
+        if(e.status==="conflict" && e.error)item.createEl("p",{text:e.error});
+        if(e.status==="local")item.createEl("p",{text:"One occurrence moved locally."});
+        if(!["local","conflict"].includes(e.status))continue;
+        const actions=item.createDiv({cls:"wc-sync-actions"});
+        if(confirming===e.key){
+          actions.createEl("p",{text:"Discard local changes to this task ("+queue.discardImpact(e.key).length+")?"});
+          btn(actions,"Back",()=>{confirming=null;render();});
+          btn(actions,"Discard changes",()=>{queue.discard(e.key);confirming=null;render();});
+        }else{
+          btn(actions,e.status==="local"?"Undo move":"Discard local changes",()=>{confirming=e.key;render();});
+        }
       }
-      if(queue.canRetryCompletedEdit(e))btn(actions,"Retry sync",()=>{modal.close();return queue.retry(e.key);});
-      if(e.error && ["pending","conflict"].includes(e.status) && queue.listItemNeedsRecovery(e)){
-        btn(actions,"Retry sync",()=>{modal.close();return queue.retry(e.key);});
-        continue;
-      }
-      if(e.op==="series-edit"&&/series split started|разделение серии начато/i.test(e.error)||e.req.duplicateOf&&/copy creation started|создание копии начато/i.test(e.error)){
-        btn(actions,"Retry sync",()=>{modal.close();return queue.retry(e.key);});
-        continue;
-      }
-      if((e.op==="series-edit"||e.op==="metadata"||e.req.duplicateOf)&&e.error){
-        btn(actions,"Open in TickTick",()=>{
-          const target="/webapp/#p/"+encodeURIComponent(e.req.pid)+"/tasks/"+encodeURIComponent(e.req.duplicateOf?.id||e.req.id);
-          const shell=require("electron").shell;
-          return shell.openExternal("ticktick://"+target).catch(()=>shell.openExternal("https://ticktick.com"+target));
-        });
-      }
-      if(e.status==="conflict")btn(actions,"Keep TickTick version",discard);
-      if(e.status==="pending"&&e.error)btn(actions,"Retry sync",()=>{modal.close();return queue.retry(e.key);});
-    }
+    };
+    const workspace=this.app.workspace;
+    const changed=workspace.on("jery:calendar-local",render);
+    modal.onClose=()=>workspace.offref(changed);
+    render();
   }
   taskCheckbox(parent,record,entry,options={}){
     return this.plugin.calendarBulkExtra.mountCompletion(this,parent,record,entry,{
@@ -2255,8 +2243,12 @@ module.exports=class StudyPlugin extends Plugin {
     window.clearTimeout(this.refreshTimer);
     this.refreshTimer=window.setTimeout(()=>{
       this.scheduleAutoRefresh();
-      if(!this.refreshing)this.refreshDashboard("auto").catch(()=>console.warn("JERY could not confirm the automatic refresh."));
+      this.refreshAutomatically();
     },delay);
+  }
+  refreshAutomatically(){
+    if(!this.autoRefreshEnabled||this.refreshing||Date.now()-this.lastRefreshStarted<5000)return;
+    return this.refreshDashboard("auto").catch(()=>console.warn("JERY could not confirm the automatic refresh."));
   }
   refreshDashboard(origin="manual"){
     if(origin==="manual")this.sleepCache?.clear();
@@ -2270,7 +2262,13 @@ module.exports=class StudyPlugin extends Plugin {
         await this.command(["sync-finish",String(await entry),"error"]);throw err;
       });
     }
-    this.refreshing=this.command([],origin).finally(()=>{this.refreshing=null;});
+    this.lastRefreshStarted=Date.now();
+    this.refreshing=this.command([],origin).then(result=>{
+      // The helper publishes with an atomic rename. Notify every window even if
+      // the vault's file watcher is suspended or has not delivered that rename yet.
+      if(this.autoRefreshEnabled)this.app.workspace.trigger("jery:calendar-snapshot");
+      return result;
+    }).finally(()=>{this.refreshing=null;});
     return this.refreshing;
   }
   async finishLessonTask(task,request){
@@ -2383,11 +2381,11 @@ module.exports=class StudyPlugin extends Plugin {
     });
   }
   async readModel(){
-    const file=this.app.vault.getAbstractFileByPath(MODEL);
-    if(!file)throw Error("No task snapshot.");
-    const key=file.stat.mtime+"/"+file.stat.size;
+    const adapter=this.app.vault.adapter,stat=await adapter.stat(MODEL);
+    if(!stat)throw Error("No task snapshot.");
+    const key=stat.mtime+"/"+stat.size;
     if(this.modelCache?.key!==key){
-      const promise=this.app.vault.cachedRead(file).then(JSON.parse);
+      const promise=adapter.read(MODEL).then(JSON.parse);
       this.modelCache={key,promise};promise.catch(()=>{if(this.modelCache?.promise===promise)this.modelCache=null;});
     }
     return this.modelCache.promise;
@@ -2501,6 +2499,11 @@ module.exports=class StudyPlugin extends Plugin {
       if(windows.has(win))return;
       const nativeWindow=process.platform==="darwin"?win.require?.("@electron/remote").getCurrentWindow():null;
       windows.set(win,nativeWindow);
+      this.registerDomEvent(win,"focus",()=>this.refreshAutomatically());
+      this.registerDomEvent(win,"online",()=>this.refreshAutomatically());
+      this.registerDomEvent(win.document,"visibilitychange",()=>{
+        if(!win.document.hidden)this.refreshAutomatically();
+      });
       // Let the topmost field consume Escape before Obsidian's modal or calendar hotkeys.
       this.registerDomEvent(win,"keydown",event=>{
         if(event.key!=="Escape"||event.isComposing)return;
@@ -2598,6 +2601,7 @@ module.exports=class StudyPlugin extends Plugin {
     this.calendarSelection=calendarModule("calendar-selection.js");
     const popover=calendarModule("calendar-popover.js");
     this.calendarTaskPopover=popover.openCalendarTask;this.calendarTaskForm=popover.calendarTaskForm;
+    calendarModule("calendar-recovery.js");
     const {CalendarOutbox}=calendarModule("calendar-outbox.js");
     let calendarRefreshTimer=0;
     this.calendarOutbox=new CalendarOutbox(this,{
@@ -2624,6 +2628,7 @@ module.exports=class StudyPlugin extends Plugin {
       }catch(error){console.warn("JERY postponed the calendar queue check.",error.message);}
     };
     for(const event of ["create","modify"])this.registerEvent(this.app.vault.on(event,settleCalendar));
+    this.registerEvent(this.app.workspace.on("jery:calendar-snapshot",()=>settleCalendar()));
     settleCalendar();
     this.register(()=>{this.calendarOutbox.stop();this.pendingCalendarChange=null;window.clearTimeout(calendarRefreshTimer);});
     const routesPath=path.join(path.dirname(deskPath),"routes.js");

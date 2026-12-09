@@ -79,3 +79,117 @@ test("calendar sync recognizes conflicts in both languages and retries transport
     }
   }
 });
+
+function localQueue(t,remote){
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),"calendar-automatic-"));
+  const file=path.join(dir,"outbox.json");
+  const box=new CalendarOutbox({},{path:file,remote});
+  t.after(()=>{box.stop();fs.rmSync(dir,{recursive:true,force:true});});
+  return box;
+}
+
+const task={id:"stable",pid:"list",version:"initial",status:0,title:"Original",body:"Body",priority:0,
+  start:"2030-01-03T10:00:00Z",end:"2030-01-03T11:00:00Z",allDay:false,repeatFlag:""};
+
+test("an ambiguous accepted move is reconciled to its original target rather than applying the offset again",async t=>{
+  let live={...task},moves=0,updates=0;
+  let previousRequest;
+  const box=localQueue(t,async(op,wire)=>{
+    if(op==="inspect")return {...live};
+    if(op==="move"){
+      moves++;previousRequest=wire.request;
+      Object.assign(live,{body:"Edited on phone",start:"2030-01-03T11:00:00.000Z",end:"2030-01-03T12:00:00.000Z",version:"phone"});
+      throw Error("The previous change is awaiting confirmation. Refresh the calendar and check the task.");
+    }
+    assert.equal(op,"update");assert.notEqual(wire.request,previousRequest);
+    assert.deepEqual([wire.start,wire.end,wire.body],[live.start,live.end,live.body]);updates++;
+    return {operation:op,id:live.id,pid:live.pid,remoteVersion:"confirmed"};
+  });
+  box.enqueue("move",{...task,baseTask:task,delta:60,rule:""});box.start();await box.flush();
+  assert.equal(moves,1);assert.equal(updates,1);assert.equal(box.list()[0].status,"sent");
+});
+
+test("clearing a schedule follows the task to its new list and title",async t=>{
+  const writes=[];
+  const box=localQueue(t,async(op,wire)=>{
+    if(op==="inspect")return {...task,pid:"phone-list",version:"phone",title:"Mobile"};
+    writes.push(wire);return {id:task.id,pid:"phone-list",operation:op};
+  });
+  box.enqueue("unschedule",{...task,base:task});box.start();await box.flush();
+  assert.equal(box.list()[0].status,"sent");
+  assert.deepEqual(writes.map(r=>[r.pid,r.version]),[["phone-list","phone"]]);
+});
+
+test("a verified deletion restores one pending ordinary edit and rebinds later edits and old aliases",async t=>{
+  const sent=[];
+  const box=localQueue(t,async(op,wire)=>{
+    if(op==="inspect" && wire.id==="stable")return {id:wire.id,pid:wire.pid,deleted:true,confirmedDeleted:wire.verifyDeleted===true};
+    if(op==="inspect")return {...task,id:"restored",title:"Mac",version:"r1"};
+    sent.push([op,wire.id,wire.title,wire.priority]);
+    return {id:"restored",operation:op,pid:task.pid,remoteVersion:op==="create"?"r1":"r2"};
+  });
+  box.change(s=>{s.aliases["local-first"]="stable";return true;});
+  box.enqueue("update",{...task,id:"local-first",base:task,baseTask:task,title:"Mac"});
+  const revised={...task,title:"Mac"};
+  box.enqueue("update",{...revised,base:revised,baseTask:revised,priority:3});box.start();await box.flush();
+  assert.deepEqual(sent.map(([op,,title,priority])=>[op,title,priority]),[["create","Mac",0],["update","Mac",3]]);
+  assert.equal(sent[1][1],"restored");
+  assert.deepEqual(box.state.aliases,{"local-first":"restored",stable:"restored"});
+  assert.ok(box.list().every(e=>e.status==="sent"));
+});
+
+test("a later confirmed deletion supersedes an unsent edit to a task already gone",async t=>{
+  const calls=[];
+  const box=localQueue(t,async(op,wire)=>{
+    calls.push(op);
+    if(op==="inspect")return {id:wire.id,pid:wire.pid,deleted:true,confirmedDeleted:true};
+    assert.equal(wire.confirmedId,task.id);return {id:task.id,pid:task.pid,operation:op};
+  });
+  box.enqueue("update",{...task,base:task,baseTask:task,title:"Mac"});
+  box.enqueue("delete",{...task,base:task,baseTask:task,confirmedId:task.id});
+  box.start();await box.flush();
+  assert.deepEqual(calls,["inspect","delete"]);assert.equal(box.list()[0].status,"sent");
+});
+
+test("one-off completion uses the current title and date when the phone changed only those fields",async t=>{
+  const calls=[];
+  const moved={...task,version:"phone",title:"Mobile",start:"2030-01-03T14:00:00Z"};
+  const box=localQueue(t,async(op,wire)=>{
+    if(op==="inspect")return moved;
+    calls.push(wire);
+    if(calls.length===1)throw Error("Confirm completion of the selected task.");
+    assert.equal(wire.before.title,"Mobile");assert.equal(wire.action.at,Date.parse(moved.start)/1000);
+    return {operation:op,id:task.id,pid:task.pid,remoteVersion:"closed",completedTime:"stamp"};
+  });
+  box.enqueue("metadata",{id:task.id,pid:task.pid,confirmedId:task.id,rule:"",series:false,
+    before:{status:0,title:task.title},action:{type:"complete",at:Date.parse(task.start)/1000}});
+  box.start();await box.flush();
+  assert.equal(calls.length,2);assert.equal(box.list()[0].status,"sent");
+});
+
+test("an ambiguous accepted field edit uses a new receipt and keeps the mobile description on replay",async t=>{
+  let live={...task},writes=[];
+  const box=localQueue(t,async(op,wire)=>{
+    if(op==="inspect")return {...live};
+    writes.push(wire);
+    if(writes.length===1){
+      live={...task,title:"Another edit",body:"Phone",version:"phone"};
+      throw Error("The previous change is awaiting confirmation. Refresh the calendar and check the task.");
+    }
+    return {operation:op,id:task.id,pid:task.pid,remoteVersion:"confirmed"};
+  });
+  box.enqueue("update",{...task,base:task,baseTask:task,title:"Local title"});box.start();await box.flush();
+  assert.equal(writes.length,2);assert.notEqual(writes[1].request,writes[0].request);
+  assert.deepEqual([writes[1].title,writes[1].body,writes[1].version],["Local title","Phone","phone"]);
+  assert.equal(box.list()[0].status,"sent");
+});
+
+test("a saved confirmed deletion with an uncertain receipt is recovered at startup with the identical wire",async t=>{
+  const sent=[];
+  const box=localQueue(t,async(op,req)=>{sent.push([op,req]);return {id:req.id,pid:req.pid,operation:op};});
+  const wire={id:task.id,pid:task.pid,confirmedId:task.id,request:"receipt",version:"old"};
+  box.enqueue("delete",wire);
+  box.change(s=>{Object.assign(s.entries[0],{status:"conflict",wire,error:"The previous change is awaiting confirmation. Refresh the calendar and check the task."});return true;});
+  box.start();await box.flush();
+  assert.deepEqual(sent,[["delete",wire]]);assert.equal(box.list()[0].status,"sent");
+});

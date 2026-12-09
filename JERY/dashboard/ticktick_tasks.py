@@ -12,14 +12,16 @@ def current_task_rows(lists, dated):
                 tasks[row["id"]] = row
     # The date index can still contain the old project after a move. Membership
     # of active tasks comes from the lists, while the index also covers history and Inbox.
-    for t in dated:
-        if t.get("deleted"):
-            continue
-        previous = tasks.get(t["id"])
+    for row in dated:
+        rid = row["id"]
+        previous = tasks.get(rid)
         if previous is not None:
-            if t.get("status") != 2 or (t.get("modifiedTime") or "") <= (previous.get("modifiedTime") or ""):
+            moved = row.get("projectId") != previous.get("projectId")
+            if moved and (row.get("deleted") or row.get("status") != 2):
                 continue
-        elif t.get("status") == 0 and t.get("projectId") in lists:
+            if (row.get("modifiedTime") or "") <= (previous.get("modifiedTime") or ""):
+                continue
+        elif row.get("status") == 0 and row.get("projectId") in lists:
             continue
-        tasks[t["id"]] = t
-    return tasks
+        tasks[rid] = row
+    return {rid: row for rid, row in tasks.items() if not row.get("deleted")}

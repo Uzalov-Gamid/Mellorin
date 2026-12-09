@@ -118,7 +118,7 @@ test("unsafe partial failure retains its request; a clean preflight rejection ca
   const {box}=setup(t);const r=request("future",24,{priority:5});box.enqueue("series-edit",r);
   box.remote=async()=>{throw Error("Разделение серии начато. Состояние задачи изменилось.")};
   box.start();await box.flush();box.stop();
-  assert.equal(box.list()[0].status,"conflict");assert.throws(()=>box.discard(r.request),/started/);
+  assert.equal(box.list()[0].status,"pending");assert.throws(()=>box.discard(r.request),/started/);
   const other=setup(t).box;other.enqueue("series-edit",r);
   other.remote=async()=>{throw Error("Открой в TickTick: неподдерживаемое правило.")};
   other.start();await other.flush();other.stop();other.discard(r.request);assert.equal(other.list().length,0);
@@ -326,7 +326,7 @@ for(const scope of ["one","future","all"]){
       assert.deepEqual(last.week.days[2].entries.map(e=>[e.id,e.start]),[[record.id,675]]);
     }else{
       const latest={...record,version:"after-single-move",start:iso(at(25)+75*minute),end:iso(at(25)+105*minute)};
-      restarted.remote=async op=>({id:record.id,pid:"q",operation:op,remoteVersion:latest.version});
+      restarted.remote=async op=>op==="inspect"?record:{id:record.id,pid:"q",operation:op,remoteVersion:latest.version};
       restarted.start();await restarted.flush();restarted.stop();
       const observed={...receipts,[record.id]:latest};
       const keys=acknowledgedCalendarEntries(week,observed,restarted.list());

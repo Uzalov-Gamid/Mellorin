@@ -39,31 +39,31 @@ test("notes from older snapshots do not receive status actions via the task tool
   assert.equal(batch.applied,0);assert.match(batch.errors[0],/Notes/);
 });
 
-test("simultaneous phone and Mac text edits to a note leave the phone text intact",async t=>{
-  let writes=0;
-  const box=createBox(t,async(op)=>{
-    if(op!=="inspect"){writes++;throw Error("unexpected write");}
-    return {...req,id:"id",version:"new",status:0,body:"Edited on phone"};
+test("the locally edited note body wins while the mobile title comes through",async t=>{
+  const writes=[];
+  const box=createBox(t,async(op,wire)=>{
+    if(op==="inspect")return {...req,id:"id",version:"new",status:0,body:"Edited on phone",title:"Mobile title"};
+    writes.push(wire);return {operation:op,id:"id",pid:"p"};
   });
   box.enqueue("update",{...req,id:"id",body:"Edited on Mac",base:{...req,version:"old"}});
   box.start();await box.flush();
-  assert.equal(writes,0);assert.equal(box.list()[0].status,"conflict");
+  assert.equal(writes.length,1);assert.equal(box.list()[0].status,"sent");
+  assert.equal(writes[0].body,"Edited on Mac");assert.equal(writes[0].title,"Mobile title");
 });
 
-test("updates from Arrange and the task editor honor note identity even in legacy snapshots", async t=>{
+test("updates from older note cards retain note identity and reject a task that became a note",async t=>{
   let writes=0;
   const box=createBox(t,async op=>{
-    if(op!=="inspect"){writes++;throw Error("unexpected write");}
-    return {...req,id:"id",version:"new",status:0,body:"Phone edit"};
+    if(op==="inspect")return {...req,id:"id",version:"new",status:0,body:"Phone edit"};
+    writes++;return {id:"id",pid:"p",operation:op};
   });
   const {kind,...task}=req;
   box.enqueue("update",{...task,id:"id",body:"Mac edit",base:task,baseTask:{ticktickSnapshot:{kind:"NOTE"}}});
   box.start();await box.flush();
-  assert.match(box.list()[0].error,/also edited/);assert.equal(writes,0);
-  box.discard(box.list()[0].key);
+  assert.equal(box.list()[0].status,"sent");assert.equal(writes,1);
   box.enqueue("update",{...task,id:"id",body:"Mac edit",base:task,baseTask:{id:"id"}});
   await box.flush();
-  assert.match(box.list()[0].error,/now a note/);assert.equal(writes,0);
+  assert.match(box.list()[1].error,/now a note/);assert.equal(writes,1);
 });
 
 test("a staged list item's recovery receipt survives an uncertain create until retry", async t=>{
@@ -74,9 +74,10 @@ test("a staged list item's recovery receipt survives an uncertain create until r
     return {operation:op,id:"123",pid:"p",remoteVersion:"new"};
   });
   box.enqueue("create",req);box.start();await box.flush();
-  const entry=box.list()[0];assert.equal(entry.status,"conflict");
-  assert.ok(box.listItemNeedsRecovery(entry));assert.throws(()=>box.discard(entry.key),/original entry/);
-  await box.retry(entry.key);assert.equal(box.list()[0].status,"sent");assert.deepEqual(sent,[entry.key,entry.key]);
+  const entry=box.list()[0];assert.equal(entry.status,"pending");
+  assert.ok(entry.nextTry>Date.now());assert.ok(box.listItemNeedsRecovery(entry));assert.throws(()=>box.discard(entry.key),/original entry/);
+  box.change(state=>{state.entries[0].nextTry=0;return true;});
+  await box.flush();assert.equal(box.list()[0].status,"sent");assert.deepEqual(sent,[entry.key,entry.key]);
 });
 
 test("untouched drafts and definitive pre-write rejections may be discarded", async t=>{

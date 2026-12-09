@@ -68,35 +68,42 @@ class CalendarNotes(unittest.TestCase):
         self.assertEqual(self.fake.tasks[task["id"]]["kind"], "TEXT")
         self.assertIsNone(self.fake.tasks[task["id"]].get("dueDate"))
 
-    def test_scheduled_task_cannot_be_confused_with_a_note_after_a_lost_create_ack(self):
+    def test_uncertain_legacy_scheduled_create_is_reconciled_without_another_post(self):
         req = self.create(start=DATE, end=END, repeatFlag="RRULE:FREQ=DAILY", reminders=["TRIGGER:-PT15M"])
         del req["kind"]
         row = dict(id="note", projectId="A", title=req["title"], content=req["body"], priority=0,
                    startDate=DATE, dueDate=END, repeatFlag=req["repeatFlag"], reminders=req["reminders"], status=0)
         self.fake.tasks["note"] = {**row, "kind":"NOTE"}
-        calls = []
-
+        # Legacy versions checkpointed before a direct POST with no client-supplied ID.
+        calendar.write_json(calendar.STORE / (req["request"] + ".json"),
+                            dict(pending=True, op="create", pid="A", id=None))
         def read(*args):
             if args[:2] == ("task", "search"):
                 return [item for item in self.fake.tasks.values() if item["title"] == req["title"]]
-            if args[:2] == ("task", "create"):
-                calls.append(args)
-                self.assertEqual(args[args.index("--repeat")+1], req["repeatFlag"])
-                self.assertEqual(args[args.index("--reminders")+1], req["reminders"][0])
-                raise TimeoutError("Lost create response")
+            self.assertNotEqual(args[:2], ("task", "create"))
             return self.fake.read(*args)
-
         def send():
             return calendar.calendar_edit("create", req, read, "offline", TZ)
-
-        with self.assertRaises(TimeoutError):
-            send()
         with self.assertRaisesRegex(ValueError, "awaiting confirmation"):
             send()
         # Older TickTick records omit kind on regular text tasks.
         self.fake.tasks["task"] = {**row, "id":"task"}
         self.assertEqual(send()["id"], "task")
-        self.assertEqual(len(calls), 1)
+        self.assertEqual(self.fake.writes, 0)
+
+    def test_same_title_and_date_create_distinct_tasks_and_lost_ack_recovers_by_id(self):
+        req = self.create(start=DATE, end=END)
+        del req["kind"]
+        first = self.send(req)
+        second_req = dict(req, request=str(uuid4()))
+        self.fake.lose_ack = self.fake.writes + 1
+        with self.assertRaisesRegex(ValueError, "creation started"):
+            self.send(second_req)
+        second = self.send(second_req)
+        self.assertNotEqual(first["id"], second["id"])
+        self.assertEqual(self.send(second_req), second)
+        self.assertEqual(self.fake.tasks[second["id"]]["reminders"], ["TRIGGER:PT0S"])
+        self.assertEqual(self.fake.writes, 4)
 
     def test_scheduled_note_keeps_its_interval_and_other_fields_after_edit(self):
         req = self.create(start=DATE, end=END, priority=3, reminders=["TRIGGER:-PT15M"])

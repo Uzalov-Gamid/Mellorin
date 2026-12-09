@@ -145,3 +145,26 @@ test("the saved scroll waits for a measurable grid and wins over the first layou
   calendar.restoreWindowScroll();calendar.restoreWindowScroll();frame();
   assert.deepEqual([vp.scrollLeft,vp.scrollTop,saveCount],[12,385,1]);assert.equal(calendar.initialViewport,null);
 });
+
+test("returning to Obsidian delivers the latest atomic snapshot without a file-watcher event",async()=>{
+  const plugin=Object.create(Plugin.prototype),renders=[];
+  let snapshot={tasks:{a:{title:"Previous title"}}},mtime=1,release,commands=0,reads=0;
+  plugin.autoRefreshEnabled=true;
+  plugin.app={vault:{adapter:{
+    async stat(){return {mtime,size:400};},
+    async read(){reads++;return JSON.stringify(snapshot);}
+  }},workspace:{trigger(name){
+    assert.equal(name,"jery:calendar-snapshot");
+    renders.push(plugin.readModel().then(model=>Object.keys(model.tasks).map(id=>model.tasks[id].title)));
+  }}};
+  plugin.command=()=>{commands++;return new Promise(resolve=>{release=resolve;});};
+  assert.equal((await plugin.readModel()).tasks.a.title,"Previous title");
+  const pending=plugin.refreshAutomatically();
+  plugin.refreshAutomatically();
+  snapshot={tasks:{b:{title:"New phone task"}}};mtime++;
+  release();await pending;
+  plugin.refreshAutomatically();
+  assert.equal(commands,1);
+  assert.deepEqual(await Promise.all(renders),[["New phone task"]]);
+  assert.equal(reads,2);
+});

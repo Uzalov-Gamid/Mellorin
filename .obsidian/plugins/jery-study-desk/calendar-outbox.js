@@ -105,12 +105,75 @@ function combineMove(state, next) {
   return false;
 }
 
-// Only the backend's pre-write stale-row rejection can be safely replaced
-// with a different request. Lost acknowledgements keep the same request UUID.
+// These move errors are raised before the backend issues a write. Reconstruct the
+// absolute drop target from the original drag rather than applying its delta twice.
 function canRebase(entry) {
-  return entry.status === "conflict" && !entry.manualReview && !entry.req.history &&
-    (entry.op === "move" || entry.op === "update" && entry.req.base) &&
-    /(?:the task changed in TickTick|задача изменилась в TickTick)/i.test(entry.error);
+  return entry.status==="conflict" && !entry.manualReview && entry.op==="move" &&
+    /^(?:The task changed in TickTick\. Refresh the calendar\.|Задача изменилась в TickTick\. Обнови календарь\.)$/i.test(entry.error);
+}
+
+function sameCompletedTask(req,live) {
+  return req.baseTask?.status===0 && !req.baseTask.historyOnly && !req.baseTask.recurrence?.repeatFlag &&
+    !req.baseTask.repeatFlag && !req.rule && !req.repeatFlag && !req.series &&
+    !live.series && live.status===2 && !live.deleted && !!live.completedTime;
+}
+
+function metadataPreflight(entry,message) {
+  if(entry.op!=="metadata" || entry.req.series || !entry.req.before)return false;
+  return /^(?:Confirm completion of the selected task\.|Confirm the status change for the selected task\.|Confirm reopening the selected occurrence\.|The task changed in TickTick\. Check its parent task\.|The task moved to a different list\.|Conflict: the selected task or occurrence changed in TickTick\.|Conflict: the task date changed in TickTick\.)$/i.test(message);
+}
+
+function pendingAbsoluteWrite(entry,message) {
+  return !!entry.wire && !entry.req.series && (entry.op==="move" && !entry.req.rule ||
+    ["update","unschedule"].includes(entry.op) && entry.req.base) &&
+    /^(?:The previous change is awaiting confirmation|Предыдущее изменение ожидает подтверждения)/i.test(message);
+}
+
+function renewAbsoluteWrite(entry) {
+  // The backend reconciled the old receipt but no longer sees its exact write.
+  // Rebuild only the original local intent under a fresh idempotency key.
+  entry.req.request=randomUUID();
+  delete entry.wire;
+  entry.rebases=(entry.rebases||0)+1;
+  entry.status="pending";entry.error="";
+  entry.nextTry=entry.rebases===1?0:Date.now()+Math.min(300000,5000*2**Math.min(6,entry.rebases-2));
+}
+
+const staleFields=/^(?:The task changed in TickTick\. Reopen the editor\.|Задача изменилась в TickTick\. Открой редактор заново\.|Conflict: the task details changed in TickTick\.|Conflict: the recurrence base changed in TickTick\.)$/i;
+
+function retryReceipt(entry, message) {
+  if(!entry.wire)return false;
+  if(entry.op==="delete" && entry.wire.id===entry.wire.confirmedId)
+    return /previous change is awaiting confirmation|has not confirmed deletion|предыдущее изменение|не подтвердил удаление/i.test(message);
+  if(entry.op==="create")return /list item creation started|copy creation started|создание копии начато|previous change is awaiting confirmation/i.test(message);
+  return entry.op==="series-edit" && /series split started|разделение серии начато/i.test(message);
+}
+
+// Keep phone-only membership changes. Identified checklist items can change on
+// both devices: choose the local value only for the item properties it edited.
+function mergeDetail(field, before, desired, current) {
+  if(field==="tags"){
+    const retained=current.filter(tag=>!before.includes(tag) || desired.includes(tag));
+    return [...new Set([...retained,...desired.filter(tag=>!before.includes(tag))])];
+  }
+  if(field!=="checklist" || ![before,desired,current].every(list=>list.every(item=>item.id) &&
+      new Set(list.map(item=>item.id)).size===list.length))return desired;
+  const byId=list=>new Map(list.map(item=>[item.id,item]));
+  const original=byId(before),local=byId(desired),remote=byId(current),merged=new Map();
+  for(const item of desired){
+    const base=original.get(item.id),live=remote.get(item.id);
+    if(!base){merged.set(item.id,{...live,...item});continue;}
+    const touched=Object.keys(item).filter(key=>JSON.stringify(item[key])!==JSON.stringify(base[key]));
+    if(!live && !touched.length)continue;
+    const value={...(live||item)};
+    for(const key of touched)value[key]=item[key];
+    merged.set(item.id,value);
+  }
+  for(const item of current)if(!original.has(item.id)&&!local.has(item.id))merged.set(item.id,item);
+  const oldOrder=before.filter(item=>local.has(item.id)).map(item=>item.id);
+  const newOrder=desired.filter(item=>original.has(item.id)).map(item=>item.id);
+  const ordered=JSON.stringify(oldOrder)===JSON.stringify(newOrder)?[...current,...desired]:[...desired,...current];
+  return [...new Set(ordered.map(item=>item.id))].filter(id=>merged.has(id)).map(id=>merged.get(id));
 }
 
 function splitIds(entry) {
@@ -429,6 +492,29 @@ class CalendarOutbox {
   start() {
     if (this.enabled) return;
     this.enabled = true;
+    this.change(state=>{
+      let changed=false;
+      for(const entry of state.entries){
+        if(entry.status!=="conflict")continue;
+        if(pendingAbsoluteWrite(entry,entry.error)){renewAbsoluteWrite(entry);changed=true;continue;}
+        if(this.canRetryCompletedEdit(entry))entry.req.history=completedEditHistory(entry.req.baseTask);
+        else if(["update","unschedule"].includes(entry.op) && entry.req.base && entry.wire && staleFields.test(entry.error)){
+          delete entry.wire;
+        }else if(metadataPreflight(entry,entry.error)){
+          delete entry.wire;entry.refreshMetadata=true;
+        }else if(entry.op==="series-edit" && entry.wire &&
+            (/^(?:The task changed in TickTick\. Check the modified series field\.|Conflict: the series details changed in TickTick\.)$/i.test(entry.error) ||
+             entry.req.changes?.targetPid && !entry.req.changes.columnId && entry.error==="The task changed in TickTick. Check the series list.")){
+          if(entry.checkedSeriesPriority)continue;
+          entry.checkedSeriesPriority=true;
+        }else if(!retryReceipt(entry,entry.error)){
+          if(!this.rejectedBeforeWrite(entry))continue;
+          entry.checkedLegacyPriority=true;
+        }
+        entry.status="pending";entry.error="";entry.nextTry=0;changed=true;
+      }
+      return changed;
+    },"status");
     globalThis.addEventListener?.("online", this.online);
     const pending=this.candidates();
     const recovering = this.state.entries.some(entry => entry.status === "sending");
@@ -551,7 +637,7 @@ class CalendarOutbox {
     for (const id of this.snapshotChecks.keys()) if (!groups.has(id)) this.snapshotChecks.delete(id);
     for (const [id,entries] of groups) {
       const e=entries.at(-1);
-      const receipts=e.op==="series-edit" ? e.expected||[] : [{id,remoteModified:e.remoteModified,
+      const receipts=e.op==="series-edit" ? e.expected||[] : [{id,remoteModified:e.remoteModified,remoteVersion:e.remoteVersion,
         pid:e.remotePid || e.wire?.targetPid || e.req.targetPid || e.wire?.pid || e.req.pid}];
       if (!receipts.length || e.op!=="series-edit" && receipts.some(r=>tasks[r.id]&&!tasks[r.id].version ||
           Date.parse(tasks[r.id]?.modifiedTime)<Date.parse(r.remoteModified))) continue;
@@ -570,10 +656,10 @@ class CalendarOutbox {
             catch{settled=false;break;}
             continue;
           }
-          if(row?.version && (row.version===receipt.remoteVersion ||
-              Date.parse(row.modifiedTime)>Date.parse(receipt.remoteModified)))continue;
+          if(row?.version && (Date.parse(row.modifiedTime)>Date.parse(receipt.remoteModified) ||
+              row.version===receipt.remoteVersion && !e.req.history && !entries.some(item=>item.op==="metadata")))continue;
           try {
-            const live=await this.remote("inspect",{id:receipt.id,pid:row?.pid || receipt.pid});
+            const live=await this.remote("inspect",{id:receipt.id,pid:row?.pid || receipt.pid,...(!row?{verifyDeleted:true}:{})});
             settled=!!row && live.id===receipt.id && live.pid===row.pid && live.version===row.version;
             if (settled && e.req.history) {
               const raw=row.ticktickSnapshot||{};
@@ -585,6 +671,10 @@ class CalendarOutbox {
               settled=live.id===receipt.id && live.pid===receipt.pid && !live.deleted && live.status===2 &&
                 live.version===e.remoteVersion && (live.completedTime??null)===e.req.history.completedTime;
             }
+            // Once the write is confirmed, a later phone completion, abandonment
+            // or deletion must not leave the original active card over the new snapshot.
+            if(!row && live.id===receipt.id && (live.deleted || !e.req.history && [2,-1].includes(live.status)))
+              settled=true;
             if(settled && row && entries.some(item=>item.op==="metadata")){
               const snapshotTags=row.tags??row.ticktickSnapshot?.tags??[];
               settled=JSON.stringify([...snapshotTags].sort())===JSON.stringify([...(live.tags||[])].sort())
@@ -664,6 +754,16 @@ class CalendarOutbox {
       !req.repeatFlag && !!completedEditHistory(record) && /closed or deleted|закрыта или удалена/i.test(entry.error);
   }
 
+  rejectedBeforeWrite(entry) {
+    if(entry.wire || entry.checkedLegacyPriority)return false;
+    if(entry.req.history && ["update","unschedule"].includes(entry.op) && entry.req.history.completedTime &&
+        entry.error==="Task history changed in TickTick. Review the entry again.")return true;
+    if(entry.op==="update" && entry.req.base)
+      return /^Conflict: (?:the note's .+ was also edited|the (?:tags|section|checklist|recurrence base) (?:also )?changed) in TickTick/i.test(entry.error);
+    return ["unschedule","delete"].includes(entry.op) && entry.req.base &&
+      /^The task (?:changed in TickTick\. (?:Check the |Review it)|moved in TickTick\.)/.test(entry.error);
+  }
+
   retry(key, includeConflicts = true) {
     this.change(state => {
       let changed = false;
@@ -684,7 +784,7 @@ class CalendarOutbox {
     const seen = new Set(), pending = [];
     for (const e of this.state.entries) {
       if (e.status === "sent" || e.status === "local") continue;
-      const id = e.remoteId || e.req.id;
+      const id = e.remoteId || this.state.aliases[e.req.id] || e.req.id;
       if (seen.has(id)) continue;
       const source=e.req.duplicateOf?.id;
       const waiting=source && (seen.has(source) || seen.has(this.state.aliases[source]));
@@ -757,8 +857,8 @@ class CalendarOutbox {
     else if (detailKeys.some(field=>Object.hasOwn(req,field) && !detailEqual(live,base,field) && !detailEqual(live,req,field)))
       result.reason="Conflict: these task details changed in TickTick. Review the current card.";
     else if (live.series && !req.series) result.reason="The task became a series in TickTick. Check its recurrence rule.";
-    else if (live.deleted || (live.status!=null && live.status!==0)) result.reason="The task is no longer active in TickTick.";
-    else if (entry.op==="move" && live.repeatFlag!==req.rule) result.reason="The recurrence rule changed in TickTick. Check the dates before moving it.";
+    else if (live.deleted || (live.status!=null && live.status!==0 && !sameCompletedTask(req,live))) result.reason="The task is no longer active in TickTick.";
+    else if (entry.op==="move" && (live.repeatFlag||"")!==(req.rule||"")) result.reason="The recurrence rule changed in TickTick. Check the dates before moving it.";
     else if (entry.op==="move" && /;BY/i.test(live.repeatFlag)) result.reason="The recurrence rule determines the days for this series.";
     else if (result.fields.length) result.canApply=true;
     return {comparison:result,entry,live};
@@ -807,60 +907,97 @@ class CalendarOutbox {
       req.id = remoteId;
     }
     if (entry.op === "create") {
-      if (req.duplicateOf?.id?.startsWith("local-")) {
-        const id=this.state.aliases[req.duplicateOf.id];
-        if (!id)throw Error("The original local task is unavailable in TickTick.");
-        req.duplicateOf={...req.duplicateOf,id};
+      if(req.duplicateOf){
+        const source=req.duplicateOf.id,id=this.state.aliases[source];
+        if(!id && source.startsWith("local-"))throw Error("The original local task is unavailable in TickTick.");
+        if(id)req.duplicateOf={...req.duplicateOf,id};
       }
       return req;
     }
     if (req.id.startsWith("local-")) throw Error("Conflict linking the local task to TickTick.");
-    if (entry.op === "metadata") return req;
+    if (entry.op === "metadata"){
+      if(!entry.refreshMetadata)return req;
+      const live=await this.remote("inspect",{id:req.id,pid:req.pid});
+      if(live.id!==req.id || !live.pid || live.series || live.deleted || !live.version)
+        throw Error("Conflict: the selected task is no longer available for this change.");
+      if(req.before.status===2 && Object.hasOwn(req.before,"completedTime") &&
+          live.status===2 && live.completedTime!==req.before.completedTime)
+        throw Error("Task history changed in TickTick.");
+      const kind=req.action.type;
+      if(["complete","undo-complete","abandon","reopen"].includes(kind) &&
+          (live.kind==="NOTE" || live.children || req.confirmedId!==live.id))
+        throw Error("Conflict: the original confirmation does not cover this item.");
+      const before={...req.before,title:live.title};
+      if(kind==="parent")before.parent=live.parent||null;
+      const action={...req.action};
+      if(["complete","undo-complete"].includes(kind)){
+        const start=Date.parse(live.start||live.end);
+        action.at=Number.isFinite(start)?Math.floor(start/1000):null;
+      }
+      return {...req,pid:live.pid,before,action};
+    }
     if (entry.op === "series-edit") {
       if (base.version) return {...req,base};
       // A preceding queued edit has no server version yet. Bind the split to a
       // verified current series only when its anchor, rule and fields still match.
       const live=await this.remote("inspect",{id:req.id,pid:req.pid});
-      if (live.id!==req.id || live.pid!==req.pid || !live.version || !live.series ||
-          DISPLAY_FIELDS.some(field=>includesField(base,field)&&!sameField(base,live,field)))
+      if (live.id!==req.id || !live.pid || (req.changes.columnId!=null && live.pid!==req.pid) ||
+          !live.version || !live.series || !includesField(base,"schedule") || !sameField(base,live,"schedule") ||
+          !base.repeatFlag || base.repeatFlag!==live.repeatFlag)
         throw Error("The task changed in TickTick. Select the occurrence again.");
-      return {...req,base:{...base,version:live.version}};
+      return {...req,pid:live.pid,base:{...base,version:live.version}};
     }
-    if (entry.op === "move" || (req.version && !base)) return req;
-    if (!base) throw Error("No original data is available to compare. The task remains on the calendar.");
-    const live = await this.remote("inspect", {id: req.id, pid: req.pid});
-    const update = entry.op === "update";
-    if (live.id !== req.id || !live.pid || !live.version || (!update && live.pid !== req.pid))
-      throw Error("The task moved in TickTick.");
+    if(entry.op==="delete" && (!req.history || Object.hasOwn(req.history,"completedTime"))){
+      if(req.includeChildren){
+        req.expectedChildren=base?.children??baseTask?.children;
+        const ids=baseTask?.ticktickSnapshot?.childIds;
+        if(Array.isArray(ids) && ids.length===req.expectedChildren)req.expectedChildIds=ids;
+      }
+      return req;
+    }
+    const move=entry.op==="move",update=entry.op==="update",unschedule=entry.op==="unschedule";
+    if(!move && !base && req.version)return req;
+    if(!move && !base)throw Error("No original data is available to compare. The task remains on the calendar.");
+    const live=await this.remote("inspect",{id:req.id,pid:req.pid,verifyDeleted:true});
+    if(live.id!==req.id)throw Error("TickTick returned a different task.");
+    if(live.deleted){
+      const error=Error("The task was deleted in TickTick.");
+      error.remoteDeleted=live.confirmedDeleted===true;throw error;
+    }
+    if(!live.pid || !live.version)throw Error("TickTick has not confirmed the current task yet.");
+    if(move){
+      if(live.status!==0 && !sameCompletedTask(entry.req,live))throw Error("The task was closed or deleted in TickTick.");
+      if(live.status===2 || !sameField(live,{...req,allDay:!!req.allDay},"schedule") || (live.repeatFlag||"")!==(req.rule||""))
+        throw Error("The task changed in TickTick. Refresh the calendar.");
+      return {...req,pid:live.pid};
+    }
     if (req.history) {
       if (!["update","delete","unschedule"].includes(entry.op) || live.status !== 2 ||
-          live.series || live.deleted || live.pid !== req.pid || live.version !== req.version ||
+          live.series || !req.version || (live.version!==req.version && !req.history.completedTime) ||
           Object.hasOwn(req.history,"completedTime") && (live.completedTime ?? null) !== req.history.completedTime)
         throw Error("Task history changed in TickTick. Review the entry again.");
       req.history = {completedTime: live.completedTime ?? null};
+    } else if((update || unschedule) && sameCompletedTask(entry.req,live)){
+      req.history={completedTime:live.completedTime};
     } else if (live.deleted || live.status != null && live.status !== 0) {
       throw Error("The task was closed or deleted in TickTick.");
     }
     if(update){
       if(Object.hasOwn(req,"repeatFrom")){
-        if(!Object.hasOwn(base,"repeatFrom") || (live.repeatFlag||"")!==(base.repeatFlag||"") ||
-           repeatBasis(live)!==repeatBasis(base) && repeatBasis(live)!==req.repeatFrom)
+        if(!Object.hasOwn(base,"repeatFrom") || (live.repeatFlag||"")!==(base.repeatFlag||""))
           throw Error("Conflict: the recurrence base changed in TickTick. Reopen the task.");
         req.basisBefore={rule:live.repeatFlag||"",value:repeatBasis(live)};
       }
       for(const field of detailKeys.filter(field=>Object.hasOwn(req,field))){
-        if(!Object.hasOwn(base,field) || !detailEqual(live,base,field) && !detailEqual(live,req,field))
-          throw Error("Conflict: the "+FIELD_NAMES[field]+" also changed in TickTick. Reopen the task.");
-        (req.detailsBefore ||= {})[field]=detailValue(live,field);
+        if(!Object.hasOwn(base,field))throw Error("No original data is available for the "+FIELD_NAMES[field]+".");
+        const current=detailValue(live,field);
+        if(detailEqual(entry.req,base,field)){delete req[field];continue;}
+        req[field]=mergeDetail(field,detailValue(base,field),detailValue(entry.req,field),current);
+        (req.detailsBefore ||= {})[field]=current;
       }
     }
     if(update && req.kind==="NOTE"){
       if(live.kind!=="NOTE")throw Error("Conflict: this item changed type in TickTick. Reopen it from the list.");
-      for(const field of ["body","title"]){
-        if(includesField(base,field) && !sameField(base,req,field) &&
-            !sameField(live,base,field) && !sameField(live,req,field))
-          throw Error("Conflict: the note's "+FIELD_NAMES[field]+" was also edited in TickTick.");
-      }
     }
     if(update && live.kind==="NOTE" && req.kind!=="NOTE")
       throw Error("Conflict: this task is now a note in TickTick. Reopen it from the list.");
@@ -870,11 +1007,15 @@ class CalendarOutbox {
       if (live.series && !req.series) throw Error("Choose an action for the entire series.");
       req.pid = live.pid;
     }
+    if(unschedule){
+      if(live.series && !req.series)throw Error("Choose an action for the entire series.");
+      return {...req,pid:live.pid,version:live.version};
+    }
     if (!update && req.version && req.version !== live.version)
       throw Error("The task changed in TickTick. Review it before editing.");
     for (const field of DISPLAY_FIELDS) {
       if (!includesField(base,field) || update && !includesField(req,field)) continue;
-      if (update && sameField(base,req,field)) {
+      if (update && sameField(base,entry.req,field)) {
         if (field==="repeatFlag" || field==="reminders" || field==="timeZone" || field==="repeatFrom" || detailKeys.includes(field)) delete req[field];
         else setField(req,field,live);
       } else if (!update && !sameField(live,base,field)) {
@@ -966,17 +1107,62 @@ class CalendarOutbox {
           }
           if (entry.op === "create") {
             state.aliases[entry.req.id] = result.id;
-            for (const item of state.entries) if (item.req.id === entry.req.id) item.remoteId = result.id;
+            if(entry.req.restoredFrom){
+              state.aliases[entry.req.restoredFrom]=result.id;
+              for(const [alias,id] of Object.entries(state.aliases))if(id===entry.req.restoredFrom)state.aliases[alias]=result.id;
+            }
+            for(const item of state.entries){
+              if(item===e || item.status==="sent" || item.wire)continue;
+              const source=item.req.duplicateOf;
+              if(entry.req.restoredFrom && source && state.aliases[source.id]===result.id){
+                item.req.duplicateOf={...source,id:result.id,version:result.remoteVersion};
+                item.req.pid=result.pid||entry.req.pid;
+              }
+              if(item.req.id===entry.req.id || entry.req.restoredFrom && (item.remoteId===entry.req.restoredFrom ||
+                  state.aliases[item.req.id]===result.id))item.remoteId=result.id;
+            }
           }
         },entry.op==="create" || entry.op==="series-edit" || result.pid && result.pid!==(wire.targetPid||wire.pid) ? "data" : "status");
         sent = true;
       } catch (error) {
+        if(error.remoteDeleted && !entry.wire){
+          const removedId=entry.remoteId||this.state.aliases[entry.req.id]||entry.req.id;
+          const replaced=this.change(state=>{
+            const index=state.entries.findIndex(e=>e.key===entry.key && e.status==="sending" && !e.wire);
+            if(index<0)return false;
+            const laterDelete=state.entries.slice(index+1).some(e=>e.op==="delete" && e.req.confirmedId===e.req.id &&
+              (e.remoteId||state.aliases[e.req.id]||e.req.id)===removedId);
+            if(laterDelete){state.entries.splice(index,1);return true;}
+            const current=state.entries[index];
+            const replacement=require("./calendar-recovery").replacementForDeleted(current);
+            if(!replacement)return false;
+            current.originalOp ||= current.op;
+            current.originalPid ||= current.req.pid;
+            current.req={...replacement,id:current.req.id,restoredFrom:removedId};
+            Object.assign(current,{op:"create",status:"pending",error:"",attempts:0,nextTry:0});
+            delete current.remoteId;
+            return true;
+          });
+          if(replaced)continue;
+        }
         const message = String(error.message || "Could not reach TickTick.").slice(0, 380);
+        const currentEntry=this.state.entries.find(e=>e.key===entry.key);
+        if(currentEntry && pendingAbsoluteWrite(currentEntry,message)){
+          modify(renewAbsoluteWrite,"data");
+          continue;
+        }
         // The server rejected the version before writing. Re-read and merge an
         // unrelated edit made between inspect and submit; ambiguous writes always
         // keep their original wire request and receipt.
-        if (entry.op==="update" && !entry.req.history && entry.req.base && !canRebase(entry) &&
-            /(?:The task changed in TickTick\. Reopen the editor\.|Задача изменилась в TickTick\. Открой редактор заново\.)/i.test(message)) {
+        if(metadataPreflight(entry,message) && currentEntry?.wire){
+          modify(e=>{
+            delete e.wire;e.refreshMetadata=true;e.status="pending";e.error=message;e.attempts++;
+            e.nextTry=e.attempts===1?0:Date.now()+Math.min(300000,5000*2**Math.min(6,e.attempts-2));
+          });
+          continue;
+        }
+        if (["update","unschedule"].includes(entry.op) && entry.req.base &&
+            staleFields.test(message) && currentEntry?.wire) {
           modify(e=>{
             delete e.wire;
             e.rebases=(e.rebases||0)+1;
@@ -991,7 +1177,7 @@ class CalendarOutbox {
           e.attempts++;
           if (!canRebase(entry) || terminal) {
             e.error=message;
-            e.status=terminal ? "conflict" : "pending";
+            e.status=terminal && !retryReceipt(e,message) ? "conflict" : "pending";
           }
           const retryNow=!canRebase(entry) && canRebase(e);
           e.nextTry=retryNow ? 0 : Date.now()+Math.min(300000,5000*2**Math.min(6,e.attempts-1));

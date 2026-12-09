@@ -37,10 +37,10 @@ test("conflicting mobile changes to checklist metadata are preserved, unrelated 
     writes++;last=req;return {id:base.id,pid:"p",operation:op};
   });
   box.enqueue("update",{...base,checklist:[{...item,title:"Mac"}],base:detailBase});box.start();await box.flush();
-  assert.equal(writes,0);assert.match(box.list()[0].error,/also changed/);
-  box.discard(box.list()[0].key);
+  assert.equal(writes,1);assert.equal(box.list()[0].status,"sent");
+  assert.deepEqual(last.checklist,[{...item,title:"Mac",external:"phone"}]);
   box.enqueue("update",{...base,tags:["new"],base:detailBase});await box.flush();
-  assert.equal(writes,1);assert.equal(last.body,"Phone");assert(!("checklist" in last));assert.deepEqual(last.detailsBefore,{tags:[]});
+  assert.equal(writes,2);assert.equal(last.body,"Phone");assert(!("checklist" in last));assert.deepEqual(last.detailsBefore,{tags:[]});
 });
 test("local templates persist across openings and create independent checklist items in the chosen slot",t=>{
   const {CalendarTemplates,applyTemplate}=require("../calendar-templates");
@@ -81,15 +81,16 @@ test("local completion-based repeat displays the active occurrence and waits for
   assert.deepEqual(acknowledgedCalendarEntries(multi,{new:{...r,repeatFrom:"0"}},box.list()),[]);
   assert.deepEqual(acknowledgedCalendarEntries(multi,{new:r},box.list()),[box.list()[0].key]);
 });
-test("a concurrent change to the recurrence base keeps the phone's setting",async t=>{
+test("a concurrent change to the recurrence base uses the local setting against the current rule",async t=>{
   const original={...base,repeatFlag:"RRULE:FREQ=DAILY",repeatFrom:"2"};
   let writes=0;
-  const box=queue(t,async op=>{
+  const box=queue(t,async (op,wire)=>{
     if(op==="inspect")return {...original,id:base.id,repeatFrom:"0",series:true,status:0,version:"v2"};
-    writes++;return {};
+    assert.equal(wire.repeatFrom,"1");assert.deepEqual(wire.basisBefore,{rule:original.repeatFlag,value:"0"});
+    writes++;return {id:base.id,pid:base.pid,operation:op};
   });
   box.enqueue("update",{...original,repeatFrom:"1",series:true,base:original});box.start();await box.flush();
-  assert.equal(writes,0);assert.match(box.list()[0].error,/recurrence base changed/);
+  assert.equal(writes,1);assert.equal(box.list()[0].status,"sent");
 });
 
 test("docked drafts compare the original editable revision even without a remote version",()=>{
@@ -104,4 +105,15 @@ test("docked drafts compare the original editable revision even without a remote
   }
   assert.equal(draftSource({...task,deleted:true}),null);
   assert.equal(draftSource(undefined),null);
+});
+
+test("a draft stays editable when the phone renames or moves the same one-off",()=>{
+  const {sameEditableTask}=require("../calendar-popover");
+  const task={id:"one",pid:"first",status:0,version:"before",title:"Old"};
+  assert.equal(sameEditableTask(task,{...task,pid:"second",version:"new",title:"Phone"}),true);
+  for(const delta of [{id:"other"},{status:2},{deleted:true},{historyOnly:true},{kind:"NOTE"},{repeatFlag:"DAILY"}])
+    assert.equal(sameEditableTask(task,{...task,...delta}),false);
+  const completed={...task,status:2,ticktickSnapshot:{completedTime:"same"}};
+  assert.equal(sameEditableTask(completed,{...completed,title:"Phone"}),true);
+  assert.equal(sameEditableTask(completed,{...completed,ticktickSnapshot:{completedTime:"next"}}),false);
 });

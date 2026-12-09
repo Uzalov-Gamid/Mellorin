@@ -159,10 +159,30 @@ test("only an unsent legacy edit made against the completed revision can be reco
   assert.equal(queue.canRetryCompletedEdit(entry),true);
   assert.equal(queue.canRetryCompletedEdit({...entry,wire:{}}),false);
   assert.equal(queue.canRetryCompletedEdit({...entry,req:{...entry.req,baseTask:{...record,status:0}}}),false);
-  assert.equal(queue.candidates().length,0);
-  await queue.retry(entry.key);
-  queue.remote=async()=>({...record,completedTime:"new completion"});
-  await assert.rejects(queue.prepare(queue.list()[0]),/history changed/);
-  queue.remote=async()=>({...record,completedTime:"stamp"});
-  assert.deepEqual((await queue.prepare(queue.list()[0])).history,{completedTime:"stamp"});
+  const restarted=new CalendarOutbox({},{path:file,remote:async(op,wire)=>{
+    if(op==="inspect")return {...record,completedTime:"stamp"};
+    assert.deepEqual(wire.history,{completedTime:"stamp"});
+    return {id:"t",pid:"p",operation:op};
+  }});
+  restarted.start();t.after(()=>restarted.stop());await restarted.flush();
+  assert.equal(restarted.list()[0].status,"sent");
+});
+
+test("a later phone completion or deletion clears a sent active-task overlay outside the index",async t=>{
+  for(const remoteState of [{status:2},{status:-1},{deleted:true},{status:0}]){
+    const folder=fs.mkdtempSync(path.join(os.tmpdir(),"mellorin-reconcile-receipt-"));
+    t.after(()=>fs.rmSync(folder,{recursive:true,force:true}));
+    const box=new CalendarOutbox({},{path:path.join(folder,"queue.json"),remote:async(op,req)=>{
+      assert.equal(op,"inspect");
+      assert.equal(req.verifyDeleted,true);
+      return {id:"t",pid:"p",version:"from-phone",...remoteState};
+    }});
+    box.change(state=>{
+      state.entries=[{key:"one",op:"update",status:"sent",remoteId:"t",remoteVersion:"sent-v",
+        req:{id:"t",pid:"p",title:"Saved on Mac"}}];return true;
+    });
+    box.enabled=true;t.after(()=>box.stop());
+    await box.reconcileSnapshot({});
+    assert.equal(box.list().length,remoteState.status===0?1:0);
+  }
 });

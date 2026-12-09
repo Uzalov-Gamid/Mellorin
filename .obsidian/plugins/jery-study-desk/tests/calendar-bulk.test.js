@@ -158,14 +158,15 @@ test("completed one-offs keep their history in offline edits, acknowledgements a
   let live={...calendarTaskForm(done),id:done.id,version:done.version,status:2,completedTime};
   box.remote=async()=>live;
   assert.deepEqual((await box.prepare(historical)).history,{completedTime});
-  for (const mismatch of [{version:"other"},{status:0},{completedTime:"other"},{series:true}]) {
+  assert.equal((await box.prepare({...historical,req:{...historical.req,version:"older"}})).version,live.version);
+  for (const mismatch of [{status:0},{completedTime:"other"},{series:true}]) {
     const previous=live;
     live={...live,...mismatch};
     await assert.rejects(()=>box.prepare(historical),/Task history changed/);
     live=previous;
   }
   live={...active,status:2,completedTime};
-  await assert.rejects(()=>box.prepare(ordinary),/closed/);
+  assert.deepEqual((await box.prepare(ordinary)).history,{completedTime});
   calendar.tasks.done={...done,repeatFlag:"RRULE:FREQ=DAILY"};
   const refused=await applyBulk(calendar,[item(calendar.tasks.done)],{type:"delete"});
   assert.match(refused.errors[0],/recurrence history/);
