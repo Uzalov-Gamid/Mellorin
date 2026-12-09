@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.4.0 — Calendar workspace and vocabulary practice
+
+Open the calendar in its own Obsidian window, schedule tasks from your lists and switch between List, Board and Timeline. Vocabulary practice now supports flashcards, spelling and consecutive test rounds. The dashboard can also refresh your balance offline.
 
 - Restore the Daily Activity widgets below the calendar on initial page load.
 - Continue a vocabulary test with another round while keeping its linked task open. Completed rounds save their progress once.
