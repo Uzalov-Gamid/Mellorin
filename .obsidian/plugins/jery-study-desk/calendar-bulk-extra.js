@@ -1,14 +1,123 @@
 const {randomUUID}=require("crypto");
 
 function taskTags(record){return record?.tags ?? record?.ticktickSnapshot?.tags ?? [];}
+function isNote(record){return (record?.kind||record?.ticktickSnapshot?.kind)==="NOTE";}
 function changingStatus(type){return type==="abandon" || type==="reopen";}
+
+function completionState(record,entry){
+  if(isNote(record))return {reason:"Notes have no completion status."};
+  if(!record || record.deleted || record.seriesEditPending || ![0,2].includes(record.status))
+    return {reason:"This task is unavailable or waiting to sync."};
+  const done=record.status===2 || !!entry?.completed;
+  const rule=record.repeatFlag||record.recurrence?.repeatFlag||"";
+  const start=Date.parse(record.start||record.end),anchor=Number.isFinite(start)?Math.floor(start/1000):null;
+  const at=rule && entry ? Number(entry.sourceAt??entry.at) : anchor;
+  if(entry?.historyOnly || record.historyOnly)return {done,at,rule,reason:"Waiting for the task to be verified."};
+  if(record.children>0)return {done,at,rule,reason:"Open this task with subtasks in TickTick."};
+  if(rule && (at==null || at!==anchor))return {done,at,rule,reason:"Open past or future occurrences in TickTick."};
+  return {done,at,rule};
+}
+
+function completionIntent(queue,id,at){
+  let last;
+  for(const item of queue.list()){
+    if(item.req.id!==id && item.remoteId!==id || item.req.action?.at!==at ||
+        !["complete","undo-complete"].includes(item.req.action?.type))continue;
+    if(item.status==="conflict")return item;
+    last=item;
+  }
+  return last;
+}
+
+function setTaskCompleted(calendar,shown,entry,checked,completionKey){
+  const original=completionState(shown,entry);
+  const current=calendar.tasks?.[shown.id]||calendar.localModel?.tasks?.[shown.id]||shown;
+  if(isNote(shown)||isNote(current))throw Error("Notes have no completion status.");
+  const state=completionState(current,entry);
+  const queue=calendar.plugin.calendarOutbox,previous=completionIntent(queue,shown.id,original.at);
+  if(previous?.status==="conflict")throw Error(previous.error||"Review the completion in Calendar sync.");
+  if(previous && (previous.req.action.type==="complete")===checked)return true;
+  if(current.deleted || current.seriesEditPending || current.pid!==shown.pid || current.title!==shown.title)
+    throw Error("The task changed. Open the card again.");
+  if(!checked && (previous?.req.action.type==="complete" || completionKey || state.done || original.done)){
+    if(original.reason && !previous && !completionKey)throw Error(original.reason);
+    const before={status:2,title:shown.title};
+    if(current.status===2 && current.ticktickSnapshot?.completedTime)before.completedTime=current.ticktickSnapshot.completedTime;
+    return queue.undoCompletion({id:shown.id,pid:shown.pid,confirmedId:shown.id,request:randomUUID(),
+      rule:original.rule,series:!!original.rule,action:{type:"undo-complete",at:original.at},
+      before,baseTask:shown,...(completionKey?{completionKey}:{})});
+  }
+  if(!checked || state.done&&!previous)return true;
+  if(state.reason || original.reason)throw Error(state.reason||original.reason);
+  if(state.at!==original.at || state.rule!==original.rule)throw Error("The occurrence changed. Open the card again.");
+  calendar.enqueueEdit("metadata",{id:current.id,pid:current.pid,confirmedId:current.id,request:randomUUID(),
+    rule:state.rule,series:!!state.rule,action:{type:"complete",at:state.at},before:{status:0,title:current.title}});
+  return true;
+}
+
+function completeTask(calendar,shown,entry){
+  return setTaskCompleted(calendar,shown,entry,true);
+}
+
+function mountCompletion(calendar,parent,record,entry,{onToggle,completionKey,notify}={}){
+  const queue=calendar.plugin.calendarOutbox,original=completionState(record,entry);
+  const input=parent.createEl("input",{cls:"wc-complete-task",attr:{type:"checkbox"}});
+  let lastChoice=completionKey?true:undefined;
+  function refresh(){
+    const current=calendar.tasks?.[record.id]||calendar.localModel?.tasks?.[record.id];
+    const state=completionState(current||record,entry);
+    const intent=completionIntent(queue,record.id,original.at);
+    const advanced=original.rule && current && Math.floor(Date.parse(current.start||current.end)/1000)!==original.at;
+    let reason=original.reason || state.reason;
+    let done=state.done;
+    if(intent?.status==="conflict"){
+      reason=intent.error||"Review this change in Calendar sync.";
+      done=intent.req.action.type==="undo-complete";
+    }else if(intent){
+      done=intent.req.action.type==="complete";
+      if(done)completionKey=intent.key;
+    }else if(advanced && completionKey){
+      done=true;
+    }else if(!current && lastChoice!==undefined){
+      done=lastChoice;
+    }else if(!advanced && lastChoice!==undefined && original.rule && !state.reason){
+      // A repeating master stays open when this occurrence is completed.
+      done=lastChoice;
+    }
+    input.checked=!!done;
+    input.disabled=!!reason;
+    input.title=reason||(done?"Reopen task":"Complete task");
+    input.setAttribute("aria-label",input.title+" · "+record.title);
+  }
+  input.onclick=event=>event.stopPropagation();
+  input.onchange=()=>{
+    if(input.disabled)return;
+    const checked=input.checked;
+    try{
+      setTaskCompleted(calendar,record,entry,checked,completionKey);
+      const intent=completionIntent(queue,record.id,original.at);
+      completionKey=checked && intent?.req.action.type==="complete"?intent.key:undefined;
+      lastChoice=checked;
+      if(calendar.rawWeek && calendar.rawTasks)calendar.setWeek(calendar.rawWeek,calendar.rawTasks);
+      onToggle?.(checked,completionKey);
+    }catch(error){notify?.(error.message||"Could not save this change on this Mac.");}
+    refresh();
+  };
+  input.refreshCompletion=refresh;
+  refresh();
+  return input;
+}
 
 function projectedMetadata(row,action){
   const next={...row};
   if(action.type==="tags"){
     next.tags=[...new Set([...taskTags(row).filter(t=>!action.remove.includes(t)),...action.add])];
   }else if(action.type==="parent")next.parent=action.value;
-  else next.status=action.type==="reopen"?0:-1;
+  else if(action.type==="complete"){
+    // A repeat keeps future entries available. Its selected date is marked on
+    // the projected entry while the durable completion awaits confirmation.
+    if(!(row.repeatFlag||row.recurrence?.repeatFlag))next.status=2;
+  }else next.status=["reopen","undo-complete"].includes(action.type)?0:-1;
   if(row.ticktickSnapshot){
     const raw={...row.ticktickSnapshot};
     if(action.type==="tags")raw.tags=next.tags;
@@ -58,6 +167,7 @@ async function applyExtra(calendar,items,input,hooks={}){
       const record=calendar.tasks[id];
       if(!record||record.deleted||record.seriesEditPending||![-1,0,2].includes(record.status))
         throw Error("This task is unavailable or waiting to sync.");
+      if(isNote(record) && changingStatus(action.type))throw Error("Notes have no completion status.");
       if(metadataApplied(record,action)){result.unchanged+=rows.length;continue;}
       const rule=record.repeatFlag||record.recurrence?.repeatFlag||"",series=!!rule;
       if(action.type==="abandon" && record.status!==0){result.unchanged+=rows.length;continue;}
@@ -97,4 +207,4 @@ async function applyExtra(calendar,items,input,hooks={}){
   }catch(error){result.errors.push(error.message);}
   return result;
 }
-module.exports={applyExtra,taskTags,metadataApplied,projectedMetadata};
+module.exports={isNote,applyExtra,taskTags,metadataApplied,projectedMetadata,completionState,completionIntent,setTaskCompleted,completeTask,mountCompletion};

@@ -7,6 +7,7 @@ const os = require("node:os");
 const path = require("node:path");
 const {CalendarOutbox} = require("../calendar-outbox");
 const {projectCalendar, acknowledgedCalendarEntries} = require("../calendar-projection");
+const {seriesScopes} = require("../calendar-bulk");
 
 const minute = 60000;
 const daily = "RRULE:FREQ=DAILY";
@@ -38,6 +39,28 @@ function receipt(id,role){
 function modelRow(r,start){
   return {...source,id:r.id,pid:r.pid,start:iso(start),end:iso(start+30*minute),version:r.remoteVersion,modifiedTime:r.remoteModified};
 }
+
+test("the first open occurrence folds future into all even if it is displayed on another day",()=>{
+  const first={at:epoch(at(25)),sourceAt:epoch(at(23))};
+  const later={at:epoch(at(23)),sourceAt:epoch(at(25))};
+  assert.deepEqual(seriesScopes(source,first),["one","all"]);
+  assert.deepEqual(seriesScopes(source,later),["one","future","all"]);
+  assert.deepEqual(seriesScopes({...source,start:null,end:iso(at(23))},{at:epoch(at(23))},true),["selected","all"]);
+  assert.deepEqual(seriesScopes(source,{at:epoch(at(25))},true),["selected","future","all"]);
+  assert.deepEqual(seriesScopes({...source,start:null,end:null},first),["one","future","all"]);
+});
+
+test("the broad choice at the first occurrence shifts all dates on the original ID and preserves later overrides",t=>{
+  const {box}=setup(t);
+  box.enqueue("occurrence-move",override(25,15));
+  const [single,broad]=seriesScopes(source,{at:epoch(at(23))});
+  assert.equal(single,"one");
+  box.enqueue("series-edit",request(broad,23,{start:iso(at(23)+60*minute),end:iso(at(23)+90*minute),allDay:false}));
+  const view=projectCalendar(week,{original:source},box.list());
+  assert.deepEqual(Object.keys(view.tasks),[source.id]);
+  assert.deepEqual(view.week.days.map(d=>d.entries.map(e=>[e.id,e.start,e.end])),
+    week.days.map((_,i)=>[[source.id,i===2?675:660,i===2?705:690]]));
+});
 
 for(const scope of ["one","future"]) for(const day of [23,25]){
   test(scope+" from "+day+" stays local on drop, survives restart, and appears exactly once",t=>{
@@ -226,4 +249,133 @@ test("fresh range snapshots hide partially written server branches by checkpoint
   assert(!result.tasks.partial);
   assert.deepEqual(result.tasks.unrelated,other);
   assert.equal(result.week.days[1].entries.length,1);
+});
+
+for(const scope of ["one","future","all"]){
+  test("a verified "+scope+" edit can be dragged again on a stale range before and after the full refresh",async t=>{
+    const {box,file}=setup(t);
+    const original={...source,pid:"q"};
+    const query=request(scope,25,{start:iso(at(25)+60*minute),end:iso(at(25)+90*minute),allDay:false});
+    Object.assign(query,{pid:"q",base:original,baseTask:original});
+    const rows=[];
+    function segment(id,day,offset,flag){
+      const start=at(day)+offset*minute;
+      const record={...original,id,start:iso(start),end:iso(start+30*minute),version:id+"-v1",
+        repeatFlag:flag,recurrence:flag?{repeatFlag:flag}:undefined};
+      rows.push({id,pid:"q",remoteVersion:record.version,record});
+    }
+    const selectedId=scope==="all"?original.id:"real-branch";
+    if(scope==="all")segment(original.id,23,60,daily);
+    else{
+      segment(original.id,23,0,daily+";COUNT=2");
+      segment(selectedId,25,60,scope==="future"?daily:"");
+      if(scope==="one")segment("real-tail",26,0,daily);
+    }
+    const receipts=Object.fromEntries(rows.map(row=>[row.id,row.record]));
+    box.remote=async()=>({operation:"series-edit",id:original.id,pid:"q",branchId:selectedId,
+      tailId:scope==="one"?"real-tail":undefined,expected:rows});
+    box.enqueue("series-edit",query);
+    assert.throws(()=>box.enqueue("move",{id:original.id,pid:"q",delta:15}),/after syncing/);
+    box.start();await box.flush();box.stop();
+    const restarted=new CalendarOutbox({},{path:file});
+    assert.equal(restarted.list().length,0);
+    function rendered(){
+      return projectCalendar(week,{original},restarted.previewEntries(week.updated));
+    }
+    let grid=rendered();
+    const picked=grid.week.days[2].entries;
+    assert.deepEqual(picked.map(e=>[e.id,e.start]),[[selectedId,660]]);
+    const record=grid.tasks[selectedId];
+    assert.equal(record.version,receipts[selectedId].version);
+    assert.equal(record.seriesEditPending,undefined);
+    assert.equal(record.status,0);
+    assert.equal(grid.week.days[3].entries[0].start,scope==="one"?600:660);
+    restarted.start();
+    await restarted.reconcileSnapshot(receipts,iso(at(28)));
+    restarted.stop();
+    assert.equal(restarted.state.seriesRows,undefined);
+    assert.equal(rendered().week.days[2].entries[0].id,selectedId);
+    assert.deepEqual(restarted.previewEntries(iso(at(28))),[]);
+    if(scope==="one"){
+      restarted.enqueue("move",{id:selectedId,pid:record.pid,at:picked[0].at,start:record.start,
+        end:record.end,baseTask:record,delta:15});
+    }else{
+      const {seriesEditRequest}=require("../calendar-bulk");
+      const {calendarTaskForm}=require("../calendar-popover");
+      const calendar={tasks:grid.tasks,rawTasks:{original},plugin:{calendarTaskForm,calendarOutbox:restarted}};
+      const next=seriesEditRequest(calendar,record,picked[0],{start:iso(at(25)+75*minute),
+        end:iso(at(25)+105*minute),allDay:false},calendarTaskForm(record,grid.tasks),"all");
+      assert.equal(next.base.version,receipts[selectedId].version);
+      restarted.enqueue("series-edit",{...next,baseTask:record});
+    }
+    grid=rendered();
+    assert.equal(restarted.list()[0].req.id,selectedId);
+    assert.equal(grid.week.days[2].entries[0].start,675);
+    if(scope!=="one"){
+      const nextRow={...record,version:"after-second-drag",start:iso(Date.parse(record.start)+15*minute),
+        end:iso(Date.parse(record.end)+15*minute)};
+      restarted.remote=async(op,wire)=>{
+        assert.equal(wire.base.version,record.version);
+        return {id:record.id,operation:op,pid:"q",branchId:record.id,
+          expected:[{id:record.id,pid:"q",remoteVersion:nextRow.version,record:nextRow}]};
+      };
+      restarted.start();await restarted.flush();restarted.stop();
+      const last=rendered();
+      assert.equal(last.tasks[record.id].version,nextRow.version);
+      assert.equal(last.tasks[record.id].seriesEditPending,undefined);
+      assert.deepEqual(last.week.days[2].entries.map(e=>[e.id,e.start]),[[record.id,675]]);
+    }else{
+      const latest={...record,version:"after-single-move",start:iso(at(25)+75*minute),end:iso(at(25)+105*minute)};
+      restarted.remote=async op=>({id:record.id,pid:"q",operation:op,remoteVersion:latest.version});
+      restarted.start();await restarted.flush();restarted.stop();
+      const observed={...receipts,[record.id]:latest};
+      const keys=acknowledgedCalendarEntries(week,observed,restarted.list());
+      assert.equal(keys.length,1);
+      restarted.acknowledge(keys,observed);
+      const last=rendered();
+      assert.equal(last.tasks[record.id].version,latest.version);
+      assert.deepEqual(last.week.days[2].entries.map(e=>[e.id,e.start]),[[record.id,675]]);
+    }
+  });
+}
+
+test("an old sent split recovers every branch by real ID, even outside the refreshed range", async t=>{
+  const {box,file}=setup(t);
+  const req=request("one",25,{priority:5}), ids=["original","selected-once","rest"];
+  const expected=ids.map((id,i)=>receipt(id,["original","branch","tail"][i]));
+  box.enqueue("series-edit",req);
+  box.remote=async()=>({operation:"series-edit",id:"original",branchId:ids[1],tailId:ids[2],expected});
+  box.start();await box.flush();box.stop();
+  assert.equal(box.list()[0].status,"sent");
+  const original={...modelRow(expected[0],at(23)),repeatFlag:daily+";COUNT=2",recurrence:undefined};
+  const moved={...modelRow(expected[1],at(25)+75*minute),version:"phone-v2",pid:"q",repeatFlag:"",recurrence:undefined};
+  const reads=[];
+  let offline=true;
+  const r=new CalendarOutbox({},{path:file,remote:async(op,wire)=>{
+    assert.equal(op,"inspect");
+    assert.equal(wire.calendarRecord,true);
+    reads.push(wire.id);
+    if(wire.id===ids[1] && offline)throw Error("offline");
+    if(wire.id===ids[2])throw Error("Task not found in TickTick.");
+    const record=wire.id===ids[0]?original:moved;
+    return {id:record.id,pid:record.pid,version:record.version,status:record.status,record};
+  }});
+  r.start();
+  try{
+    await r.reconcileSnapshot({original});
+    assert.equal(r.list()[0].status,"sent");
+    assert.equal(r.state.seriesRows,undefined);
+    offline=false;
+    await r.reconcileSnapshot({original,[ids[1]]:{id:ids[1],version:"older-local"}});
+    assert.deepEqual(reads,[ids[0],ids[1],...ids]);
+    assert.deepEqual(r.list(),[]);
+    const projected=projectCalendar(week,{original:source},r.previewEntries(week.updated));
+    assert.deepEqual(projected.week.days[2].entries.map(e=>[e.id,e.start]),[[ids[1],675]]);
+    assert.equal(projected.tasks[ids[1]].version,"phone-v2");
+    assert.equal(projected.tasks[ids[2]],undefined);
+    r.enqueue("move",{id:ids[1],pid:moved.pid,at:epoch(at(25)+75*minute),delta:15,start:moved.start,end:moved.end,baseTask:moved});
+    r.stop();
+    const reloaded=new CalendarOutbox({},{path:file});
+    assert.equal(projectCalendar(week,{original:source},reloaded.previewEntries()).week.days[2].entries[0].start,690);
+  }finally{r.stop();}
 });

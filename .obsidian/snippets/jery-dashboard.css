@@ -100,15 +100,16 @@
 
 .jery-overview .ov-grid {
   container-type:inline-size;
-  align-items:stretch;grid-auto-rows:1fr;
+  align-items:stretch;grid-auto-rows:auto;
   grid-template-columns:repeat(12,minmax(0,1fr));gap:.8rem;
 }
 .jery-overview .ov-grid>.dash-card {grid-column:span 4;align-items:flex-start}
 .jery-overview .ov-grid>.dash-card:nth-child(1) {grid-column:span 8}
-.jery-overview .ov-grid>.dash-card:nth-child(2) {grid-column:span 4}
+.jery-overview .ov-grid>.dash-card:nth-child(2) {grid-column:span 4;align-self:start}
 .jery-overview .ov-grid>.dash-card:nth-child(3) {grid-column:span 5}
 .jery-overview .ov-grid>.dash-card:nth-child(4) {grid-column:span 5;display:block}
 .jery-overview .ov-grid>.dash-card:nth-child(5) {grid-column:span 2}
+.jery-overview .ov-grid a.ov-retake {--task-border:var(--tone)}
 .jery-overview .ov-grid h3,.jery-overview .ov-week h3 {margin:0 0 .45rem}
 .jery-overview .ov-grid p {margin:.2rem 0;line-height:1.35}
 .jery-overview .ov-grid footer {padding-top:.55rem}

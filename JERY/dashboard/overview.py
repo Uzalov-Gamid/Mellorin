@@ -6,15 +6,10 @@ import re
 
 from .local_settings import VAULT, PROJECT_KEY, PROJECT_NAME
 from .task_cards import task
-from .widgets import card, grid, link, note
+from .widgets import card, grid, note
 
 
 VIEWS = 'JERY/dashboard/views/'
-
-
-def local_card(label, **destination):
-    query = urlencode({'vault': VAULT.name, **destination})
-    return link('obsidian://jery-dashboard?' + query, label)
 
 
 def task_list(links, label, visible_rows=3):
@@ -34,7 +29,7 @@ def today_card(now, entries, tasks):
 
 def subscriptions(registry, today):
     dated = []
-    past = False
+    needs_review = False
     for line in registry.splitlines():
         if not line.startswith('|') or '~~' in line:
             continue
@@ -43,21 +38,26 @@ def subscriptions(registry, today):
         field = cells[2]
         match = re.search(r'(?:следующая оплата\s*|истекает\s*|^)(\d{2}\.\d{2}\.\d{4})',field,re.I)
         if not match: continue
-        date = datetime.strptime(match[1],'%d.%m.%Y').date()
+        try:
+            date = datetime.strptime(match[1], '%d.%m.%Y').date()
+        except ValueError:
+            needs_review = True
+            continue
         if date < today:
-            past = True
+            needs_review = True
         else:
             label = 'Paid through' if 'истекает' in field.lower() else 'Payment due'
             dated.append((date, cells[0], cells[1], label))
-    if past:
-        return '<p>Upcoming billing dates need checking.</p>'
+    warning = '<p>Upcoming billing dates need checking.</p>' if needs_review else ''
     if dated:
         date, name, amount, label = min(dated)
-        return f'<p>{escape(name)} · {escape(amount)}<br>{label} {date:%d.%m.%Y}</p>'
-    return ''
+        return f'<p>{escape(name)} · {escape(amount)}<br>{label} {date:%d.%m.%Y}</p>' + warning
+    return warning
 
 
-def finance_card(registry, today, monthly):
+def finance_card(registry, today):
+    planned = re.search(r'≈\s*([0-9][0-9 \u00a0\u202f]*)\s*₽/мес', registry)
+    monthly = '≈ ' + planned[1].strip() if planned else ''
     balances = {}
     for label, value in re.findall(r'^\|\s*(Наличными|На карте|Накоплено)\s*\|\s*(\d[\d \u00a0\u202f]*)₽\s*\|$', registry, re.M):
         balances[label] = int(''.join(value.split()))
@@ -138,13 +138,22 @@ def day_timeline(now, gaps, model):
             + f'<div class="ov-time-key">{labels}</div>')
 
 
-def overview(now, gaps, free, window, window_label, model, tasks, assigned, registry, monthly):
-    focus = today_card(now, model['week']['days'][0]['entries'], tasks)
-    window_text = f'{escape(window)} · {window_label}' if gaps else 'No free time left today.'
-    available = card('Time', f'<div class="ov-amount">{free} <small>until midnight</small></div>'
-                     + day_timeline(now, gaps, model) + f'<p>{window_text}</p><p class="ov-prayers">Prayers · —</p>', shade='mint')
+def retake_row(retake, details):
+    query = urlencode({'vault': VAULT.name, 'jeryRetake': retake['path']})
+    url = escape('obsidian://jery-dashboard?' + query, quote=True)
+    metadata = []
+    score, target = details.get('score'), details.get('target')
+    if score is not None and target is not None:
+        metadata.append(f'{score} / {target} points')
+    count = str(details.get('examTasks', '')).strip()
+    if count.isdecimal():
+        metadata.append(f"{count} exam problem{'s' if int(count) != 1 else ''}")
+    detail = f'<small class="jd-task-meta">{escape(" · ".join(metadata))}</small>' if metadata else ''
+    return (f'<a class="jd-task-row ov-retake" href="{url}">'
+            f'<span class="jd-task-title">{escape(retake["label"])}</span>{detail}</a>')
 
-    college = model['sections']['Колледж']
+
+def study_card(now, college, retakes, tasks):
     exams = []
     for item in college:
         tick = item.get('tick') or {}
@@ -157,12 +166,23 @@ def overview(now, gaps, free, window, window_label, model, tasks, assigned, regi
     if exams:
         links = ''.join(task(tasks[task_id]) for _, task_id in sorted(exams))
         school = '<small class="ov-kicker">College · upcoming assessments</small>' + task_list(links, 'Upcoming assessments')
-    elif model['retakes']:
-        retake = model['retakes'][0]
-        school = '<small class="ov-kicker">Retake preparation</small>'+local_card(retake['label'], jeryRetake=retake['path'])
+    elif retakes:
+        details_by_path = {link['path']: item for item in college if item['kind'] == 'Пересдача'
+                           for link in item.get('links', []) if link.get('path')}
+        links = ''.join(retake_row(retake, details_by_path.get(retake['path'], {})) for retake in retakes)
+        school = '<small class="ov-kicker">Retake preparation</small>' + task_list(links, 'Retake preparation')
     else:
         school = '<p>No upcoming assessments.</p>'
-    study = card('Study & Projects', school, shade='lilac')
+    return card('Study & Projects', school, shade='lilac')
+
+
+def overview(now, gaps, free, window, window_label, model, tasks, assigned, registry):
+    focus = today_card(now, model['week']['days'][0]['entries'], tasks)
+    window_text = f'{escape(window)} · {window_label}' if gaps else 'No free time left today.'
+    available = card('Time', f'<div class="ov-amount">{free} <small>until midnight</small></div>'
+                     + day_timeline(now, gaps, model) + f'<p>{window_text}</p><p class="ov-prayers">Prayers · —</p>', shade='mint')
+
+    study = study_card(now, model['sections']['Колледж'], model['retakes'], tasks)
 
     sections = model['sections']
     arabic = sections['Арабский'][0]
@@ -205,5 +225,5 @@ def overview(now, gaps, free, window, window_label, model, tasks, assigned, regi
     project_work = 'Assigned to me on GitHub · '+str(assigned) if assigned is not None else 'GitHub unavailable'
     areas.append(area(PROJECT_NAME,PROJECT_KEY,project_work))
     learning = card('Learning Tracks', '<div class="ov-areas">'+''.join(areas)+'</div>', shade='mint')
-    finance = finance_card(registry, now.date(), monthly)
+    finance = finance_card(registry, now.date())
     return grid([focus, study, learning, available, finance], 'ov-grid')

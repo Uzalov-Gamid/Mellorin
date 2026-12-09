@@ -4,7 +4,7 @@ const {practiceApp}=require("./english-practice.js");
 const {invalidReadingInput}=require("./reading.js");
 const {execFile} = require("child_process");
 const path = require("path");
-const {readRules,renderChat,clearChat,conversation}=require("./listening-chat.js");
+const {readRules,renderChat,clearChat,conversation,lessonVocabulary,mergeVocabulary}=require("./listening-chat.js");
 const CONFIG = "JERY/dashboard/listening-lesson.json";
 const TOPICS = "JERY/dashboard/listening-topics.json";
 const DICTIONARY = "Learning/English/vocabulary/mywords-list.md";
@@ -293,10 +293,10 @@ function checkWithJery(vault, payload) {
           if (payload.kind === "words" && !payload.selected.every(w =>
             result.words.some(x=>normalize(x.word)===normalize(w) && x.meaning?.trim()))) throw Error("missing translation");
           if(payload.kind==="words"){
-            const selected=new Set(payload.selected.map(normalize)),seen=new Set();
+            const seen=new Set();
             result.words=result.words.filter(entry=>{
               const word=normalize(entry.word);
-              if(seen.has(word) || (!payload.passages?.length&&!selected.has(word)))return false;
+              if(seen.has(word))return false;
               seen.add(word);return true;
             });
           }
@@ -328,10 +328,10 @@ function addWords(raw, words, source, date) {
   return rows.join("\n")+"\n";
 }
 
-async function saveResult(vault, s) {
+async function saveResult(vault, s, vocabulary = []) {
   const l = s.lesson, basename = s.date+"-"+l.title.toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/-$/,"")+"-"+s.id.slice(0,8);
   const file = "Learning/English/listening/"+basename+".md";
-  const words = s.gloss?.words || [];
+  const words = mergeVocabulary(s.checked?.words, s.gloss?.words, s.review?.words, vocabulary);
   let n=0;
   const script=l.script.map(p=>"**"+p.name+"** "+p.sentences.map(t=>t+superscript(++n)).join(" ")).join("\n\n");
   const metadata = ["---","subject: english","skill: listening","created: "+s.date,
@@ -634,7 +634,7 @@ module.exports = ({btn, day, Notice, requestUrl, setIcon, review=checkWithJery})
           if(s.practiceOnly){
             clearConversation();s=null;store();returnToMaterials();new Notice("Practice finished.");return;
           }
-          await saveResult(app.vault,s);
+          await saveResult(app.vault,s,await lessonVocabulary(app,s));
           s.resultSaved=true;persist();
         }
         if(closeTask && s.task)await links.finish(s.task,s.id);
@@ -703,7 +703,7 @@ module.exports = ({btn, day, Notice, requestUrl, setIcon, review=checkWithJery})
         }
         const testDraft=sandbox.loadLocalStorage(slotFor(selected,sandbox));
         practiceMenu(controls,testDraft,()=>start(true),setIcon,btn).disabled=busy;
-        btn(controls,busy?"Loading…":s?"Continue lesson":"Start lesson",()=>start(false),"mod-cta lesson-start").disabled=busy;
+        btn(controls,busy?"Loading…":s?"Continue":"Start",()=>start(false),"mod-cta lesson-start").disabled=busy;
         if(last?.feedback&&(last.source?lessonNumber(last.source)===lessonNumber(topic.source):last.title===topic.title)){const result=el.createEl("details");result.createEl("summary",{text:"JERY’s summary · "+last.title+" · "+last.date});result.createEl("p",{text:last.feedback});}
         return;
       }
@@ -846,7 +846,7 @@ module.exports = ({btn, day, Notice, requestUrl, setIcon, review=checkWithJery})
         }[kind]||[obj.title,"Lesson materials"];
         if(!workspace.active(v&&!v.completed)){
           const controls=lessonIntro(detail,title,description,renderDetail);
-          btn(controls,v&&!v.completed?"Continue lesson":v?"Start a new lesson":"Start lesson",()=>{
+          btn(controls,v&&!v.completed?"Continue":"Start",()=>{
             const draft=get();
             if(!draft||draft.completed)app.saveLocalStorage(key,{id:crypto.randomUUID()});
             workspace.enter();

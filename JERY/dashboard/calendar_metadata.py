@@ -1,15 +1,21 @@
 """Change task metadata through the authorized TickTick client and verify by ID."""
+from datetime import datetime
 import hashlib
 import json
 import uuid
 
-from .calendar_edit import locate, verified_result, write_json
+from .calendar_edit import locate, verified_result, version, write_json
 
 
 def tags(values):
     if not isinstance(values, list) or any(not isinstance(t, str) or not t.strip() or "," in t for t in values):
         raise ValueError("Invalid tag name.")
     return list(dict.fromkeys(t.strip() for t in values))
+
+
+def anchor(task):
+    value = task.get("startDate") or task.get("dueDate")
+    return int(datetime.fromisoformat(value).timestamp()) if value else None
 
 
 def checked_parent(read, pid, child_id, parent_id):
@@ -29,7 +35,7 @@ def checked_parent(read, pid, child_id, parent_id):
 def edit_metadata(req, read, store):
     rid, pid, action = req["id"], req["pid"], req["action"]
     kind = action.get("type")
-    if kind not in {"tags", "parent", "abandon", "reopen"}:
+    if kind not in {"tags", "parent", "abandon", "reopen", "complete", "undo-complete"}:
         raise ValueError("Invalid task action.")
     key = str(uuid.UUID(req["request"]))
     receipt = store / ("metadata-" + key + ".json")
@@ -44,6 +50,8 @@ def edit_metadata(req, read, store):
     current_pid = row["projectId"]
     if row.get("deleted") or row.get("id") != rid:
         raise ValueError("The task is unavailable.")
+    if row.get("kind") == "NOTE" and kind in ("complete", "undo-complete", "abandon", "reopen"):
+        raise ValueError("Conflict: notes have no completion status.")
     flag = row.get("repeatFlag") or ""
     if flag != req.get("rule", "") or flag and req.get("series") is not True:
         raise ValueError("The task changed in TickTick. Check its occurrences.")
@@ -55,7 +63,86 @@ def edit_metadata(req, read, store):
             raise ValueError("The task changed in TickTick. Check its status.")
 
     check_state(row)
-    if kind == "tags":
+    if kind == "complete":
+        if (req.get("confirmedId") != rid or before.get("status") != 0
+                or row.get("title") != before.get("title") or current_pid != pid):
+            raise ValueError("Confirm completion of the selected task.")
+        at = action["at"]
+        if flag and (type(at) is not int or at <= 0):
+            raise ValueError("Choose the current occurrence in TickTick.")
+        # TickTick completes the live ID, never a forecast. An interrupted repeat
+        # must not be sent again, even if a cached read still shows the old date.
+        finished = row.get("status") == 2 and anchor(row) == at
+        if flag and old_receipt.get("accepted") and row.get("status") == 0 and anchor(row) != at:
+            finished = True
+        if not finished:
+            if anchor(row) != at or row.get("status") != 0:
+                raise ValueError("Conflict: the selected task or occurrence changed in TickTick.")
+            if old_receipt:
+                raise ValueError("Conflict: verify the previous completion in TickTick.")
+            project = read("project", "data", current_pid)
+            if row.get("childIds") or any(t.get("parentId") == rid and not t.get("deleted")
+                                           for t in project.get("tasks", [])):
+                raise ValueError("Open in TickTick: this task has subtasks.")
+            # The project lookup may have taken time. Recheck the live occurrence
+            # immediately before issuing TickTick's ID-only completion command.
+            latest = read("task", "get", current_pid, rid)
+            if (latest.get("id") != rid or latest.get("projectId") != pid or latest.get("deleted")
+                    or latest.get("status") != 0 or latest.get("kind") == "NOTE" or latest.get("title") != before["title"]
+                    or (latest.get("repeatFlag") or "") != flag or anchor(latest) != at or latest.get("childIds")):
+                raise ValueError("Conflict: the selected task or occurrence changed in TickTick.")
+            write_json(receipt, {"fingerprint": fingerprint, "before": latest})
+            read("task", "complete", current_pid, rid)
+            write_json(receipt, {"fingerprint": fingerprint, "accepted": True})
+            row = locate(read, rid, current_pid)
+            if row.get("deleted") or not (row.get("status") == 2 or flag and row.get("status") == 0 and anchor(row) != at):
+                raise ValueError("Conflict: TickTick did not confirm the completion.")
+        result = verified_result(row, "metadata")
+        write_json(receipt, {"fingerprint": fingerprint, "result": result, "completedOccurrence": at,
+                             "completedTime": row.get("completedTime")})
+        return result
+
+    if kind == "undo-complete":
+        if (req.get("confirmedId") != rid or before.get("status") != 2 or "at" not in action
+                or current_pid != pid or row.get("title") != before.get("title")):
+            raise ValueError("Confirm reopening the selected occurrence.")
+        at = action["at"]
+        if (at is not None and type(at) is not int) or (flag and at is None):
+            raise ValueError("Check the occurrence time.")
+        if anchor(row) != at:
+            if flag:
+                raise ValueError("Open in TickTick: the recurring task has advanced beyond this occurrence.")
+            raise ValueError("Conflict: the task date changed in TickTick.")
+        if row.get("status") not in (0, 2):
+            raise ValueError("Conflict: the task status changed in TickTick.")
+        def matches(task):
+            return (task.get("id") == rid and task.get("projectId") == pid and not task.get("deleted")
+                    and task.get("status") == 0 and task.get("title") == before["title"]
+                    and anchor(task) == at and (task.get("repeatFlag") or "") == flag)
+        if not matches(row):
+            prior = action.get("completionRequest")
+            if prior:
+                previous = store / ("metadata-" + str(uuid.UUID(prior)) + ".json")
+                saved = json.loads(previous.read_text()) if previous.exists() else {}
+                completed = saved.get("result", {})
+                if (completed.get("id") != rid or completed.get("remoteVersion") != version(row)
+                        or saved.get("completedOccurrence", at) != at
+                        or "completedTime" in saved and saved["completedTime"] != row.get("completedTime")):
+                    raise ValueError("Conflict: completion changed in TickTick before it could be undone.")
+            elif "completedTime" in before and row.get("completedTime") != before["completedTime"]:
+                raise ValueError("Conflict: the task completion time changed in TickTick.")
+            if old_receipt and version(old_receipt["before"]) != version(row):
+                raise ValueError("Conflict: the completed task changed after the first attempt to reopen it.")
+            project = read("project", "data", pid)
+            if row.get("childIds") or any(t.get("parentId") == rid and not t.get("deleted")
+                                         for t in project.get("tasks", [])):
+                raise ValueError("Open in TickTick: this task has subtasks.")
+            latest = read("task", "get", pid, rid)
+            if (latest.get("deleted") or version(latest) != version(row)
+                    or latest.get("completedTime") != row.get("completedTime")):
+                raise ValueError("Conflict: the completed occurrence changed in TickTick.")
+        args.append("--status=0")
+    elif kind == "tags":
         add, remove = tags(action.get("add", [])), tags(action.get("remove", []))
         if set(add).intersection(remove):
             raise ValueError("Invalid tag change.")

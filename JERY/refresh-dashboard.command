@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Refresh the TickTick snapshot embedded in dashboard.md. Run on request."""
+import fcntl
 import json
 import os
 import re
@@ -15,12 +16,20 @@ from zoneinfo import ZoneInfo
 
 
 import sys
+# Linux installs dashboard dependencies in its user virtual environment.
+if sys.platform.startswith("linux"):
+    environment = Path.home() / ".local/share/jery-python"
+    if (environment / "bin/python").is_file() and Path(sys.prefix) != environment:
+        os.execv(environment / "bin/python", [str(environment / "bin/python"), *sys.argv])
 sys.dont_write_bytecode = True
 from dashboard.local_settings import setting, executable, local_path, ZONE
 from dashboard.occurrences import local, occurrences
 from dashboard.task_cards import catalogue, schedule, task as task_link
 from dashboard.ticktick_tasks import current_task_rows
+from dashboard.calendar_history import DESKTOP, desktop_inbox
+from dashboard.calendar_extras import read_calendar_extras
 from dashboard.widgets import widget_sections
+from dashboard.overview import finance_card
 from dashboard import study, calendar_plan, college_schedule, sync_history, sleep as sleep_log
 
 ROOT = Path(__file__).resolve().parent
@@ -32,16 +41,19 @@ DAY = timedelta(days=1)
 WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 
 
-def read_cli(*args):
+def read_cli(*args, optional=False):
     # TickTick requires the task ID both in the URL and in the update body.
     if args[:2] == ("task","update") and "--id" not in args[3:]:
         args = (*args, "--id", args[2])
     command = [CLI, *args, "--json"]
+    writes = args[:2] in {("task", op) for op in ("update","create","delete","move","complete")} or args[:3] in {("project","column","create"), ("project","column","update")}
     for attempt in range(2):
-        result = subprocess.run(command, capture_output=True, text=True, timeout=45)
+        result = subprocess.run(command, capture_output=True, text=True, timeout=8 if optional else 45)
         if result.returncode == 0:
+            if args[:2] == ('task', 'complete'):
+                return None  # The CLI returns plain text on success.
             return json.loads(result.stdout)
-        if attempt == 0 and args[:2] not in {('task', 'update'), ('task','create'), ('task','delete'), ('task','move')} and "429" in result.stderr:
+        if not optional and attempt == 0 and not writes and "429" in result.stderr:
             sleep(60)
             continue
         result.check_returncode()
@@ -78,34 +90,91 @@ def free_intervals(start, end, occupied):
         yield cursor, end
 
 
-def calendar(now, list_colors=None, pickers=None):
+def optional_catalogue(*args):
+    try:
+        return read_cli(*args, optional=True)
+    except (subprocess.SubprocessError, OSError, ValueError):
+        return None
+
+
+def read_inbox(projects):
+    inboxes = {pid for pid in projects if re.fullmatch(r"inbox\d+", pid)}
+    if not inboxes and projects and DESKTOP.is_file():
+        # A project may be shared by multiple locally stored accounts. Only the
+        # service's explicit self marker identifies the current CLI account.
+        members = optional_catalogue("project", "members", next(iter(projects)))
+        members = members if isinstance(members, list) else []
+        names = {m["username"] for m in members if isinstance(m, dict) and m.get("self") is True
+                 and isinstance(m.get("username"), str) and m["username"]}
+        if len(names) == 1:
+            candidate = desktop_inbox(names.pop())
+            if candidate:
+                inboxes.add(candidate)
+    if not inboxes:
+        rows = optional_catalogue("task", "filter", "--status", "0")
+        rows = rows if isinstance(rows, list) else []
+        inboxes = {r["projectId"] for r in rows if isinstance(r, dict) and not r.get("deleted")
+                   and re.fullmatch(r"inbox\d+", str(r.get("projectId") or ""))}
+    if len(inboxes) != 1:
+        return None, None
+    inbox = inboxes.pop()
+    result = optional_catalogue("project", "data", inbox)
+    return inbox, result if isinstance(result, dict) and isinstance(result.get("tasks"), list) else None
+
+
+def catalogue_labels(rows, key):
+    return {r[key]: r.get("label") or r["name"] for r in (rows if isinstance(rows, list) else [])
+            if isinstance(r, dict) and isinstance(r.get(key), str) and r[key]
+            and isinstance(r.get("label") or r.get("name"), str)}
+
+
+def calendar(now, list_colors=None, pickers=None, *, day_count=7):
     today = now.date()
-    last_day = today + timedelta(days=6)
+    last_day = today + timedelta(days=day_count-1)
     start, end = midnight(today), midnight(last_day + DAY)
     project_list = read_cli("project", "list")
     colors = {p['id']:p['color'] for p in project_list if re.fullmatch(r'#[0-9a-fA-F]{6}', p.get('color') or '')}
     if list_colors is not None:
         list_colors.update(colors)
     projects = {p["id"]: p["name"] for p in project_list}
-    def project_tasks(pid):
-        return read_cli("project", "data", pid)["tasks"]
+    def project_data(pid):
+        return read_cli("project", "data", pid)
 
+    regular = [pid for pid in projects if not re.fullmatch(r"inbox\d+", pid)]
     with ThreadPoolExecutor(max_workers=5) as pool:
+        inbox_result = pool.submit(read_inbox, projects)
         if pickers is not None:
-            folders = pool.submit(read_cli, "project", "group", "list")
-            tags = pool.submit(read_cli, "tag", "list")
-        groups = list(pool.map(project_tasks, projects))
+            folders = pool.submit(optional_catalogue, "project", "group", "list")
+            tags = pool.submit(optional_catalogue, "tag", "list")
+        data = dict(zip(regular, pool.map(project_data, regular)))
+        try:
+            inbox, result = inbox_result.result()
+        except (OSError, ValueError, subprocess.SubprocessError):
+            inbox, result = None, None
+        if inbox:
+            projects.setdefault(inbox, "Inbox")
+            if result is not None:
+                data[inbox] = result
         if pickers is not None:
+            pickers["inbox"] = inbox
+            pickers["inboxComplete"] = result is not None
+            def ordered(rows):
+                return sorted((r for r in (rows or []) if isinstance(r, dict)), key=lambda r: r.get("sortOrder") or 0)
+            def view_modes(rows):
+                modes = {"list": "list", "kanban": "board", "timeline": "timeline"}
+                return {r["id"]: modes[r["viewMode"]] for r in rows if r.get("id") and r.get("viewMode") in modes}
+            groups = [g for g in ordered(folders.result()) if isinstance(g.get("id"), str) and g["id"]]
+            pickers["sections"] = {pid: catalogue_labels(ordered(row.get("columns")), "id") for pid, row in data.items()}
+            pickers["listViews"] = view_modes(project_list)
+            pickers["folderViews"] = view_modes(groups)
+            pickers["projectOrder"] = [p["id"] for p in ordered(project_list)]
+            pickers["folderOrder"] = [g["id"] for g in groups]
             pickers["projectFolders"] = {p["id"]: p["groupId"] for p in project_list if p.get("groupId")}
-            # A missing optional catalogue still permits calendar/task sync.
-            for key, future, field in (("folders", folders, "id"), ("tags", tags, "name")):
-                try:
-                    pickers[key] = {r[field]: r.get("label") or r["name"] for r in future.result()}
-                except (subprocess.SubprocessError, OSError, ValueError, KeyError):
-                    pickers[key] = {}
+            pickers["folders"] = catalogue_labels(groups, "id")
+            pickers["tags"] = catalogue_labels(tags.result(), "name")
     dated = read_cli("task", "filter", "--start-date", (today-DAY).isoformat(),
                      "--end-date", (last_day+2*DAY).isoformat(), "--status", "0,2")
-    tasks = current_task_rows(dict(zip(projects, groups)), dated)
+    tasks = current_task_rows({pid: result["tasks"] for pid, result in data.items()}, dated)
     for task in tasks.values():
         task["listColor"] = colors.get(task["projectId"], "")
     events = [event for task in tasks.values() for event in occurrences(task, start, end)]
@@ -151,9 +220,9 @@ def day_data(now, day, projects, events):
     return finish, left, day_events, timed, gaps
 
 
-def week_grid(first, now, projects, events, colors):
+def week_grid(first, now, projects, events, colors, day_count=7):
     days = []
-    for offset in range(7):
+    for offset in range(day_count):
         day = first + DAY * offset
         begin = midnight(day)
         finish, _, rows, timed, gaps = day_data(now, day, projects, events)
@@ -172,11 +241,11 @@ def week_grid(first, now, projects, events, colors):
     return dict(days=days, colors=colors, projects=projects, updated=now.isoformat())
 
 
-def read_week(start):
+def read_week(start, day_count=7):
     first = datetime.strptime(start, "%Y-%m-%d").date()
     colors = {}
-    projects, tasks, events, _ = calendar(midnight(first), colors)
-    week = week_grid(first, datetime.now(MOSCOW).replace(second=0,microsecond=0), projects, events, colors)
+    projects, tasks, events, _ = calendar(midnight(first), colors, day_count=day_count)
+    week = week_grid(first, datetime.now(MOSCOW), projects, events, colors, day_count)
     scheduled = {row["id"]: row for _,_,row in events}
     week["tasks"] = catalogue(scheduled, projects, events, {"sections": {}})
     return week
@@ -202,7 +271,7 @@ def forecast_occurrences(row, start, end):
     yield from occurrences(row, start, end)
 
 
-def from_snapshot(start, sleep_only=False):
+def from_snapshot(start, sleep_only=False, day_count=7):
     model = json.loads(study.MODEL.read_text())
     first = datetime.strptime(start, "%Y-%m-%d").date()
     rows = list(snapshot_rows(model))
@@ -213,21 +282,67 @@ def from_snapshot(start, sleep_only=False):
         return sleep_log.sleep_week(first, now, saved, forecast_occurrences)
     saved_week = model['week']
     saved_days = {d['date']: d for d in saved_week['days']}
-    events = [event for row in rows for event in forecast_occurrences(row, midnight(first), midnight(first+7*DAY))]
+    events = [event for row in rows for event in forecast_occurrences(row, midnight(first), midnight(first+day_count*DAY))]
     events.sort(key=lambda e: (e[0], e[1], e[2]['title']))
-    week = week_grid(first, now, saved_week['projects'], events, saved_week['colors'])
+    week = week_grid(first, now, saved_week['projects'], events, saved_week['colors'], day_count)
     for i, d in enumerate(week['days']):
         if d['date'] in saved_days:
             week['days'][i] = saved_days[d['date']]
         else:
             d.update(forecast=True, gaps=[])
     week['updated'] = model['updated']
-    # Return only occurrence-specific labels. Shared descriptions stay in the catalogue.
-    labels = {}
+    # Resolve each visible ID against the same snapshot used for its dates. A
+    # newly split branch may not exist in the renderer's previous catalogue.
+    ids = {e["id"] for d in week["days"] for e in d["entries"]}
+    tasks = {rid: {**model["tasks"][rid], "occurrences": dict(model["tasks"][rid].get("occurrences", {}))}
+             for rid in ids}
     for at, _, row in events:
-        labels.setdefault(row['id'], {})[str(int(at.timestamp()))] = schedule(row, at)
-    return {**week, 'occurrenceLabels': labels}
+        if row["id"] in tasks:
+            tasks[row["id"]]["occurrences"][str(int(at.timestamp()))] = schedule(row, at)
+    return {**week, "tasks": tasks}
 
+
+def historical_preview(start, day_count=7):
+    from dashboard.calendar_history import desktop_rows, completed_rows
+
+    model = json.loads(study.MODEL.read_text())
+    first = datetime.strptime(start, "%Y-%m-%d").date()
+    begin, end = midnight(first), midnight(first+day_count*DAY)
+    source = model["week"]
+    projects, colors = source["projects"], source["colors"]
+    cache = local_path("paths.completedCache", "JERY/dashboard/.local/completed-history.json")
+    events, verified, records = {}, set(), {}
+    # Reconstruct only explicitly dated rows. Today's recurrence rule does not
+    # prove that a historic occurrence was still scheduled on the same day.
+    for rows, confirmed in ((completed_rows(projects, cache), False),
+                            (desktop_rows(projects, begin, end), False),
+                            (snapshot_rows(model), True)):
+        for row in rows:
+            try:
+                for left, right, _ in occurrences({**row, "repeatFlag": None}, begin, end):
+                    key = (row["id"], str(int(left.timestamp())))
+                    events[key] = (left, right, row)
+                    if confirmed:
+                        records[row["id"]] = model["tasks"][row["id"]]
+                        verified.add(key)
+                    else:
+                        records[row["id"]] = dict(id=row["id"], pid=row["projectId"], title=row["title"],
+                            start=row.get("startDate") or row.get("dueDate"), end=row.get("dueDate"),
+                            status=row["status"], priority=row.get("priority") or 0, body=row.get("content") or "",
+                            project=projects.get(row["projectId"], "Inbox"), historyOnly=True,
+                            schedule=schedule(row), allDay=bool(row.get("isAllDay")), occurrences={})
+            except (TypeError, ValueError, KeyError):
+                continue
+    ordered = sorted(events.values(), key=lambda event:(event[0], event[1], event[2]["title"]))
+    week = week_grid(first, datetime.now(MOSCOW), projects, ordered, colors, day_count)
+    for day in week["days"]:
+        day.update(historyPreview=True, gaps=[])
+        for entry in day["entries"]:
+            key = entry["id"], entry["at"]
+            if key not in verified:
+                entry["historyOnly"] = True
+                entry["completed"] = events[key][2].get("status") == 2
+    return {**week, "tasks": records}
 
 def report(now):
     today = now.date()
@@ -389,6 +504,7 @@ def report(now):
     model["tasks"] = catalogue(tasks, projects, events, model)
     model["calendarSchema"] = 1
     model["calendarPickers"] = pickers
+    model.update(read_calendar_extras(pickers.get("inbox"), cache_dir=ROOT / "dashboard/.local/calendar-extras"))
     model["week"] = week_grid(today, now, projects, events, list_colors)
     model["planner"]=dict(candidates=calendar_plan.candidates(tasks,projects),
         windows={d["date"]:calendar_plan.windows(datetime.fromisoformat(d["date"]).date(),now,projects,events,day_data)
@@ -418,8 +534,42 @@ def write_snapshot(path, content):
     os.replace(out.name, path)
 
 
+# Generated Balance contains no nested sections. Restrict replacement to the
+# Overview heading so a local refresh preserves every other byte of the snapshot.
+OVERVIEW = re.compile(r"^## Overview\r?\n.*?(?=^## |\Z)", re.M | re.S)
+BALANCE = re.compile(r'<section class="dash-card shade-finance"><h3>Balance</h3>(?:(?!</?section\b).)*</section>', re.S)
+
+
+def write_dashboard(today, content=None):
+    """Update an existing Balance, or publish a complete snapshot with the latest balance."""
+    snapshot = ROOT / "dashboard-week.md"
+    registry = ROOT.parent / "Me/subscriptions.md"
+    local = ROOT / "dashboard/.local"
+    local.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with (local / "dashboard-week.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        local_only = content is None
+        if local_only:
+            if not snapshot.is_file() or not registry.is_file():
+                return False
+            content = snapshot.read_bytes().decode("utf-8")
+        overview = OVERVIEW.search(content)
+        balance = BALANCE.search(content, *overview.span()) if overview else None
+        if balance and registry.is_file():
+            updated = finance_card(registry.read_text(encoding="utf-8"), today)
+            if local_only and updated == balance[0]:
+                return False
+            content = content[:balance.start()] + updated + content[balance.end():]
+        elif local_only:
+            return False
+        write_snapshot(snapshot, content)
+        return True
+
+
 def run():
-    if len(sys.argv)==3 and sys.argv[1]=="plan-book":
+    if sys.argv[1:] == ["finance"]:
+        print(json.dumps({"updated": write_dashboard(datetime.now(MOSCOW).date())}))
+    elif len(sys.argv)==3 and sys.argv[1]=="plan-book":
         try: result=calendar_plan.book(json.loads(sys.argv[2]),calendar,day_data,read_cli,MOSCOW)
         except (ValueError,KeyError,subprocess.SubprocessError,OSError) as exc:
             sys.exit(str(exc) if isinstance(exc,ValueError) else "TickTick did not confirm the time. Refresh the calendar.")
@@ -430,6 +580,13 @@ def run():
             result = complete_lesson(json.loads(sys.argv[2]), read_cli, CLI, MOSCOW)
         except (ValueError, KeyError, subprocess.SubprocessError, OSError) as exc:
             sys.exit(str(exc) if isinstance(exc, ValueError) else "TickTick did not confirm completion. You can retry.")
+        print(json.dumps(result, ensure_ascii=False))
+    elif len(sys.argv)==3 and sys.argv[1]=="calendar-board":
+        from dashboard.calendar_board import board_action
+        try:
+            result = board_action(json.loads(sys.argv[2]), read_cli)
+        except (ValueError, KeyError, subprocess.SubprocessError, OSError) as exc:
+            sys.exit(str(exc) if isinstance(exc, ValueError) else "TickTick could not confirm the board change. Retry to check its status.")
         print(json.dumps(result, ensure_ascii=False))
     elif len(sys.argv)==4 and sys.argv[1]=="calendar-edit":
         from dashboard.calendar_edit import calendar_edit
@@ -450,10 +607,14 @@ def run():
     elif len(sys.argv)==3 and sys.argv[1]=="sleep-week":
         first=datetime.strptime(sys.argv[2],"%Y-%m-%d").date()
         print(json.dumps(sleep_log.sleep_week(first,datetime.now(MOSCOW),read_cli,occurrences),ensure_ascii=False))
-    elif len(sys.argv)==3 and sys.argv[1] in ("snapshot-week","snapshot-sleep"):
-        print(json.dumps(from_snapshot(sys.argv[2], sys.argv[1]=="snapshot-sleep"), ensure_ascii=False))
-    elif len(sys.argv)==3 and sys.argv[1]=="week":
-        print(json.dumps(read_week(sys.argv[2]), ensure_ascii=False))
+    elif len(sys.argv)==3 and sys.argv[1]=="snapshot-sleep":
+        print(json.dumps(from_snapshot(sys.argv[2], sleep_only=True), ensure_ascii=False))
+    elif len(sys.argv) in (3, 4) and sys.argv[1] in ("week", "snapshot-week", "history-preview"):
+        day_count = int(sys.argv[3]) if len(sys.argv)==4 else 7
+        if not 1 <= day_count <= 14:
+            sys.exit("Calendar range must be between 1 and 14 days.")
+        reader = {"week": read_week, "snapshot-week": from_snapshot, "history-preview": historical_preview}[sys.argv[1]]
+        print(json.dumps(reader(sys.argv[2], day_count=day_count), ensure_ascii=False))
     elif len(sys.argv)>1:
         from dashboard.actions import action
         try:
@@ -463,16 +624,18 @@ def run():
             sys.exit(message)
         print(json.dumps(result, ensure_ascii=False))
     else:
-        model, content = report(datetime.now(MOSCOW).replace(second=0, microsecond=0))
+        now = datetime.now(MOSCOW).replace(second=0, microsecond=0)
+        write_dashboard(now.date())
+        model, content = report(now)
         write_snapshot(study.MODEL, json.dumps(model, ensure_ascii=False, indent=2))
-        write_snapshot(ROOT / "dashboard-week.md", content)
+        write_dashboard(datetime.now(MOSCOW).date(), content)
         print("Dashboard refreshed.")
 
 ORIGIN = os.environ.get("JERY_SYNC_ORIGIN", "external")
 if __name__ == "__main__":
     op = sys.argv[1] if len(sys.argv) > 1 else "refresh"
     labels = {"lesson-complete": "Finish lesson", "refresh": "Refresh dashboard", "week": "Calendar", "sleep-week": "Sleep data",
-              "plan-today": "Find tasks", "plan-book": "Schedule task",
+              "calendar-board": "Update board", "plan-today": "Find tasks", "plan-book": "Schedule task",
               "calendar-edit": "Calendar · " + {"inspect":"read", "create":"create",
                   "move":"move task", "series-edit":"edit occurrences", "update":"update", "delete":"delete", "unschedule":"unschedule"}.get(
                       sys.argv[2] if len(sys.argv)>2 else "", "update"),

@@ -1,4 +1,5 @@
 const fs=require("fs").promises;
+const {freeIntervals}=require("./calendar-projection");
 const file=require("./vault-settings").localPath("prayerCache","JERY/macos/mihrab/today.json");
 const labels={"Фаджр":"Fajr","Зухр":"Dhuhr","Аср":"Asr","Магриб":"Maghrib","Иша":"Isha"};
 const names=Object.keys(labels);
@@ -9,6 +10,54 @@ async function readSchedule(today){
   const valid=current&&names.every(n=>/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(saved.times?.[n]));
   return {times:valid?saved.times:null,date:saved?.date,attempt:saved?.attempt,history:saved?.history||(saved?.attempt?[{at:saved.attempt,ok:!!saved.times}]:[])};
 }
+// The day has already been projected with local edits and manual calendar blocks.
+function firstFreeWindow(column,minute){
+  if(!column||column.pending||column.historyPreview||column.forecast||
+     !Array.isArray(column.entries)||!Array.isArray(column.zones))return {status:"incomplete"};
+  const [window]=freeIntervals(column,minute);
+  return window?{status:"available",start:window[0],end:window[1]}:{status:"busy"};
+}
+
+function paintCalendarPrayers(parts,column,schedule,formatTime,formatDuration){
+  const key=schedule?.date===column.date&&schedule.marks.length?schedule.key:null;
+  parts.prayerDay=column;
+  if(parts.prayerKey===key){
+    parts.updatePrayer?.();
+    return;
+  }
+  parts.prayerKey=key;
+  parts.prayerHost?.remove();
+  parts.prayerHost=null;
+  parts.updatePrayer=null;
+  if(!key)return;
+  const host=parts.prayerHost=parts.lane.createDiv({cls:"wc-prayer-marks"});
+  // Inside the popover, pointer gestures must never create or select tasks in the lane.
+  for(const type of ["pointerdown","click","dblclick"])host.addEventListener(type,event=>event.stopPropagation());
+  for(const {name,time,minute} of schedule.marks){
+    const label=name+" "+time;
+    const mark=host.createEl("button",{cls:"wc-prayer-mark",attr:{type:"button","aria-label":label}});
+    mark.style.top=minute/1440*100+"%";
+    mark.createSpan({cls:"wc-prayer-label",text:label,attr:{"aria-hidden":"true"}});
+    const detail=host.createDiv({cls:"wc-prayer-detail",attr:{popover:"auto",role:"group","aria-label":label}});
+    detail.createEl("strong",{text:label});
+    const caption=detail.createDiv({cls:"wc-prayer-caption"}),value=detail.createDiv({cls:"wc-prayer-window"});
+    function update(){
+      const result=firstFreeWindow(parts.prayerDay,minute);
+      const available=result.status==="available";
+      caption.textContent=available?"First free window":result.status==="busy"?"No free time before midnight":"Schedule incomplete";
+      value.hidden=!available;
+      value.textContent=available?formatTime(result.start)+"–"+formatTime(result.end)+" · "+formatDuration(result.end-result.start):"";
+    }
+    mark.popoverTargetElement=detail;
+    detail.onbeforetoggle=event=>{
+      const open=event.newState==="open";
+      mark.setAttribute("aria-expanded",String(open));
+      if(open){parts.updatePrayer=update;update();}
+      else if(parts.updatePrayer===update)parts.updatePrayer=null;
+    };
+  }
+}
+
 module.exports=({MarkdownRenderChild,day,workspace})=>class PrayerLine extends MarkdownRenderChild{
   onload(){
     this.line=this.containerEl.querySelector(".ov-prayers");
@@ -37,3 +86,6 @@ module.exports=({MarkdownRenderChild,day,workspace})=>class PrayerLine extends M
   }
 };
 module.exports.readSchedule=readSchedule;
+module.exports.labels=labels;
+module.exports.firstFreeWindow=firstFreeWindow;
+module.exports.paintCalendarPrayers=paintCalendarPrayers;

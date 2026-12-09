@@ -51,7 +51,7 @@ function bindLane(lane,{date,signal,formatTime,open,plan,cancelPlan,hold,release
     paint(start,end);
     const owned=preview;
     const onClose=()=>{if(owned===preview)clearPreview();else owned.remove();};
-    try{open({anchor:owned,date,start,end,onClose});}
+    try{open({anchor:owned,date:lane.dataset.date||date,start,end,onClose});}
     catch(error){onClose();throw error;}
   }
   function scrollEdge(){

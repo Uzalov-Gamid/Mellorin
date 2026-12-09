@@ -1,7 +1,15 @@
+const {isNote}=require("./calendar-bulk-extra");
 const MODEL="JERY/dashboard/study-data.json";
 
 function searchText(text) {
-  return text.normalize("NFC").toLocaleLowerCase("ru").replaceAll("ё", "е").trim();
+  return String(text??"").normalize("NFC").toLocaleLowerCase("ru").replaceAll("ё", "е").trim();
+}
+
+function taskLink(vault,id,at="") {
+  if(typeof id!=="string"||!id||id.startsWith("local-"))return null;
+  const url=new URL("obsidian://jery-dashboard");
+  url.search=new URLSearchParams({vault,jeryTask:id,at:at??""}).toString();
+  return url.href;
 }
 
 module.exports=({MarkdownRenderChild,Modal,btn,day,setIcon,taskSchedule,projectName,projectOrder=[],routineId})=>{
@@ -16,10 +24,11 @@ module.exports=({MarkdownRenderChild,Modal,btn,day,setIcon,taskSchedule,projectN
   function detail(el,task,at,plugin,leaf,color,close=()=>{}){
     el.empty();
     el.style.setProperty("--tb-card-accent",color || "var(--interactive-accent)");
-    const header=el.createDiv({cls:"tb-detail-head"});setIcon(header.createSpan(),"list-checks");
-    projectLabel(header.createEl("small"),task.project||"Task",color);
+    const note=isNote(task),header=el.createDiv({cls:"tb-detail-head"});
+    setIcon(header.createSpan({attr:{"aria-hidden":"true"}}),note?"sticky-note":"list-checks");
+    projectLabel(header.createEl("small"),task.project||(note?"Note":"Task"),color);
     el.createEl("h3",{text:task.title});
-    const meta=[taskSchedule(task,at),task.priorityLabel,({0:"Open",2:"Completed","-1":"Cancelled"})[task.status]];
+    const meta=note?[taskSchedule(task,at),"Note"]:[taskSchedule(task,at),task.priorityLabel,({0:"Open",2:"Completed","-1":"Cancelled"})[task.status]];
     el.createDiv({cls:"tb-detail-meta",text:meta.filter(Boolean).join(" · ")});
     plugin.renderTaskDescription(el,task.body,"tb-description");
     if(task.items?.length){
@@ -152,5 +161,7 @@ module.exports=({MarkdownRenderChild,Modal,btn,day,setIcon,taskSchedule,projectN
       detail(this.pane,task,at,this.plugin,this.app.workspace.activeLeaf,this.model.week.colors?.[task.pid]);
     }
   }
-  return {Browser,openCard,detail};
+  return {Browser,openCard,detail,taskLink};
 };
+module.exports.searchText=searchText;
+module.exports.taskLink=taskLink;

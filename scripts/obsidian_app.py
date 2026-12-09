@@ -14,9 +14,15 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 PLUGIN = ".obsidian/plugins/jery-study-desk/"
 PLUGIN_FILES = """
-calendar-blocks.js calendar-bulk-dates.js calendar-bulk-extra.js calendar-bulk-toolbar.js
-calendar-bulk.js calendar-desk.js calendar-duplicate.js calendar-marquee.js calendar-move.js
-calendar-outbox.js calendar-popover.js calendar-projection.js calendar-selection.js
+calendar-lesson-resume.js
+calendar-resize-overlap.js
+calendar-board-sort.js
+calendar-board-gestures.js calendar-board-menu.js
+calendar-board.js calendar-countdown.js calendar-focus.js
+calendar-list-timeline.js calendar-search.js
+calendar-arrange.js calendar-navigation.js calendar-blocks.js calendar-bulk-dates.js calendar-bulk-extra.js calendar-bulk-toolbar.js
+calendar-bulk.js calendar-details.js calendar-templates.js calendar-desk.js calendar-duplicate.js calendar-marquee.js calendar-move.js
+calendar-field.js calendar-history.js calendar-outbox.js calendar-popover.js calendar-projection.js calendar-range.js calendar-selection.js calendar-toolbar.js
 english-practice.js english-result.js goals.js grammar-errors.js grammar-homework.js
 keyboard.js lesson-layout.js listening-chat.js listening.js main.js manifest.json
 other-english.js prayer-line.js reading-desk.js reading-materials.js reading-result.js
@@ -24,7 +30,8 @@ reading.js reference.js routes.js speaking-writing.js styles.css task-browser.js
 vault-settings.js vocabulary.js vendor/markdown-it-15.0.3.cjs vendor/markdown-it-LICENSE
 """.split()
 BACKEND_FILES = """
-actions.py calendar_duplicate.py calendar_edit.py calendar_metadata.py calendar_plan.py
+calendar_board.py calendar_extras.py
+actions.py calendar_duplicate.py calendar_edit.py calendar_history.py calendar_metadata.py calendar_plan.py
 calendar_series.py college_schedule.py grammar_homework.py listening_review.py local_settings.py occurrences.py
 overview.py sleep.py study.py sync_history.py task_cards.py ticktick_tasks.py widgets.py
 """.split()

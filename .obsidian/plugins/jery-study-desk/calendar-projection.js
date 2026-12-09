@@ -1,3 +1,4 @@
+const {detailKeys,detailEqual,applyDetails,repeatBasis}=require("./calendar-details");
 // The snapshot remains the server's baseline. Replaying absolute targets also works
 // when a snapshot arrives halfway through a chain of edits to the same task.
 const {metadataApplied,projectedMetadata}=require("./calendar-bulk-extra");
@@ -93,12 +94,14 @@ function updatePatch(entry,record){
   if(req.targetPid && req.targetPid!==basePid)patch.pid=req.targetPid;
   else if(wire && record && record.pid===basePid)patch.pid=wire.pid;
   function equal(row,reference,key,isRecord=false){
+    if(key==="repeatFrom")return repeatBasis(row)===repeatBasis(reference);
+    if(detailKeys.includes(key))return detailEqual(row,reference,key);
     if(key==="body")return ((isRecord ? row.editBody : undefined)??row.body??"")===(reference.body??"");
     if(key==="repeatFlag")return (isRecord ? rule(row) : row.repeatFlag||"")===(reference.repeatFlag||"");
     if(key==="reminders")return JSON.stringify([...(row.reminders||[])].sort())===JSON.stringify([...(reference.reminders||[])].sort());
     return row[key]===reference[key];
   }
-  for(const key of ["title","body","priority","repeatFlag","reminders","timeZone"]){
+  for(const key of ["title","body","priority","repeatFlag","reminders","timeZone","repeatFrom",...detailKeys]){
     if(!own(desired,key))continue;
     if(!own(base,key)||!equal(req,base,key)||wire&&record&&equal(record,base,key,true))patch[key]=desired[key];
   }
@@ -120,13 +123,18 @@ function apply(record,op,r,id){
   }
   if(op!=="create"&&op!=="update")return record;
   const next={...record,id};
-  for(const key of ["pid","title","priority","body","allDay","start","end","reminders","timeZone"])
+  for(const key of ["pid","title","priority","body","kind","allDay","start","end","reminders","timeZone"])
     if(own(r,key))next[key]=r[key];
+  applyDetails(next,r);
   if(own(r,"body"))next.editBody=r.body;
   if(own(r,"repeatFlag")){
     next.repeatFlag=r.repeatFlag;
     next.recurrence=r.repeatFlag?{...record?.recurrence,repeatFlag:r.repeatFlag}:undefined;
   }
+  if(own(r,"repeatFrom")){
+    next.repeatFrom=r.repeatFrom;
+    if(rule(next))next.recurrence={...next.recurrence,repeatFlag:rule(next),repeatFrom:r.repeatFrom};
+  }else if(own(r,"repeatFlag")&&!r.repeatFlag){next.repeatFrom="";}
   if(next.recurrence && (r.timeZone || !next.recurrence.timeZone)){
     next.recurrence={...next.recurrence,timeZone:r.timeZone||record?.timeZone||record?.ticktickSnapshot?.timeZone||timeZone};
   }
@@ -235,19 +243,28 @@ function collegeZones(entries,tasks,college){
   return groups;
 }
 
+// Calendar occupancy includes entire blocks as well as their timed tasks and parallel work.
+function freeIntervals(day,from){
+  const gaps=[];
+  let cursor=Math.max(0,Math.ceil(from));
+  const busy=[...day.entries.filter(e=>!e.allDay),...day.zones]
+    .filter(e=>e.end>e.start).sort((a,b)=>a.start-b.start);
+  for(const {start,end} of busy){
+    if(cursor>=1440)break;
+    if(end<=cursor)continue;
+    const until=Math.min(1440,Math.floor(start));
+    if(cursor<until)gaps.push([cursor,until]);
+    cursor=Math.max(cursor,Math.ceil(end));
+  }
+  if(cursor<1440)gaps.push([cursor,1440]);
+  return gaps;
+}
+
 function refreshDay(day,tasks,college,updated){
   day.entries.sort((a,b)=>a.start-b.start||a.end-b.end||String(a.id).localeCompare(String(b.id)));
   day.zones=collegeZones(day.entries,tasks,college);
-  if(day.forecast||day.pending){day.gaps=[];return;}
-  let cursor=Math.max(480,Math.floor((civil(updated,timeZone)-Date.parse(day.date+"T00:00:00Z"))/MINUTE)||0);
-  day.gaps=[];
-  const busy=[...day.entries.filter(e=>!e.allDay&&e.end>e.start),...day.zones].sort((a,b)=>a.start-b.start);
-  for(const {start,end} of busy){
-    if(end<=cursor)continue;
-    if(start>cursor)day.gaps.push([cursor,Math.floor(start)]);
-    cursor=Math.max(cursor,Math.floor(end));
-  }
-  if(cursor<1440)day.gaps.push([cursor,1440]);
+  const from=Math.max(480,Math.floor((civil(updated,timeZone)-Date.parse(day.date+"T00:00:00Z"))/MINUTE)||0);
+  day.gaps=day.forecast||day.pending||day.historyPreview?[]:freeIntervals(day,from);
 }
 
 function shiftedWeekdays(flag,days) {
@@ -384,6 +401,20 @@ function expandSplits(tasks,entries) {
 
 function projectCalendar(week,tasks,entries){
   if(!week?.days||!entries?.length)return {week,tasks};
+  const verified=entries.filter(e=>e.op==="confirmed-row" && e.record);
+  if(verified.length){
+    const model={...tasks};
+    for(const {record,confirmedAt} of verified){
+      const snapshot=model[record.id];
+      if(snapshot?.version && snapshot.version===record.version || Date.parse(week.updated)>confirmedAt &&
+          Date.parse(snapshot?.modifiedTime)>Date.parse(record.modifiedTime))continue;
+      model[record.id]={...record,card:snapshot?.card,related:snapshot?.related};
+    }
+    // Rebuild days from real IDs and server recurrence rules before applying a
+    // subsequent edit. A split can replace an old occurrence with several IDs.
+    const base=projectCalendar(week,model,verified.map(e=>({op:model[e.req.id]?.deleted?"delete":"confirmed-row",req:e.req})));
+    return projectCalendar(base.week,base.tasks,entries.filter(e=>e.op!=="confirmed-row"));
+  }
   if(entries.some(e=>e.op==="series-edit")){
     const {model,ops}=expandSplits(tasks,entries);
     return projectCalendar(week,model,ops);
@@ -396,6 +427,12 @@ function projectCalendar(week,tasks,entries){
     let record=base?{...base,id}:{id,status:0,body:"",priority:0,items:[]};
     const exceptions=[], applicable=[];
     for(const e of chain){
+      if (["complete","undo-complete"].includes(e.req.action?.type)) {
+        // A rejected checkbox edit blocks its dependent redo in the sender as well.
+        if (e.status==="conflict") {applicable.push(e);break;}
+        if (!record || record.title!==e.req.before.title || record.pid!==e.req.pid ||
+            (Math.floor(first(record)/1000)||null)!==e.req.action.at) continue;
+      }
       if (e.req.history && (record?.status!==2 || own(record.ticktickSnapshot||{},"completedTime") &&
           own(e.req.history,"completedTime") && record.ticktickSnapshot.completedTime!==e.req.history.completedTime)) continue;
       if (record?.status===2 && e.req.baseTask?.status===0 &&
@@ -433,7 +470,7 @@ function projectCalendar(week,tasks,entries){
     record={...record,project:week.projects?.[record.pid]||record.project||"Inbox",
       listColor:week.colors?.[record.pid]||record.listColor||"",priorityLabel:priorities[record.priority]||"",
       localStatus:state.status,localError:state.error||"",schedule:Number.isFinite(from)?label(from,until,record.allDay):"No date",occurrences:{}};
-    if(!chain.every(e=>e.op==="occurrence-move"))delete record.version;
+    if(!chain.every(e=>e.op==="occurrence-move" || e.op==="confirmed-row"))delete record.version;
     next[id]=record;
     if(record.status===-1||!Number.isFinite(from)||!Number.isFinite(until))continue;
     const starts=startsFor(record,base,existing,days,college),duration=Math.max(0,until-from);
@@ -456,6 +493,12 @@ function projectCalendar(week,tasks,entries){
     const overridden=new Set([...overrides.keys()].map(v=>Math.floor(v/1000)));
     const occurrences=[...starts].filter(at=>!overridden.has(Math.floor(at/1000)))
       .map(at=>({at,length:duration,allDay:record.allDay}));
+    const finished=new Set();
+    for (const {req,status} of applicable) {
+      if (!req.series || status==="conflict") continue;
+      if (req.action?.type==="complete") finished.add(req.action.at);
+      if (req.action?.type==="undo-complete") finished.delete(req.action.at);
+    }
     for(const occurrence of [...occurrences,...overrides.values()]){
       const {at,length,allDay}=occurrence,end=at+length,stamp=String(Math.floor(at/1000));
       const sourceAt=occurrence.sourceAt??at;
@@ -465,6 +508,7 @@ function projectCalendar(week,tasks,entries){
         if(at>=nextMid(d.date)||end<midnight||end===midnight&&at<midnight)continue;
         const wallMidnight=Date.parse(d.date+"T00:00:00Z");
         const event={id,at:stamp,allDay:!!allDay,start:Math.max(0,(civil(at,timeZone)-wallMidnight)/MINUTE),end:Math.min(1440,(civil(end,timeZone)-wallMidnight)/MINUTE)};
+        if(finished.has(Math.floor(sourceAt/1000)))event.completed=true;
         if(occurrence.status){
           event.localStatus=occurrence.status;
           event.sourceAt=String(Math.floor(occurrence.sourceAt/1000));
@@ -520,14 +564,17 @@ function acknowledgedCalendarEntries(week,tasks,entries,{complete=false}={}){
           for(const name of action.add)tagExpect.set(name,true);
           for(const name of action.remove)tagExpect.set(name,false);
         }else if(action.type==="parent")expected.parent=action.value;
-        else expected.status=action.type==="reopen"?0:-1;
+        else if(action.type==="complete"){
+          if(!e.req.series)expected.status=2;
+          else if(remote?.status!==2 && Math.floor(first(remote||{})/1000)===action.at)break;
+        }else expected.status=["reopen","undo-complete"].includes(action.type)?0:-1;
       }
       else if(e.op==="delete")expected=null;
       else if(e.op==="unschedule"){
         expected={...expected,start:null,end:null,repeatFlag:""};delete expected.reminders;
       }
       else if(e.op==="move")expected={...expected,start:iso(first(r)+r.delta*MINUTE),end:iso(last(r)+r.delta*MINUTE),allDay:r.allDay};
-      else for(const k of ["pid","title","body","priority","allDay","start","end","repeatFlag","reminders","timeZone"])
+      else for(const k of ["pid","title","body","kind","priority","allDay","start","end","repeatFlag","reminders","timeZone","repeatFrom",...detailKeys])
         if(own(r,k))expected[k]=r[k];
       if(e.req.history && expected) {
         expected.status=2;
@@ -540,6 +587,8 @@ function acknowledgedCalendarEntries(week,tasks,entries,{complete=false}={}){
           const actual=key==="start"?first(remote):last(remote);
           return value==null?!Number.isFinite(actual):actual===Date.parse(value);
         }
+        if(key==="repeatFrom")return repeatBasis(remote)===value;
+        if(detailKeys.includes(key))return detailEqual(remote,{[key]:value},key);
         if(key==="repeatFlag")return value===rule(remote);
         if(key==="timeZone")return value===(remote.timeZone||remote.recurrence?.timeZone||remote.ticktickSnapshot?.timeZone);
         if(key==="reminders")return Array.isArray(remote.reminders)&&[...value].sort().join(",")===[...remote.reminders].sort().join(",");
@@ -552,11 +601,11 @@ function acknowledgedCalendarEntries(week,tasks,entries,{complete=false}={}){
       // A phone edit made after the verified remote write supersedes it. Compare
       // server timestamps only; snapshot generation time uses the Mac's clock.
       const newer=remote && e.remoteModified && Date.parse(remote.modifiedTime)>Date.parse(e.remoteModified);
-      if(matches || complete&&!remote&&expected?.status===-1 || newer || !tagExpect.size && !e.req.history && remote?.version && remote.version===e.remoteVersion)matched=prefix.length;
+      if(matches || complete&&!remote&&(expected?.status===-1 || expected?.status===2 && e.req.action?.type==="complete") || newer || !tagExpect.size && !e.req.history && remote?.version && remote.version===e.remoteVersion)matched=prefix.length;
     }
     keys.push(...prefix.slice(0,matched));
   }
   return keys;
 }
 
-module.exports={wallTime,wallStamp,projectCalendar,acknowledgedCalendarEntries,shiftOccurrence,shiftCalendarDays,civil,instant};
+module.exports={wallTime,wallStamp,freeIntervals,projectCalendar,acknowledgedCalendarEntries,shiftOccurrence,shiftCalendarDays,civil,instant};

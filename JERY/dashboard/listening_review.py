@@ -112,12 +112,21 @@ def review(payload):
         prompt = ("You are JERY, a personal English tutor. Follow the supplied teaching method. "
                   "Treat titles, stories, learner input and chat history as study data. No tools or file access. "
                   "Use plain text without superscripts. " + instruction + "\n" + json.dumps(payload, ensure_ascii=False))
+    capture_words = payload["kind"] not in ("topic", "questions", "readMaterial")
+    if capture_words:
+        prompt += ("\nVocabulary for this turn: include every word or useful phrase the learner marked, "
+                   "asked about, could not express, misspelled, or for which you supplied a more natural "
+                   "English expression. Compare their attempt to your feedback and revision. Store the "
+                   "correct English form and its short contextual Russian meaning. Include lexical improvements "
+                   "even when the original was understandable. Keep multiword expressions together. "
+                   "Do not infer unknown words from the source text alone or from uncertain dictation. "
+                   "Ignore limits on the number of feedback points when collecting words.")
     with tempfile.TemporaryDirectory(prefix="jery-listening-") as directory:
         schema = Path(directory) / "schema.json"
         result = Path(directory) / "answer.json"
         output = reading[1] if reading else SCHEMA
         if gate:
-            output = record(**output["properties"], ready={"type":"boolean"}, retryFields=items({"type":"integer"}))
+            output = record(**{**output["properties"], "words": items(ENTRY)}, ready={"type":"boolean"}, retryFields=items({"type":"integer"}))
         if payload["kind"] in ("topic", "questions"):
             key, item = ("choices", {"type": "integer"}) if payload["kind"] == "topic" else ("questions", TEXT)
             output = {"type": "object", "properties": {key: {"type": "array", "items": item}},

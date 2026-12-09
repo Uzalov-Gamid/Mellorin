@@ -78,14 +78,8 @@ def mark_desktop_list_differences(index, projects):
         return
 
 
-def catalogue(tasks, projects, events, model):
-    index = {}
-    children = defaultdict(set)
-    for row in tasks.values():
-        if row.get("parentId"):
-            children[row["parentId"]].add(row["id"])
-    for row in tasks.values():
-        index[row['id']] = dict(id=row['id'], pid=row['projectId'], title=row['title'], listColor=row.get('listColor', ''),
+def calendar_record(row, projects, children=()):
+    record = dict(id=row['id'], pid=row['projectId'], title=row['title'], listColor=row.get('listColor', ''),
             project=projects.get(row['projectId'], 'Inbox'), schedule=schedule(row),
             start=row.get('startDate') or row.get('dueDate'),end=row.get('dueDate'),parent=row.get('parentId'),
             priority=row.get('priority') or 0, priorityLabel=PRIORITIES.get(row.get('priority'), ''),
@@ -93,16 +87,27 @@ def catalogue(tasks, projects, events, model):
             items=[{'title': item['title'], 'done': item.get('status') in (1, 2)} for item in row.get('items') or []],
             editBody=(row.get('desc') if row.get('kind')=='CHECKLIST' else row.get('content')) or '',
             reminders=row.get('reminders') or [],repeatFlag=row.get('repeatFlag') or '',kind=row.get('kind'),
-            children=len(children[row['id']].union(row.get('childIds') or [])),version=version(row), modifiedTime=row.get("modifiedTime"),
+            children=len(set(children).union(row.get('childIds') or [])),version=version(row), modifiedTime=row.get("modifiedTime"),
             # Keep the confirmed API record as well as the fields formatted for the UI.
             # In particular, checklist IDs, time zones, and exception dates must round-trip.
             ticktickSnapshot={key: value for key, value in row.items() if key != 'listColor'},
             occurrences={})
-        if row.get('startDate') or row.get('dueDate'):
-            index[row['id']]['allDay'] = bool(row.get('isAllDay'))
-            if row.get('repeatFlag'):
-                index[row['id']]['recurrence'] = {k: row[k] for k in
-                    ('repeatFlag', 'repeatFrom', 'timeZone', 'exDate', 'exDates') if row.get(k) is not None}
+    if row.get('startDate') or row.get('dueDate'):
+        record['allDay'] = bool(row.get('isAllDay'))
+        if row.get('repeatFlag'):
+            record['recurrence'] = {k: row[k] for k in
+                ('repeatFlag', 'repeatFrom', 'timeZone', 'exDate', 'exDates') if row.get(k) is not None}
+    return record
+
+
+def catalogue(tasks, projects, events, model):
+    index = {}
+    children = defaultdict(set)
+    for row in tasks.values():
+        if row.get("parentId"):
+            children[row["parentId"]].add(row["id"])
+    for row in tasks.values():
+        index[row['id']] = calendar_record(row, projects, children[row['id']])
     for start, _, row in events:
         index[row['id']]['occurrences'][str(int(start.timestamp()))] = schedule(row, start)
     for group in model['sections'].values():
