@@ -2,7 +2,7 @@
 const fs = require("fs");
 const path = require("path");
 const os = require("os");
-const {detailKeys,detailValue,detailEqual,repeatBasis}=require("./calendar-details");
+const {completedEditHistory,detailKeys,detailValue,detailEqual,repeatBasis}=require("./calendar-details");
 const {shiftOccurrence} = require("./calendar-projection");
 const {createHash, randomUUID} = require("crypto");
 
@@ -407,11 +407,17 @@ class CalendarOutbox {
     }
     if (req.history && !req.version) {
       const previous=state.entries.findLast(item=>(item.remoteId || item.req.id)===id && item.status!=="local");
-      if (!previous?.req.history || Object.hasOwn(req.history,"completedTime") &&
-          Object.hasOwn(previous.req.history,"completedTime") && previous.req.history.completedTime !== req.history.completedTime ||
-          !["update","unschedule"].includes(previous.op))
+      const followsCompletion=previous?.op==="metadata" && previous.req.action?.type==="complete" &&
+        !previous.req.series && previous.req.pid===req.pid;
+      const priorHistory=previous?.req.history;
+      if (!followsCompletion && (!priorHistory || !["update","unschedule"].includes(previous.op) ||
+          Object.hasOwn(req.history,"completedTime") && Object.hasOwn(priorHistory,"completedTime") &&
+          priorHistory.completedTime!==req.history.completedTime))
         throw Error("Wait for TickTick to confirm the previous change to task history.");
-      if (!Object.hasOwn(req.history,"completedTime")) req.history={...previous.req.history};
+      if (!Object.hasOwn(req.history,"completedTime")) {
+        if(priorHistory)req.history={...priorHistory};
+        else if(Object.hasOwn(previous,"completedTime"))req.history={completedTime:previous.completedTime};
+      }
       if (previous.remoteVersion) req.version=previous.remoteVersion;
       else entry.historyAfter=previous.key;
     }
@@ -635,12 +641,36 @@ class CalendarOutbox {
     });
   }
 
+  async checkDeletion(key) {
+    const entry=this.state.entries.find(e=>e.key===key);
+    if(entry?.op!=="delete" || entry.status!=="conflict" || !entry.wire)
+      throw Error("Refresh Calendar sync to see the current deletion.");
+    const result=await this.remote("check-delete",entry.wire);
+    if(result?.id!==entry.wire.id || result.operation!=="delete")
+      throw Error("TickTick has not confirmed deletion yet.");
+    this.change(state=>{
+      const current=state.entries.find(e=>e.key===key);
+      if(current?.status!=="conflict" || current.op!=="delete")return false;
+      current.status="sent";current.sentAt=Date.now();current.remoteId=result.id;current.error="";
+      return true;
+    });
+    await this.onSynced();
+  }
+
+  canRetryCompletedEdit(entry) {
+    const {req}=entry, record=req.baseTask;
+    return entry.status==="conflict" && entry.op==="update" && !entry.wire && !req.history &&
+      !!req.version && req.version===record?.version && req.id===record.id && req.pid===record.pid &&
+      !req.repeatFlag && !!completedEditHistory(record) && /closed or deleted|закрыта или удалена/i.test(entry.error);
+  }
+
   retry(key, includeConflicts = true) {
     this.change(state => {
       let changed = false;
       for (const entry of state.entries) {
         if (key && entry.key !== key) continue;
         if (entry.status === "pending" || includeConflicts && entry.status === "conflict") {
+          if(key && this.canRetryCompletedEdit(entry))entry.req.history=completedEditHistory(entry.req.baseTask);
           entry.status = "pending"; entry.nextTry = entry.undoUntil||0; changed = true;
         }
       }
@@ -923,9 +953,14 @@ class CalendarOutbox {
           if (result.remoteModified) e.remoteModified=result.remoteModified;
           if (result.remoteVersion) {
             e.remoteVersion=result.remoteVersion;
+            if(e.req.action?.type==="complete" && Object.hasOwn(result,"completedTime"))
+              e.completedTime=result.completedTime;
             for (const next of state.entries) if (next.historyAfter===e.key) {
               next.req.version=result.remoteVersion;
-              if (!Object.hasOwn(next.req.history,"completedTime")) next.req.history={...wire.history};
+              if (!Object.hasOwn(next.req.history,"completedTime")){
+                if(wire.history)next.req.history={...wire.history};
+                else if(Object.hasOwn(e,"completedTime"))next.req.history={completedTime:e.completedTime};
+              }
               delete next.historyAfter;
             }
           }

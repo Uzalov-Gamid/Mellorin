@@ -6,6 +6,11 @@ function canonical(value){
   if(value && typeof value==="object")return Object.fromEntries(Object.keys(value).sort().map(key=>[key,canonical(value[key])]));
   return value;
 }
+function completedEditHistory(record){
+  if(record?.status!==2 || record.deleted || record.historyOnly || record.repeatFlag || record.recurrence?.repeatFlag)return;
+  const raw=record.ticktickSnapshot||{};
+  return Object.hasOwn(raw,"completedTime")?{completedTime:raw.completedTime}:{};
+}
 function repeatBasis(row){
   const value=row?.repeatFrom??row?.recurrence?.repeatFrom??row?.ticktickSnapshot?.repeatFrom;
   return value==null?"":String(value);
@@ -133,4 +138,4 @@ function renderDetails(parent,{state,note,snapshot,editor,calendar,button,select
   }
   draw();
 }
-module.exports={repeatBasis,detailKeys,detailValue,detailEqual,initialDetails,writeDetails,applyDetails,renderDetails};
+module.exports={completedEditHistory,repeatBasis,detailKeys,detailValue,detailEqual,initialDetails,writeDetails,applyDetails,renderDetails};

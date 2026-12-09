@@ -1,4 +1,6 @@
 import copy
+import runpy
+import subprocess
 from pathlib import Path
 import sys
 import tempfile
@@ -111,6 +113,21 @@ class MetadataTest(unittest.TestCase):
         req=self.req({"type":"reopen"}) | {"confirmedId":"a"}
         self.apply(req)
         self.assertEqual(0,self.rows["a"]["status"])
+
+    def test_complete_cli_accepts_plain_text_and_verifies_with_json_get(self):
+        bridge = runpy.run_path(str(Path(__file__).resolve().parents[2] / "refresh-dashboard.command"))
+        cli = bridge["CLI"]
+        commands = []
+        def run(command, **kwargs):
+            commands.append(command)
+            if command == [cli, "task", "complete", "p", "a"]:
+                return subprocess.CompletedProcess(command, 0, stdout="Task completed")
+            self.assertEqual(command, [cli, "task", "get", "p", "a", "--json"])
+            return subprocess.CompletedProcess(command, 0, stdout='{"id":"a","status":2}')
+        with patch.object(subprocess, "run", side_effect=run):
+            self.assertIsNone(bridge["read_cli"]("task", "complete", "p", "a"))
+            self.assertEqual(bridge["read_cli"]("task", "get", "p", "a")["status"], 2)
+        self.assertEqual(len(commands), 2)
 
     def test_completion_of_undated_task_replays_once(self):
         req = self.req({"type":"complete", "at":None}) | {"confirmedId":"a"}

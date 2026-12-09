@@ -247,7 +247,7 @@ def deleted(read, pid, rid, active_before):
             tasks = read("project", "data", pid)["tasks"]
             return all(t["id"] != rid for t in tasks)
         raise
-    return bool(item.get("deleted"))
+    return item.get("id") == rid and bool(item.get("deleted"))
 
 
 def complete_lesson(req, read, cli, tz):
@@ -357,7 +357,7 @@ def create_list_item(req, read, tz):
 
 def calendar_edit(op, req, read, cli, tz):
     STORE.mkdir(mode=0o700, parents=True, exist_ok=True)
-    if op not in ("metadata","inspect","create","update","unschedule","delete","move","series-edit"):
+    if op not in ("metadata","inspect","check-delete","create","update","unschedule","delete","move","series-edit"):
         raise ValueError("Unknown calendar action.")
     pid=req["pid"]
     def live():
@@ -396,6 +396,19 @@ def calendar_edit(op, req, read, cli, tz):
         token=str(uuid.UUID(req["request"]))
         receipt=STORE/(token+".json")
         fingerprint=hashlib.sha256(json.dumps(req,sort_keys=True).encode()).hexdigest()
+        if op == "check-delete":
+            saved = json.loads(receipt.read_text()) if receipt.exists() else {}
+            rid = req["id"]
+            if saved.get("operation") == "delete" and saved.get("id") == rid:
+                return saved
+            if (not saved.get("pending") or saved.get("op") != "delete" or saved.get("id") != rid
+                    or saved.get("pid") != pid or saved.get("fingerprint") != fingerprint):
+                raise ValueError("The original deletion receipt is unavailable. Check the task in TickTick.")
+            if not deleted(read, pid, rid, False):
+                raise ValueError("TickTick still returns this task. Deletion is unconfirmed.")
+            result = {"id": rid, "operation": "delete"}
+            write_json(receipt, result)
+            return result
         row=None
         if receipt.exists():
             saved=json.loads(receipt.read_text())
