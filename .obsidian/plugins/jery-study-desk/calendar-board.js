@@ -10,8 +10,17 @@ function layout(app,pid){
   return {order:value.order||[],sections:value.sections||{},cards:value.cards||{},ranks:value.ranks||{},sorts:value.sorts||{},
     detached:value.detached||{}};
 }
-function visibleLayout(app,pid){
+function visibleLayout(app,pid,aliases,taskAliases){
   let state=layout(app,pid);
+  if(aliases || taskAliases){
+    const section=id=>aliases?.[id]||id,task=id=>taskAliases?.[id]||id;
+    const canonical={...state,order:[...new Set(state.order.map(section))],
+      ranks:Object.fromEntries(Object.entries(state.ranks).map(([id,rows])=>[section(id),[...new Set(rows.map(task))]])),
+      detached:Object.fromEntries(Object.entries(state.detached).map(([id,col])=>[task(id),section(col)]))};
+    if(JSON.stringify(state)!==JSON.stringify(canonical)){
+      const all=app.loadLocalStorage(STORE)||{};app.saveLocalStorage(STORE,{...all,[pid]:canonical});state=canonical;
+    }
+  }
   for(const move of pendingMoves.get(app)?.values()||[])if(move.pid===pid)state=move.apply(state);
   return state;
 }
@@ -54,8 +63,9 @@ function rawSort(record){
   const n=record.ticktickSnapshot?.sortOrder??record.sortOrder;
   return Number.isSafeInteger(n)?n:null;
 }
-function movable(record){
-  return record.status===0&&!record.seriesEditPending&&!String(record.id||"").startsWith("local-")&&!!record.id;
+function movable(record,queueLocal=false){
+  return record.status===0&&!record.deleted&&!record.historyOnly&&!record.seriesEditPending&&
+    (queueLocal||!String(record.id||"").startsWith("local-"))&&!!record.id;
 }
 function currentSort(record,saved){
   const n=rawSort(record),echo=saved.sorts[record.id];
@@ -75,6 +85,28 @@ function placedSort(column,record,anchor,after,saved){
   if(hi===undefined)return lo<Number.MAX_SAFE_INTEGER?Math.min(Number.MAX_SAFE_INTEGER,lo+65536):null;
   const between=Number(BigInt(lo)+(BigInt(hi)-BigInt(lo))/2n);
   return between>lo&&between<hi?between:null;
+}
+
+// Choose the side that needs fewer neighbouring integer ranks shifted by one.
+function ranksForDrop(records,id){
+  const at=records.findIndex(row=>row.id===id);
+  const position=row=>row?rawSort(row)??0:null;
+  function fit(direction){
+    const neighbour=records[at-direction],start=position(neighbour);
+    let rank=start===null?(position(records[at+direction])??0)-direction:start+direction;
+    const changes=[];
+    for(let i=at;i>=0&&i<records.length;i+=direction){
+      const row=records[i],existing=position(row);
+      if(i!==at && direction*(existing-rank)>=0)break;
+      if(!Number.isSafeInteger(rank)||!movable(row,true))return null;
+      changes.push({row,rank});
+      rank+=direction;
+    }
+    return changes;
+  }
+  const options=[fit(1),fit(-1)].filter(Boolean);
+  if(!options.length)throw Error("This position requires moving a read-only card.");
+  return options.sort((a,b)=>a.length-b.length)[0];
 }
 
 function projectColumns(base,saved){
@@ -132,7 +164,7 @@ function reconcile(app,pid,sections,records){
   }
 }
 
-function controller(app,pid,columns,command,manualOrder=true){
+function controller(app,pid,columns,command,manualOrder=true,batch){
   async function once(key,run){
     let active=locks.get(app);
     if(!active){active=new Set();locks.set(app,active);}
@@ -156,7 +188,7 @@ function controller(app,pid,columns,command,manualOrder=true){
         const result=await command({action:"createSection",projectId:pid,name,request});
         if(typeof result?.id!=="string"||!result.id)throw Error("TickTick did not return the new section ID.");
         write(app,pid,s=>({...s,order:place(visibleOrder(s),result.id,anchor,after),
-          sections:{...s.sections,[result.id]:{created:true,previous:[],value:name}}}));
+          sections:result.queued?s.sections:{...s.sections,[result.id]:{created:true,previous:[],value:name}}}));
         return result.id;
       });
     },
@@ -164,16 +196,17 @@ function controller(app,pid,columns,command,manualOrder=true){
       name=name.trim();const col=section(id);
       if(!id||!col||!name||col.title===name)return;
       await once("section/"+id,async()=>{
-        await command({action:"renameSection",projectId:pid,columnId:id,name,before:col.title});
+        const result=await command({action:"renameSection",projectId:pid,columnId:id,name,before:col.title});
+        if(result?.queued)return;
         write(app,pid,s=>({...s,sections:{...s.sections,
           [id]:{...echoed(s.sections[id],name,col.title),created:s.sections[id]?.created===true}}}));
       });
     },
     async moveCard(record,source,target,anchor=null,after=false){
       const col=section(target),id=record.id,raw=detailValue(record,"columnId");
-      if(!col||!section(source)||source===target&&(!manualOrder||id===anchor)||record.pid!==pid||!movable(record))return;
+      if(!col||!section(source)||source===target&&(!manualOrder||id===anchor)||record.pid!==pid||!movable(record,!!batch))return;
       // The unnamed placeholder has no TickTick ID. Only a real section can accept a transfer.
-      if(source!==target&&!target)throw Error("Choose a named section for this task.");
+      if(!batch&&source!==target&&!target)throw Error("Choose a named section for this task.");
       const current=col.roots.map(n=>n.record.id),desired=place(current,id,anchor,after);
       if(source===target&&current.length===desired.length&&current.every((v,i)=>desired[i]===v))return;
       await once("task/"+id,async()=>{
@@ -197,6 +230,28 @@ function controller(app,pid,columns,command,manualOrder=true){
           }
           return {...s,ranks,cards,detached,sorts};
         };
+        if(batch){
+          const requests=[];
+          const move=(row,rank)=>{
+            const req={action:"moveCard",projectId:pid,columnId:target,taskId:row.id,before:detailValue(row,"columnId")};
+            if(rank!=null)req.sortOrder=rank;
+            requests.push(req);
+          };
+          if(manualOrder && sortOrder===null && desired.length>1){
+            // TickTick orders are integers. When the target gap is exhausted,
+            // persist the new order together so a restart never loses half the move.
+            const rows=new Map(col.roots.map(n=>[n.record.id,n.record]));rows.set(id,record);
+            for(const {row,rank} of ranksForDrop(desired.map(key=>rows.get(key)),id))move(row,rank);
+          }else if(source!==target || sortOrder!==null)move(record,sortOrder);
+          if(requests.length)await batch(requests);
+          write(app,pid,s=>{
+            const {detached}=apply(s),ranks={...s.ranks};
+            delete ranks[target];
+            if(source!==target && ranks[source])ranks[source]=ranks[source].filter(key=>key!==id);
+            return {...s,detached,ranks};
+          });
+          return;
+        }
         if(sortOrder!==null||source!==target&&(raw!==target||layout(app,pid).cards[id])){
           let pending=pendingMoves.get(app);
           if(!pending){pending=new Map();pendingMoves.set(app,pending);}
@@ -220,9 +275,9 @@ function controller(app,pid,columns,command,manualOrder=true){
   };
 }
 
-function renderBoard(feed,{columns,state,calendar,iconButton,drawRow,projectId,derived=false,manualOrder=true,showInputBox,command,redraw,notify}){
+function renderBoard(feed,{columns,state,calendar,iconButton,drawRow,projectId,derived=false,manualOrder=true,showInputBox,command,batch,redraw,notify}){
   const doc=feed.ownerDocument,win=doc.defaultView;
-  const actions=projectId&&!derived?controller(calendar.app,projectId,columns,command,manualOrder):null;
+  const actions=projectId&&!derived?controller(calendar.app,projectId,columns,command,manualOrder,batch):null;
   const editable=!!(actions&&command);
   let dragging=null,marked=null,markClass="";
   function clearMark(){
@@ -362,7 +417,7 @@ function renderBoard(feed,{columns,state,calendar,iconButton,drawRow,projectId,d
       row.querySelector(".wc-list-task-name").draggable=false;
       row.ondragstart=e=>{e.preventDefault();e.stopPropagation();};return;
     }
-    if(!editable||!movable(node.record))return;
+    if(!editable||!movable(node.record,!!batch))return;
     row.draggable=true;
     row.ondragstart=e=>{
       if(e.altKey||e.target.closest(".wc-complete-task,.wc-list-icon,input")){e.preventDefault();return;}

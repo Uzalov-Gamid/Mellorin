@@ -64,3 +64,13 @@ class CatalogueTests(unittest.TestCase):
         self.assertEqual((proj,rows),({},{}))
         self.assertIsNone(pickers["inbox"])
         self.assertFalse(any(args[:2]==("project","members") for args in requests))
+
+    def test_phone_updates_within_a_list_use_the_freshest_row_without_resurrecting_old_membership(self):
+        resolve = self.calendar.__globals__["current_task_rows"]
+        listed = {"id":"one","projectId":"work","status":0,"title":"Previous","modifiedTime":"2026-12-01T10:00:00Z"}
+        phone = dict(listed,title="Changed on phone",startDate="2026-12-02T10:00:00Z",modifiedTime="2026-12-01T10:01:00Z")
+        lists = {"work":[listed], "other":[]}
+        self.assertEqual(resolve(lists,[phone]), {"one":phone})
+        self.assertEqual(resolve(lists,[dict(phone,projectId="other")]), {"one":listed})
+        self.assertEqual(resolve({"work":[]},[phone]), {})
+        self.assertEqual(resolve(lists,[dict(phone,deleted=True),dict(listed,status=2)]), {})

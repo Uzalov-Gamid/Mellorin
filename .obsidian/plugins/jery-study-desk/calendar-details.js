@@ -41,7 +41,8 @@ function writeDetails(request,state,original,note){
   }
 }
 function renderDetails(parent,{state,note,snapshot,editor,calendar,button,selectOptions,reposition,updateSubmit}) {
-  const options=calendar.localModel?.calendarPickers||{};
+  const raw=calendar.localModel?.calendarPickers||{};
+  const options=calendar.plugin?.calendarOutbox?.boardDirectory?.(raw)||raw;
   const current=options.sections?.[state.pid]||{};
   const knownSections=new Map(Object.entries(current));
   for(const record of Object.values(calendar.tasks||{})){

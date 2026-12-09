@@ -29,6 +29,11 @@ function completionIntent(queue,id,at){
   return last;
 }
 
+function completionRequest(record,state,request=randomUUID()){
+  return {id:record.id,pid:record.pid,confirmedId:record.id,request,rule:state.rule,series:!!state.rule,
+    action:{type:"complete",at:state.at},before:{status:0,title:record.title}};
+}
+
 function setTaskCompleted(calendar,shown,entry,checked,completionKey){
   const original=completionState(shown,entry);
   const current=calendar.tasks?.[shown.id]||calendar.localModel?.tasks?.[shown.id]||shown;
@@ -50,8 +55,7 @@ function setTaskCompleted(calendar,shown,entry,checked,completionKey){
   if(!checked || state.done&&!previous)return true;
   if(state.reason || original.reason)throw Error(state.reason||original.reason);
   if(state.at!==original.at || state.rule!==original.rule)throw Error("The occurrence changed. Open the card again.");
-  calendar.enqueueEdit("metadata",{id:current.id,pid:current.pid,confirmedId:current.id,request:randomUUID(),
-    rule:state.rule,series:!!state.rule,action:{type:"complete",at:state.at},before:{status:0,title:current.title}});
+  calendar.enqueueEdit("metadata",completionRequest(current,state));
   return true;
 }
 
@@ -210,4 +214,4 @@ async function applyExtra(calendar,items,input,hooks={}){
   }catch(error){result.errors.push(error.message);}
   return result;
 }
-module.exports={isNote,applyExtra,taskTags,metadataApplied,projectedMetadata,completionState,completionIntent,setTaskCompleted,completeTask,mountCompletion};
+module.exports={isNote,applyExtra,taskTags,metadataApplied,projectedMetadata,completionState,completionIntent,completionRequest,setTaskCompleted,completeTask,mountCompletion};

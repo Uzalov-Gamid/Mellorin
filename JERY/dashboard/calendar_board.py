@@ -91,13 +91,15 @@ def move(req, read, pid, cid):
         return task
 
     def matches(task):
-        return task.get("columnId") == cid and (rank is None or task.get("sortOrder") == rank)
+        return (task.get("columnId") or "") == cid and (rank is None or task.get("sortOrder") == rank)
 
     task = current_task()
     if not matches(task):
         if "before" in req and (task.get("columnId") or "") not in (req["before"], cid):
             raise ValueError("The task moved in TickTick. Refresh the board.")
-        args = ["task", "update", tid, "--id", tid, "--project", pid, "--column-id", cid]
+        args = ["task", "update", tid, "--id", tid, "--project", pid]
+        if cid or task.get("columnId"):
+            args.extend(["--column-id", cid])
         if rank is not None:
             args.append("--sort-order=" + str(rank))
         read(*args)
@@ -118,10 +120,30 @@ def board_action(req, read, store=STORE):
         fcntl.flock(lock, fcntl.LOCK_EX)
         if action == "createSection":
             return create(req, read, pid, text(req, "name"), store)
-        cid = text(req, "columnId")
-        current = columns(read, pid)
-        if cid not in current:
+        # Durable calendar commands express an absolute change to the named
+        # section or task. Replaying a completed command must not undo a later
+        # phone edit, even if the worker crashed before it observed the receipt.
+        receipt = None
+        if "request" in req:
+            token = str(UUID(text(req, "request")))
+            receipt = store / ("board-edit-" + token + ".json")
+            state = json.loads(receipt.read_text()) if receipt.exists() else {}
+            if state and state.get("intent") != req:
+                raise ValueError("Board action request ID conflict.")
+            if "result" in state:
+                return state["result"]
+            if not state:
+                checkpoint(receipt, {"intent": req})
+        cid = "" if action == "moveCard" and req.get("columnId") == "" else text(req, "columnId")
+        current = columns(read, pid) if cid else {}
+        if cid and cid not in current:
             raise ValueError("This section is no longer in the selected list.")
         if action == "renameSection":
-            return rename(read, pid, cid, text(req, "name"), current[cid], req.get("before"))
-        return move(req, read, pid, cid)
+            result = rename(read, pid, cid, text(req, "name"), current[cid],
+                            None if receipt else req.get("before"))
+        else:
+            fields = {k:v for k,v in req.items() if k != "before"} if receipt else req
+            result = move(fields, read, pid, cid)
+        if receipt:
+            checkpoint(receipt, {"intent": req, "result": result})
+        return result

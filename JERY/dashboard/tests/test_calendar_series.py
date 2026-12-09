@@ -216,11 +216,56 @@ class SeriesTest(unittest.TestCase):
         fake.comments=["A comment"]
         with self.assertRaisesRegex(ValueError,"Open in TickTick"):fake.edit(fake.request())
         self.assertEqual(fake.writes,0)
-        fake.comments=[]
-        req=fake.request()
-        fake.tasks["first"]["title"]="iPhone"
-        with self.assertRaisesRegex(ValueError,"changed"):fake.edit(req)
-        self.assertEqual(fake.writes,0)
+
+    def test_local_rename_wins_in_scope_and_concurrent_phone_fields_survive(self):
+        for scope in ("one", "future", "all"):
+            with self.subTest(scope=scope):
+                fake = FakeTickTick()
+                req = fake.request(scope=scope, changes={"title": "Local title"})
+                fake.tasks["first"].update(title="Phone title", priority=3, content="Phone body")
+                result = fake.edit(req)
+                self.assertEqual(result, fake.edit(req))
+                for date, title in fake.dates():
+                    affected = scope == "all" or date == "2026-11-16" or scope == "future" and date >= "2026-11-16"
+                    self.assertEqual(title, "Local title" if affected else "Phone title")
+                self.assertTrue(all(row["priority"] == 3 and row["content"] == "Phone body" for row in fake.tasks.values()))
+
+    def test_source_can_change_before_first_write_without_freezing_the_old_plan(self):
+        fake = FakeTickTick()
+        req = fake.request()
+        original_read = fake.read
+        reads = 0
+        def intervening_phone(*args):
+            nonlocal reads
+            if args == ("task", "get", "A", "first"):
+                reads += 1
+                if reads == 2:
+                    fake.tasks["first"].update(priority=5, title="External title")
+            return original_read(*args)
+        fake.read = intervening_phone
+        with self.assertRaisesRegex(ValueError, "before the first write"):
+            fake.edit(req)
+        self.assertEqual(fake.writes, 0)
+        result = fake.edit(req)
+        self.assertEqual(fake.tasks[result["branchId"]]["title"], "Exam")
+        self.assertEqual(fake.tasks["first"]["title"], "External title")
+        self.assertTrue(all(row["priority"] == 5 for row in fake.tasks.values()))
+
+    def test_scoped_edit_preserves_phone_tag_and_checklist_deltas(self):
+        fake = FakeTickTick()
+        row = fake.tasks["first"]
+        row.update(kind="CHECKLIST", tags=["study", "remove"], content="", desc="body",
+                   items=[dict(id="a", title="Step", status=0)])
+        req = fake.request(scope="all", changes=dict(tags=["study", "local"],
+            checklist=[dict(id="a", title="Local step", status=0)]))
+        req["base"].update(copy.deepcopy(calendar.card_details(row)))
+        row["tags"] = ["study", "remove", "phone"]
+        row["items"] = [dict(id="a", title="Phone step", status=1), dict(id="b", title="New phone item", status=0)]
+        result = fake.edit(req)
+        self.assertEqual(result, fake.edit(req))
+        self.assertEqual(set(row["tags"]), {"study", "local", "phone"})
+        self.assertEqual([(i["id"], i["title"], i["status"]) for i in row["items"]],
+                         [("a", "Local step", 1), ("b", "New phone item", 0)])
 
     def test_all_from_later_date_uses_original_anchor(self):
         for rule in ("RRULE:FREQ=WEEKLY;BYDAY=MO;COUNT=5","RRULE:FREQ=WEEKLY;BYDAY=MO;UNTIL=20261130T050000Z"):
@@ -309,9 +354,9 @@ class SeriesTest(unittest.TestCase):
             req["at"]=invalid
             with self.assertRaisesRegex(ValueError,"time"):fake.edit(req)
 
-    def test_dates_recurrence_and_same_field_conflict(self):
+    def test_concurrent_structural_changes_do_not_retarget_the_selection(self):
         for update in ({"startDate":END},{"repeatFrom":"1"},{"exDates":["2026-11-09"]},
-                       {"timeZone":"UTC"},{"repeatFlag":"RRULE:FREQ=DAILY"},{"title":"Phone edit"}):
+                       {"timeZone":"UTC"},{"repeatFlag":"RRULE:FREQ=DAILY"}):
             fake=FakeTickTick()
             req=fake.request()
             fake.tasks["first"].update(update)

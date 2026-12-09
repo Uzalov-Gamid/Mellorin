@@ -165,9 +165,9 @@ module.exports=({btn,day,Notice,setIcon,review=checkWithJery})=>{
           await saveResult(vault,session,await lessonVocabulary(app,session));
           session.resultSaved=true;save(session);
         }
-        if(closeTask&&session.task)await links.finish(session.task,session.id);
+        const completion=closeTask&&session.task?await links.finish(session.task,session.id):"";
         remove(session);
-        new Notice("Reading lesson saved. You can choose the next text.");
+        new Notice(completion||"Reading lesson saved. You can choose the next text.");
       }finally{finishing=false;if(currentMount())draw();}
     }
     function draw(){

@@ -582,7 +582,7 @@ module.exports=({btn,day,Notice,setIcon})=>({
           if(!get()){
             if(day(Date.now())!==today||!preview?.length){practice=false;paint();return;}
             const selected=picker?candidates.find(t=>t.id===picker.value):candidates[0];
-            const task=selected?{id:selected.id,pid:selected.pid,start:selected.start,title:selected.title}:null;
+            const task=selected||null;
             startRound(preview,selectedMode,test,task,promptLanguage);
           }
           workspace.enter();
@@ -715,8 +715,8 @@ module.exports=({btn,day,Notice,setIcon})=>({
         }
         if(s.task&&!s.practiceOnly)content.createEl("p",{cls:"jd-muted",text:"TickTick · "+s.task.title+" · "+day(s.task.start)});
         const awaitingTask=s.closingTask??Boolean(s.resultSaved&&s.task);
-        const label=s.practiceOnly?"Finish practice":s.resultSaved&&awaitingTask?"Retry sync":s.task?"Finish lesson and task":"Finish and save";
-        if(s.resultSaved&&awaitingTask)content.createEl("p",{text:"Lesson result saved. Task completion is awaiting confirmation in TickTick."});
+        const label=s.practiceOnly?"Finish practice":s.resultSaved&&awaitingTask?"Finish lesson and task":s.task?"Finish lesson and task":"Finish and save";
+        if(s.resultSaved&&awaitingTask)content.createEl("p",{text:"Lesson result saved. Finish to mark the linked task complete in the calendar."});
         async function finishRound(again){
           const fresh=get();
           if(savingRound||!fresh||fresh.id!==s.id)return;

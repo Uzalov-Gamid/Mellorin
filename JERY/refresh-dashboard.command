@@ -625,9 +625,12 @@ def run():
             sys.exit(message)
         print(json.dumps(result, ensure_ascii=False))
     else:
-        now = datetime.now(MOSCOW).replace(second=0, microsecond=0)
+        started = datetime.now(MOSCOW)
+        now = started.replace(second=0, microsecond=0)
         write_dashboard(now.date())
         model, content = report(now)
+        # Multiple syncs can finish inside the same calendar minute.
+        model["updated"] = model["week"]["updated"] = started.isoformat()
         write_snapshot(study.MODEL, json.dumps(model, ensure_ascii=False, indent=2))
         write_dashboard(datetime.now(MOSCOW).date(), content)
         print("Dashboard refreshed.")

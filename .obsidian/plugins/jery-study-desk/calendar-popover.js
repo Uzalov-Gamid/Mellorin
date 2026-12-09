@@ -65,6 +65,18 @@ function draftSource(record){
     calendarTaskForm(record).base,initialDetails(record),repeatBasis(record)]);
 }
 
+function sameEditableTask(before,current){
+  if(!before || !current || before.id!==current.id || before.status!==current.status ||
+     before.deleted || current.deleted || before.historyOnly || current.historyOnly ||
+     before.seriesEditPending || current.seriesEditPending)return false;
+  const kind=row=>row.kind||row.ticktickSnapshot?.kind||"TEXT";
+  if(kind(before)!==kind(current) || before.repeatFlag || current.repeatFlag ||
+     before.recurrence?.repeatFlag || current.recurrence?.repeatFlag)return false;
+  if(before.status!==2)return before.status===0;
+  const stamp=before.ticktickSnapshot?.completedTime;
+  return stamp!=null && stamp===current.ticktickSnapshot?.completedTime;
+}
+
 function openCalendarTask(calendar, {anchor,date,start,end,entry,record,kind,pid,columnId,undated=false,resumeDraft=false,editOnOpen=false,dock,editDraft,latestRecord,onCommitted,completionOptions,returnFocus,onClose}, deps) {
   const {setIcon,projectName,weekTime,day,clock,shiftDate,Notice,openEditor} = deps;
   const doc=calendar.panel.ownerDocument,win=doc.defaultView,events=new win.AbortController();
@@ -78,8 +90,8 @@ function openCalendarTask(calendar, {anchor,date,start,end,entry,record,kind,pid
   const initialRect=anchor?.getBoundingClientRect?.()||anchor;
   const lists={...calendar.week.projects,...calendar.localModel?.week?.projects};
   let snapshot=editDraft?.snapshot|| (record?structuredClone(record):null);
-  let source=dock&&record?draftSource(snapshot):null;
-  const pending=!!snapshot?.seriesEditPending;
+  let source=draftSource(snapshot);
+  let pending=!!snapshot?.seriesEditPending;
   if(snapshot&&!lists[snapshot.pid])lists[snapshot.pid]=snapshot.project||"Inbox";
   let note=snapshot?isNote(snapshot):kind==="NOTE";
   date ||= calendar.desk?.date || day(Date.now());
@@ -117,7 +129,7 @@ function openCalendarTask(calendar, {anchor,date,start,end,entry,record,kind,pid
   function refreshSource(current){
     if(!editor||!source)return;
     const message=!current||current.deleted?"This task is no longer available. You can still copy your draft.":
-      draftSource(current)!==source?"This task changed. Copy your draft and reopen the task to edit the latest version.":"";
+      draftSource(current)!==source && !sameEditableTask(snapshot,current)?"The task status, type or recurrence changed. Reopen it to edit the current task.":"";
     if(message!==sourceWarning){
       sourceWarning=message;
       if(rowStatus)rowStatus.setText(message);
@@ -325,7 +337,7 @@ function openCalendarTask(calendar, {anchor,date,start,end,entry,record,kind,pid
     const current=latestRecord?latestRecord():calendar.tasks?.[snapshot?.id];
     if(!editor && current?.id===snapshot.id && !current.deleted){
       snapshot=structuredClone(current);
-      source=dock?draftSource(snapshot):null;
+      source=draftSource(snapshot);
       Object.assign(state,initialDetails(snapshot),{pid:snapshot.pid,title:snapshot.title,priority:snapshot.priority||0,
         undated:!snapshot.start&&!snapshot.end});
     }
@@ -653,6 +665,20 @@ function openCalendarTask(calendar, {anchor,date,start,end,entry,record,kind,pid
     focusField(editDraft.field);
     if(editDraft.submission)followSubmission(editDraft.submission);
   }
+  function refreshRecord(){
+    if(!snapshot||closed||saving)return;
+    const current=calendar.tasks?.[snapshot.id]||calendar.arranger?.catalogue().tasks[snapshot.id];
+    if(editor){refreshSource(current);return;}
+    if(!current||current.deleted){close(false);return;}
+    const revision=draftSource(current);
+    if(revision===source){completion?.refreshCompletion();return;}
+    snapshot=structuredClone(current);source=revision;
+    pending=!!snapshot.seriesEditPending;note=isNote(snapshot);
+    if(!snapshot.repeatFlag&&!snapshot.recurrence?.repeatFlag)entry=undefined;
+    Object.assign(lists,calendar.week.projects,calendar.localModel?.week?.projects);
+    state={...initialState(),...initialDetails(snapshot),pid:snapshot.pid,undated:!snapshot.start&&!snapshot.end};
+    render();
+  }
   function getDraft(){
     if(!dock||!editor||!original||closed)return null;
     return {snapshot,request,original,submission,state:structuredClone(state),calendarMode,scheduleOpen,month,field:fieldPosition()};
@@ -662,7 +688,7 @@ function openCalendarTask(calendar, {anchor,date,start,end,entry,record,kind,pid
     if(!editor){edit(true);return;}
     scheduleOpen=true;renderSchedule();reposition();
   }
-  return {close,anchor,openSchedule,getDraft,refreshSource,restoreField:()=>focusField(fieldPosition()),get editing(){return editor;},refreshCompletion:()=>completion?.refreshCompletion()};
+  return {close,anchor,openSchedule,getDraft,refreshSource,refreshRecord,restoreField:()=>focusField(fieldPosition()),get editing(){return editor;},refreshCompletion:()=>completion?.refreshCompletion()};
 }
 
-module.exports={draftSource,openCalendarTask,calendarTaskForm,customReminder,customRule,editableReminder,editableRecurrence};
+module.exports={draftSource,sameEditableTask,openCalendarTask,calendarTaskForm,customReminder,customRule,editableReminder,editableRecurrence};

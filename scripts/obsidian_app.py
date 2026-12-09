@@ -16,13 +16,13 @@ PLUGIN = ".obsidian/plugins/jery-study-desk/"
 PLUGIN_FILES = """
 calendar-lesson-resume.js
 calendar-resize-overlap.js
-calendar-board-sort.js
+calendar-board-sort.js calendar-board-sync.js
 calendar-board-gestures.js calendar-board-menu.js
 calendar-board.js calendar-countdown.js calendar-focus.js
 calendar-list-timeline.js calendar-search.js
 calendar-arrange.js calendar-navigation.js calendar-blocks.js calendar-bulk-dates.js calendar-bulk-extra.js calendar-bulk-toolbar.js
 calendar-bulk.js calendar-details.js calendar-templates.js calendar-desk.js calendar-duplicate.js calendar-marquee.js calendar-move.js
-calendar-field.js calendar-history.js calendar-outbox.js calendar-popover.js calendar-projection.js calendar-range.js calendar-selection.js calendar-toolbar.js
+calendar-field.js calendar-history.js calendar-outbox.js calendar-recovery.js calendar-popover.js calendar-projection.js calendar-range.js calendar-selection.js calendar-toolbar.js
 english-practice.js english-result.js goals.js grammar-errors.js grammar-homework.js
 keyboard.js lesson-layout.js listening-chat.js listening.js main.js manifest.json
 other-english.js prayer-line.js reading-desk.js reading-materials.js reading-result.js

@@ -159,10 +159,86 @@ test("only an unsent legacy edit made against the completed revision can be reco
   assert.equal(queue.canRetryCompletedEdit(entry),true);
   assert.equal(queue.canRetryCompletedEdit({...entry,wire:{}}),false);
   assert.equal(queue.canRetryCompletedEdit({...entry,req:{...entry.req,baseTask:{...record,status:0}}}),false);
-  assert.equal(queue.candidates().length,0);
-  await queue.retry(entry.key);
-  queue.remote=async()=>({...record,completedTime:"new completion"});
-  await assert.rejects(queue.prepare(queue.list()[0]),/history changed/);
-  queue.remote=async()=>({...record,completedTime:"stamp"});
-  assert.deepEqual((await queue.prepare(queue.list()[0])).history,{completedTime:"stamp"});
+  const restarted=new CalendarOutbox({},{path:file,remote:async(op,wire)=>{
+    if(op==="inspect")return {...record,completedTime:"stamp"};
+    assert.deepEqual(wire.history,{completedTime:"stamp"});
+    return {id:"t",pid:"p",operation:op};
+  }});
+  restarted.start();t.after(()=>restarted.stop());await restarted.flush();
+  assert.equal(restarted.list()[0].status,"sent");
+});
+
+test("a later phone completion or deletion clears a sent active-task overlay outside the index",async t=>{
+  for(const remoteState of [{status:2},{status:-1},{deleted:true},{status:0}]){
+    const folder=fs.mkdtempSync(path.join(os.tmpdir(),"mellorin-reconcile-receipt-"));
+    t.after(()=>fs.rmSync(folder,{recursive:true,force:true}));
+    const box=new CalendarOutbox({},{path:path.join(folder,"queue.json"),remote:async(op,req)=>{
+      assert.equal(op,"inspect");
+      assert.equal(req.verifyDeleted,true);
+      return {id:"t",pid:"p",version:"from-phone",...remoteState};
+    }});
+    box.change(state=>{
+      state.entries=[{key:"one",op:"update",status:"sent",remoteId:"t",remoteVersion:"sent-v",
+        req:{id:"t",pid:"p",title:"Saved on Mac"}}];return true;
+    });
+    box.enabled=true;t.after(()=>box.stop());
+    await box.reconcileSnapshot({});
+    assert.equal(box.list().length,remoteState.status===0?1:0);
+  }
+});
+
+test("Finish lesson persists a local completion offline, shows it on the calendar and syncs once after restart",async t=>{
+  const {plugin}=renderer(),folder=fs.mkdtempSync(path.join(os.tmpdir(),"mellorin-lesson-offline-"));
+  t.after(()=>fs.rmSync(folder,{recursive:true,force:true}));
+  const file=path.join(folder,"outbox.json"),request=require("node:crypto").randomUUID();
+  const start="2030-05-04T10:00:00Z",end="2030-05-04T10:30:00Z",at=Date.parse(start)/1000;
+  const task={id:"lesson",pid:"english",title:"Read with tutor",start,end,allDay:false,status:0,version:"open"};
+  const model={week:{updated:start,projects:{english:"English"},days:[{date:"2030-05-04",entries:[{id:task.id,at:String(at),start:600,end:630,allDay:false}],zones:[],gaps:[]}]},tasks:{lesson:task}};
+  Object.assign(plugin,{calendarOutbox:new CalendarOutbox(plugin,{path:file}),calendarProjection:projection,
+    calendarBulkExtra:require("../calendar-bulk-extra"),calendarReceipts:folder,readModel:async()=>model,
+    command(){throw Error("Finishing a lesson must not run a remote command");}});
+  const legacy={id:task.id,pid:task.pid,start:task.start,title:task.title};
+  assert.match(await plugin.finishLessonTask(legacy,request),/completed in the calendar/);
+  const local=projection.projectCalendar(model.week,model.tasks,plugin.calendarOutbox.list());
+  assert.equal(local.tasks.lesson.status,2);
+  assert.equal(plugin.calendarOutbox.list()[0].status,"pending");
+  const sends=[];
+  const queue=new CalendarOutbox(plugin,{path:file,remote:async(op,wire)=>{
+    sends.push(wire);return {operation:op,id:wire.id,pid:wire.pid,remoteVersion:"completed",completedTime:end};
+  }});
+  plugin.calendarOutbox=queue;
+  await plugin.finishLessonTask(legacy,request);
+  assert.equal(queue.list().length,1);
+  queue.start();t.after(()=>queue.stop());await queue.flush();
+  assert.equal(sends.length,1);
+  assert.equal(sends[0].request,request);assert.equal(sends[0].confirmedId,task.id);
+  assert.deepEqual(sends[0].action,{type:"complete",at});
+  queue.acknowledge([request]);
+  fs.writeFileSync(path.join(folder,"metadata-"+request+".json"),JSON.stringify({result:{id:task.id},completedOccurrence:at}));
+  assert.match(await plugin.finishLessonTask(legacy,request),/already synced/);
+  assert.equal(queue.list().length,0);
+});
+
+test("a lesson completes only its selected repeat and recognizes a receipt from an older client",async t=>{
+  const {plugin}=renderer(),folder=fs.mkdtempSync(path.join(os.tmpdir(),"mellorin-lesson-repeat-"));
+  t.after(()=>fs.rmSync(folder,{recursive:true,force:true}));
+  const request=require("node:crypto").randomUUID(),file=path.join(folder,"queue.json");
+  const start="2030-05-04T10:00:00Z",at=Date.parse(start)/1000,repeatFlag="RRULE:FREQ=DAILY";
+  const record={id:"words",pid:"english",title:"Learn words",status:0,version:"one",start,end:start,repeatFlag};
+  const day=(date,time)=>({date,entries:[{id:"words",at:String(time),start:600,end:600,allDay:false}],zones:[],gaps:[]});
+  const model={week:{updated:start,projects:{english:"English"},days:[day("2030-05-04",at),day("2030-05-05",at+86400)]},tasks:{words:record}};
+  const queue=new CalendarOutbox(plugin,{path:file});
+  Object.assign(plugin,{calendarOutbox:queue,calendarProjection:projection,calendarBulkExtra:require("../calendar-bulk-extra"),calendarReceipts:folder,readModel:async()=>model});
+  const binding={id:record.id,pid:record.pid,title:record.title,start,repeatFlag};
+  const fromOldClient=require("node:crypto").randomUUID();
+  fs.writeFileSync(path.join(folder,"lesson-"+fromOldClient+".json"),JSON.stringify({message:"Task completed in TickTick."}));
+  assert.equal(await plugin.finishLessonTask(binding,fromOldClient),"Task completed in TickTick.");
+  assert.equal(queue.list().length,0);
+  assert.match(await plugin.finishLessonTask({...binding,start:"2030-05-03T10:00:00Z"},request),/occurrence changed/);
+  assert.equal(queue.list().length,0);
+  await plugin.finishLessonTask(binding,request);
+  const rendered=projection.projectCalendar(model.week,model.tasks,queue.list());
+  assert.equal(rendered.tasks.words.status,0);
+  assert.equal(rendered.week.days[0].entries[0].completed,true);
+  assert.equal(!!rendered.week.days[1].entries[0].completed,false);
 });

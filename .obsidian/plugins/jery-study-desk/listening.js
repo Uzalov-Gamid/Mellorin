@@ -494,7 +494,7 @@ module.exports = ({btn, day, Notice, requestUrl, setIcon, review=checkWithJery})
         if(!canEnter())return;
         s=current();
         if(!s){
-          s={id:crypto.randomUUID(),practiceOnly,chatKey:"jery-listening-chat-"+id(lesson),version:0,date,lesson,stage:0,task:!practiceOnly&&bound? {id:bound.id,pid:bound.pid,start:bound.start,title:bound.title}:null,
+          s={id:crypto.randomUUID(),practiceOnly,chatKey:"jery-listening-chat-"+id(lesson),version:0,date,lesson,stage:0,task:practiceOnly?null:bound||null,
             answers:["","",""],selected:[],retelling:"",rewrite:""};store();
         }
         ready=true;
@@ -637,8 +637,8 @@ module.exports = ({btn, day, Notice, requestUrl, setIcon, review=checkWithJery})
           await saveResult(app.vault,s,await lessonVocabulary(app,s));
           s.resultSaved=true;persist();
         }
-        if(closeTask && s.task)await links.finish(s.task,s.id);
-        app.saveLocalStorage("jery-last-listening-review",{date:s.date,title:s.lesson.title,source:s.lesson.source,feedback:s.finalFeedback});clearConversation();s=null;store();new Notice("Listening lesson saved.");
+        const completion=closeTask && s.task?await links.finish(s.task,s.id):"";
+        app.saveLocalStorage("jery-last-listening-review",{date:s.date,title:s.lesson.title,source:s.lesson.source,feedback:s.finalFeedback});clearConversation();s=null;store();new Notice(completion||"Listening lesson saved.");
       } finally {busy=false;draw();}
     }
     function returnToMaterials(){app=realApp;slot=slotFor(selected);s=current();workspace.leave();}

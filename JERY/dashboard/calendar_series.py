@@ -170,9 +170,9 @@ def shifted_rule(parts, delta, explicit_rule, tz, target_tz):
 
 def check_baseline(req, row, tz):
     base, changes = req.get("base") or {}, req["changes"]
-    from .calendar_edit import card_details
-    remote = {**form(row, tz), **card_details(row)}
-    if row["projectId"] != req["pid"] and changes.get("targetPid") not in (None, row["projectId"]):
+    remote = form(row, tz)
+    # A selected section belongs to the project in which it was picked.
+    if "columnId" in changes and row["projectId"] != req["pid"]:
         raise ValueError("The task changed in TickTick. Check the series list.")
     meta = base.get("recurrence")
     # Even the legacy version hash can omit exception dates and repeatFrom.
@@ -181,9 +181,6 @@ def check_baseline(req, row, tz):
                 or (meta.get("timeZone") or str(tz)) != (row.get("timeZone") or str(tz))
                 or any(sorted(meta.get(k) or []) != sorted(row.get(k) or []) for k in ("exDate","exDates"))):
             raise ValueError("The task changed in TickTick. Check the series settings.")
-    for key in ("tags", "columnId", "checklist"):
-        if key in changes and (key not in base or remote[key] != base[key] and remote[key] != changes[key]):
-            raise ValueError("Conflict: the series details changed in TickTick.")
     if "repeatFrom" in changes:
         from .calendar_edit import repeat_basis
         if ("repeatFrom" not in base or base.get("repeatFlag") != remote["repeatFlag"] or
@@ -200,14 +197,41 @@ def check_baseline(req, row, tz):
         now = remote[key] or remote[other]
         if not old or not now or moment(old,tz) != moment(now,tz):
             raise ValueError("The task changed in TickTick. Check the series dates.")
-    for key in ("title","body","priority","reminders"):
+
+
+def merge_series_details(changes, base, row):
+    """Apply local membership/item edits to current server collections."""
+    from .calendar_edit import card_details
+    current = card_details(row)
+    merged = dict(changes)
+    for key in ("tags", "checklist"):
         if key not in changes:
             continue
-        previous, current, edited = base.get(key), remote[key], changes[key]
-        if key == "reminders" and isinstance(previous,list) and isinstance(edited,list):
-            previous, current, edited = sorted(previous),sorted(current),sorted(edited)
-        if key not in base or current != previous and current != edited:
-            raise ValueError("The task changed in TickTick. Check the modified series field.")
+        if key not in base:
+            raise ValueError("Conflict: the original series details are unavailable.")
+        before, local, live = base[key], changes[key], current[key]
+        if live == before or local == live:
+            continue
+        if key == "tags":
+            merged[key] = sorted((set(live) - (set(before) - set(local))) | (set(local) - set(before)))
+            continue
+        # The old mobile format did not always identify checklist items. In
+        # that case the local edit replaces the checklist as one field.
+        if not all(all(isinstance(item, dict) and item.get("id") for item in items)
+                   and len({item["id"] for item in items}) == len(items) for items in (before, local, live)):
+            continue
+        original, desired, remote = ({item["id"]: item for item in items} for items in (before, local, live))
+        items = {i: item for i, item in remote.items() if i not in original}
+        for i, item in desired.items():
+            previous = original.get(i)
+            edits = {k: v for k, v in item.items() if previous is None or k not in previous or previous[k] != v}
+            if i in remote or edits:
+                items[i] = {**remote.get(i, item), **edits}
+        local_order = [i for i in desired if i in original]
+        changed_order = local_order != [i for i in original if i in desired]
+        first, second = (desired, remote) if changed_order else (remote, desired)
+        merged[key] = [items[i] for i in dict.fromkeys([*first, *second]) if i in items]
+    return merged
 
 
 def make_plan(req, row, read, tz):
@@ -262,6 +286,7 @@ def make_plan(req, row, read, tz):
     from .calendar_edit import validate_card_details, validate_repeat_basis
     validate_card_details(changes, row)
     validate_repeat_basis(changes, row)
+    changes = merge_series_details(changes, req["base"], row)
     chosen.update({k:v for k,v in changes.items() if k not in ("targetPid","repeatFlag","checklist")})
     if "checklist" in changes:
         chosen.update(items=changes["checklist"], kind="CHECKLIST")
@@ -624,13 +649,14 @@ def edit_series(req, read, tz, store):
     request_id = str(uuid.UUID(req["request"]))
     path = Path(store) / ("series-" + request_id + ".json")
     fingerprint = hashlib.sha256(json.dumps(req,sort_keys=True).encode()).hexdigest()
+    state = None
     if path.exists():
         state = json.loads(path.read_text())
         if state["fingerprint"] != fingerprint:
             raise ValueError("Series change ID conflict.")
         if "result" in state:
             return state["result"]
-    else:
+    if state is None or state.get("started") is False:
         row = locate(read, req["id"], req["pid"])
         try:
             ranges = None
@@ -640,7 +666,7 @@ def edit_series(req, read, tz, store):
                 plans = make_plan(req, row, read, tz)
         except (IndexError, OverflowError, OSError) as exc:
             unsupported("the occurrence date is ambiguous.")
-        state = dict(fingerprint=fingerprint, source=row,
+        state = dict(fingerprint=fingerprint, source=row, started=False,
                      parts={role:dict(wanted=wanted) for role,wanted in plans.items()})
         if ranges is not None:
             state["ranges"] = ranges
@@ -657,6 +683,12 @@ def edit_series(req, read, tz, store):
     try:
         original_entry = parts["original"]
         original = locate(read, req["id"], req["pid"], original_entry["wanted"]["pid"])
+        if state.get("started") is False:
+            if original != state["source"]:
+                raise RuntimeError("The source changed before the first write. Retrying the selection.")
+            # A previously staged request must retain its exact plan and marker IDs.
+            state["started"] = True
+            save()
         if (original.get("deleted") or original.get("status") != 0 or
                 version(original) != original_entry["beforeVersion"] and field_changes(original, original_entry["wanted"])):
             raise ValueError("The task changed in TickTick. Check the original series.")

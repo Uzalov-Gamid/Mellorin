@@ -69,13 +69,21 @@ class CompletedEdits(unittest.TestCase):
     def test_check_uncertain_delete_never_repeats_the_write(self):
         req = self.request()
         req["confirmedId"] = req["id"]
-        with patch.object(calendar.subprocess, "run") as command:
-            with self.assertRaisesRegex(ValueError, "not confirmed deletion"):
+        with patch.object(calendar.subprocess, "run", side_effect=TimeoutError) as command:
+            with self.assertRaises(TimeoutError):
                 self.edit(req, "delete")
             with self.assertRaisesRegex(ValueError, "unconfirmed"):
                 self.edit(req, "check-delete")
             with self.assertRaisesRegex(ValueError, "receipt"):
                 self.edit(dict(req, title="Different request"), "check-delete")
             self.row["deleted"] = True
+            read_task = self.fake.read
+            def read(*args):
+                if args[:2] == ("task", "filter"):
+                    return []
+                if args == ("project", "list"):
+                    return [{"id": "A"}]
+                return read_task(*args)
+            self.fake.read = read
             self.assertEqual(self.edit(req, "check-delete"), self.edit(req, "delete"))
             self.assertEqual(command.call_count, 1)
