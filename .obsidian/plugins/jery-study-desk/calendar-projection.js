@@ -254,13 +254,6 @@ function collegeZones(entries,tasks,college){
     }
     group.end=Math.max(group.end,e.end);group.members.push([e.id,e.at]);
   }
-  const busy=timed.filter(e=>tasks[e.id]?.pid!==college);
-  for(const g of groups){
-    const arrival=trips.filter(t=>t.end<=g.start).at(-1)?.end??g.start;
-    const departure=trips.find(t=>t.start>=g.end)?.start??g.end;
-    if(!busy.some(e=>e.start<g.start&&e.end>arrival))g.start=arrival;
-    if(!busy.some(e=>e.start<departure&&e.end>g.end))g.end=departure;
-  }
   return groups;
 }
 
@@ -281,11 +274,56 @@ function freeIntervals(day,from){
   return gaps;
 }
 
+function dayGaps(day,updated){
+  const from=Math.max(480,Math.floor((civil(updated,timeZone)-Date.parse(day.date+"T00:00:00Z"))/MINUTE)||0);
+  return day.forecast||day.pending||day.historyPreview?[]:freeIntervals(day,from);
+}
+
+const automaticCollege=zone=>!zone.blockId && zone.label==="College";
+
+// Offline ranges saved by earlier versions can include idle time before or
+// after a visit. Repair only complete membership, leaving the snapshot intact.
+function fitSavedCollegeZones(week){
+  let changed=false;
+  const days=week.days.map(day=>{
+    if(!day.zones?.some(automaticCollege))return day;
+    const byOccurrence=new Map(day.entries.filter(e=>!e.allDay && e.end>e.start).map(e=>[e.id+"/"+e.at,e]));
+    const repaired=[];
+    const zones=day.zones.map(zone=>{
+      if(!automaticCollege(zone) || !zone.members?.length)return zone;
+      const lessons=zone.members.map(([id,at])=>byOccurrence.get(id+"/"+at));
+      if(lessons.some(lesson=>!lesson))return zone;
+      const start=Math.min(...lessons.map(lesson=>lesson.start)),end=Math.max(...lessons.map(lesson=>lesson.end));
+      if(start===zone.start && end===zone.end)return zone;
+      repaired.push([zone.start,zone.end]);
+      return {...zone,start,end};
+    });
+    if(!repaired.length)return day;
+    changed=true;
+    const corrected={...day,zones};
+    // Mixed-age ranges can carry a different search horizon for each day.
+    // Only restore free time within a previously occupied College interval.
+    const windows=[...(day.gaps||[]),...repaired].sort((a,b)=>a[0]-b[0]);
+    corrected.gaps=dayGaps(corrected,Date.parse(week.updated)).flatMap(([from,to])=>{
+      const spans=[];
+      for(const [left,right] of windows){
+        const start=Math.max(from,left),end=Math.min(to,right);
+        if(start>=end)continue;
+        const previous=spans.at(-1);
+        if(previous && previous[1]>=start)previous[1]=Math.max(previous[1],end);
+        else spans.push([start,end]);
+      }
+      return spans;
+    });
+    return corrected;
+  });
+  return changed?{...week,days}:week;
+}
+
 function refreshDay(day,tasks,college,updated){
   day.entries.sort((a,b)=>a.start-b.start||a.end-b.end||String(a.id).localeCompare(String(b.id)));
-  day.zones=collegeZones(day.entries,tasks,college);
-  const from=Math.max(480,Math.floor((civil(updated,timeZone)-Date.parse(day.date+"T00:00:00Z"))/MINUTE)||0);
-  day.gaps=day.forecast||day.pending||day.historyPreview?[]:freeIntervals(day,from);
+  day.zones=[...collegeZones(day.entries,tasks,college),...(day.zones||[]).filter(zone=>!automaticCollege(zone))];
+  day.gaps=dayGaps(day,updated);
 }
 
 function shiftedWeekdays(flag,days) {
@@ -423,7 +461,9 @@ function expandSplits(tasks,entries) {
 }
 
 function projectCalendar(week,tasks,entries){
-  if(!week?.days||!entries?.length)return {week,tasks};
+  if(!week?.days)return {week,tasks};
+  week=fitSavedCollegeZones(week);
+  if(!entries?.length)return {week,tasks};
   const verified=entries.filter(e=>e.op==="confirmed-row" && e.record);
   if(verified.length){
     const model={...tasks};
@@ -444,7 +484,7 @@ function projectCalendar(week,tasks,entries){
   }
   const days=week.days.map(d=>({...d,entries:[...d.entries]})),changed=new Set(),next={...tasks};
   const deletedWithChildren=new Set(),parentDeltas=new Map();
-  const college=days.flatMap(d=>d.zones||[])[0]?.pid||Object.keys(week.projects||{}).find(id=>/college|колледж/i.test(week.projects[id]));
+  const college=days.flatMap(d=>d.zones||[]).find(automaticCollege)?.pid||Object.keys(week.projects||{}).find(id=>/college|колледж/i.test(week.projects[id]));
   for(const [id,chain] of groups(entries)){
     const base=source(tasks,id,chain),ids=new Set([id,...chain.map(e=>e.req.id)]),existing=new Set(Object.keys(base?.occurrences||{}));
     let record=base?{...base,id}:{id,status:0,body:"",priority:0,items:[]};

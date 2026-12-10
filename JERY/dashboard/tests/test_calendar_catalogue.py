@@ -1,7 +1,7 @@
 import runpy
 import subprocess
 import unittest
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch
 
@@ -74,3 +74,30 @@ class CatalogueTests(unittest.TestCase):
         self.assertEqual(resolve(lists,[dict(phone,projectId="other")]), {"one":listed})
         self.assertEqual(resolve({"work":[]},[phone]), {})
         self.assertEqual(resolve(lists,[dict(phone,deleted=True),dict(listed,status=2)]), {})
+
+
+class CollegeBlockBoundaries(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        script = Path(__file__).resolve().parents[2] / "refresh-dashboard.command"
+        cls.backend = runpy.run_path(str(script))
+
+    def test_calendar_snapshot_uses_member_times_and_the_commute_only_separates_visits(self):
+        day = date(2030, 5, 4)
+        midnight = self.backend["midnight"](day)
+        college = self.backend["study"].COLLEGE
+        projects = {college: "College", "routine": "Routine", "other": "Tech"}
+        def event(rid, pid, title, start, end, status=0):
+            return (midnight + timedelta(minutes=start), midnight + timedelta(minutes=end),
+                    dict(id=rid, projectId=pid, title=title, status=status))
+        events = [
+            event("in", "routine", "Дорога", 480, 540),
+            event("lesson", college, "Seminar", 600, 645),
+            event("transfer", "routine", "Commute", 720, 780),
+            event("c", college, "Step 1. C #1", 1185, 1200, status=2),
+            event("out", "routine", "Driveway", 1260, 1320),
+        ]
+        grid = self.backend["week_grid"](day, midnight, projects, events, {}, 1)["days"][0]
+        self.assertEqual([(z["start"], z["end"], [rid for rid, _ in z["members"]]) for z in grid["zones"]],
+                         [(600,645,["lesson"]), (1185,1200,["c"])])
+        self.assertTrue(any(start <= 1200 and end >= 1260 for start, end in grid["gaps"]))

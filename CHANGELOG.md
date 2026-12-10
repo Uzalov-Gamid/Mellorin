@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Automatic College blocks span their scheduled tasks and the breaks between them. A later commute no longer adds idle time after the last task.
 - Moving a scheduled task snaps its nearest edge to the quarter-hour grid and preserves its duration. A 20-minute task can now land with its end at 10:30 and its start at 10:10.
 - Zoom the time grid from 36 to 152 pixels per hour. The final step above TickTick's 144 gives a 15-minute slot two more pixels. Day, Week and Multi-Day share the same time scale, while the column widths adapt to the number of days. Short tasks keep their own click targets inside overlapping blocks.
 - Keep checklist edits attached to the same item when TickTick assigns it a new ID. A second offline edit can rename or complete the saved item without adding a copy.

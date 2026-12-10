@@ -197,15 +197,7 @@ def college_zones(day, timed, projects):
             groups.append([s,e,[]])
         groups[-1][1] = max(groups[-1][1],e)
         groups[-1][2].append((t["id"], str(int(s.timestamp()))))
-    busy = [(s,e) for s,e,t in timed if t["projectId"]!=study.COLLEGE and e>s]
-    result = []
-    for first,last,members in groups:
-        arrival = max((b for a,b in trips if b<=first),default=first)
-        departure = min((a for a,b in trips if a>=last),default=last)
-        if any(a<first and b>arrival for a,b in busy): arrival=first
-        if any(a<departure and b>last for a,b in busy): departure=last
-        result.append((max(begin,arrival),min(finish,departure),members))
-    return result
+    return [(max(begin, first), min(finish, last), members) for first, last, members in groups]
 
 
 def day_data(now, day, projects, events):
