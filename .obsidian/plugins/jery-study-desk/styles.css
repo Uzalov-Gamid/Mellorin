@@ -1701,6 +1701,10 @@ body.jery-compact-window .workspace-tabs.mod-stacked .workspace-tab-header {
 .wc-calendar button.wc-movable {cursor:grab;user-select:none;-webkit-touch-callout:none}
 .wc-calendar .wc-moving,.wc-calendar .wc-moving :is(button,.wc-zone) {cursor:grabbing}
 .wc-moving .wc-move-source {opacity:.42}
+.wc-task-snapping .wc-body:not([data-step="15"]) .wc-day {
+  background-image:repeating-linear-gradient(to bottom,var(--wc-line) 0 1px,transparent 1px var(--wc-step)),
+    repeating-linear-gradient(to bottom,color-mix(in srgb,var(--wc-line) 45%,transparent) 0 1px,transparent 1px calc(var(--wc-hour) / 4));
+}
 .wc-task-edge {position:absolute;inset-inline:0;height:min(7px,24%);z-index:1;cursor:ns-resize;touch-action:none}
 .wc-task-edge[data-edge="start"] {top:0}
 .wc-task-edge[data-edge="end"] {bottom:0}

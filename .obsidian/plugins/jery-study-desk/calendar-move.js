@@ -5,6 +5,25 @@ const {wallTime}=require("./calendar-projection");
 const overlapReport=require("./calendar-resize-overlap");
 const midnight=date=>wallTime(date,"00:00");
 
+const quarter=minute=>STEP*Math.round(minute/STEP);
+
+// Both real ends are magnets. Keep the point originally picked up attached to
+// the pointer; only an equal-distance choice depends on which end was nearer.
+function snappedStart(original,duration,travel,preferEnd){
+  if(Math.abs(travel)<1e-7)return original;
+  const raw=original+travel;
+  // Keep the start in the chosen day, except when picking up a continuation
+  // from the previous day. The end may still cross midnight.
+  const low=original<0?-Infinity:0;
+  const byStart=clamp(quarter(raw),low,DAY-STEP);
+  // Last end-aligned start strictly before the next day's first instant.
+  const lastEnd=STEP*(Math.ceil((DAY+duration)/STEP)-1);
+  const byEnd=clamp(quarter(raw+duration)-duration,low,lastEnd-duration);
+  const difference=Math.abs(byStart-raw)-Math.abs(byEnd-raw);
+  if(Math.abs(difference)<1e-7)return preferEnd?byEnd:byStart;
+  return difference<0?byStart:byEnd;
+}
+
 function blockMoveTarget(block,sourceDate,targetDate,distance){
   const days=(Date.parse(targetDate)-Date.parse(sourceDate))/(DAY*MINUTE);
   const low=-block.start,high=DAY-block.end;
@@ -119,22 +138,17 @@ function bindMoves(viewport,{signal,items,begin,finish,drop,formatTime,defaultMi
       const low=startEdge ? -offset : Math.max(-offset,minimum-g.duration);
       const high=startEdge ? Math.min(DAY-offset,g.duration-minimum) : DAY-offset;
       const distance=minute-g.origin;
-      const shift=clamp(Math.round(distance/STEP)*STEP,low,high);
-      const visual=clamp(distance,low,high);
+      const shift=Math.abs(distance)<1e-7?0:clamp(quarter(offset+distance)-offset,low,high);
       return {cell,base:column.base,allDay:false,edge:g.resizeEdge,delta:startEdge?shift:0,
-        minutes:g.duration+(startEdge?-shift:shift),drawDelta:startEdge?visual:0,
-        drawMinutes:g.duration+(startEdge?-visual:visual)};
+        minutes:g.duration+(startEdge?-shift:shift),drawDelta:startEdge?shift:0};
     }
     const dayDelta=(column.base-g.base)/MINUTE;
     let delta,drawDelta,minutes=g.duration;
     if(allDay===g.allDay){
       delta=dayDelta;
-      if(!allDay && minute!==g.origin){
-        const originalMinute=(g.at-g.base)/MINUTE;
-        const snapped=STEP*Math.round((originalMinute+minute-g.origin)/STEP);
-        // Keep the grab offset when moving a continuation whose start is on the previous day.
-        const lower=originalMinute<0 ? -Infinity : 0;
-        delta+=clamp(snapped,lower,DAY-STEP)-originalMinute;
+      if(!allDay){
+        const original=(g.at-g.base)/MINUTE;
+        delta+=snappedStart(original,g.duration,minute-g.origin,g.preferEnd)-original;
       }
       drawDelta=delta;
     }else{
@@ -156,7 +170,7 @@ function bindMoves(viewport,{signal,items,begin,finish,drop,formatTime,defaultMi
       const scale=g.geometry.dayHeight/DAY;
       g.preview.style.top="0";
       g.preview.style.transform="translate3d(0,"+(top*scale)+"px,0)";
-      g.preview.style.height=Math.max(6,(bottom-top)*scale)+"px";
+      g.preview.style.height=(bottom>top?Math.max(1,(bottom-top)*scale):6)+"px";
     }else if(g.preview.style.top){
       g.preview.style.top="";g.preview.style.transform="";g.preview.style.height="";
     }
@@ -198,7 +212,7 @@ function bindMoves(viewport,{signal,items,begin,finish,drop,formatTime,defaultMi
   }
 
   function removePreview(g){
-    viewport.classList.remove("wc-moving","wc-resizing");
+    viewport.classList.remove("wc-moving","wc-resizing","wc-task-snapping");
     g.button.classList.remove("wc-move-source");g.preview.remove();
   }
   function settleDrop(){
@@ -231,6 +245,7 @@ function bindMoves(viewport,{signal,items,begin,finish,drop,formatTime,defaultMi
       viewport.classList.add("wc-group-moving");
     }
     viewport.classList.add("wc-moving");g.button.classList.add("wc-move-source");
+    if(!g.group && !g.block)viewport.classList.add("wc-task-snapping");
     try{g.button.setPointerCapture(g.id);}catch{}
     if(g.resizeEdge){
       viewport.classList.add("wc-resizing");
@@ -276,7 +291,9 @@ function bindMoves(viewport,{signal,items,begin,finish,drop,formatTime,defaultMi
     const color=button.style.getPropertyValue(block?"--wc-zone-color":"--wc-color");if(color)preview.style.setProperty("--wc-color",color);
     const label=doc.createElement("span");preview.append(label);
     const resizeEdge=allDay?null:e.target.closest(".wc-task-edge")?.dataset.edge;
-    const g=drag={button,entry,title:block?block.label:record.title,block,cell,allDay,at,base,duration,origin,resizeEdge,group,
+    const bounds=button.getBoundingClientRect?.();
+    const preferEnd=bounds?.height>0?e.clientY>bounds.top+bounds.height/2:origin>(at-base)/MINUTE+duration/2;
+    const g=drag={button,entry,title:block?block.label:record.title,block,cell,allDay,at,base,duration,origin,preferEnd,resizeEdge,group,
       estimate:record&&defaultMinutes?.(record)||30,id:e.pointerId,
       x:e.clientX,y:e.clientY,startX:e.clientX,startY:e.clientY,touch:e.pointerType==="touch",active:false,
       holdTimer:0,edge:0,edgeTimer:0,frame:0,moved:false,listeners,preview,label};
