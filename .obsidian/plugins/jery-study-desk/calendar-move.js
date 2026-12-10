@@ -1,4 +1,4 @@
-// The task follows the pointer. Only its committed calendar slot is quantized.
+// A timed task previews the quarter-hour that will be saved on release.
 const DAY=1440, MINUTE=60000, STEP=15;
 const clamp=(value,min,max)=>Math.max(min,Math.min(max,value));
 const {wallTime}=require("./calendar-projection");
@@ -128,14 +128,19 @@ function bindMoves(viewport,{signal,items,begin,finish,drop,formatTime,defaultMi
     const dayDelta=(column.base-g.base)/MINUTE;
     let delta,drawDelta,minutes=g.duration;
     if(allDay===g.allDay){
-      drawDelta=dayDelta+(allDay?0:minute-g.origin);
-      delta=dayDelta+(allDay?0:STEP*Math.round((minute-g.origin)/STEP));
-      // A point dragged to the final pixels of the day stays on that date.
-      if(!allDay&&g.at+delta*MINUTE>=column.base+DAY*MINUTE)delta-=STEP;
+      delta=dayDelta;
+      if(!allDay && minute!==g.origin){
+        const originalMinute=(g.at-g.base)/MINUTE;
+        const snapped=STEP*Math.round((originalMinute+minute-g.origin)/STEP);
+        // Keep the grab offset when moving a continuation whose start is on the previous day.
+        const lower=originalMinute<0 ? -Infinity : 0;
+        delta+=clamp(snapped,lower,DAY-STEP)-originalMinute;
+      }
+      drawDelta=delta;
     }else{
       const targetMinute=allDay?0:Math.min(DAY-STEP,Math.round(minute/STEP)*STEP);
       delta=(column.base-g.at)/MINUTE+targetMinute;
-      drawDelta=(column.base-g.at)/MINUTE+(allDay?0:Math.min(DAY-STEP,minute));
+      drawDelta=delta;
       minutes=allDay?Math.floor(g.duration/DAY)*DAY:g.duration||g.estimate;
     }
     return {cell,base:column.base,allDay,minutes,delta,drawDelta};

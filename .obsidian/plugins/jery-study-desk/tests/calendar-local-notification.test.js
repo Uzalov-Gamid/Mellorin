@@ -242,3 +242,22 @@ test("a lesson completes only its selected repeat and recognizes a receipt from 
   assert.equal(rendered.week.days[0].entries[0].completed,true);
   assert.equal(!!rendered.week.days[1].entries[0].completed,false);
 });
+
+test("an off-minute or second-week drop sends the exact absolute interval to the task editor",async()=>{
+  const {Calendar,plugin}=renderer();
+  plugin.calendarTaskForm=require("../calendar-popover").calendarTaskForm;
+  const calendar=Object.create(Calendar.prototype);
+  calendar.plugin=plugin;
+  for(const [delta, start] of [[15.5,"2030-05-04T10:14:30Z"], [8*1440,"2030-05-04T10:15:00Z"]]){
+    const at=Date.parse(start), next=at+delta*60_000;
+    const task={id:"sample",pid:"list",version:"first",title:"Sample",status:0,
+      allDay:false,start,end:new Date(at+15*60_000).toISOString()};
+    calendar.tasks={sample:task};
+    let saved;
+    calendar.saveCalendarForm=async(op,req)=>{saved={op,req};};
+    await calendar.moveTask(task,{delta,minutes:15,allDay:false},{id:task.id,at:String(at/1000),allDay:false});
+    assert.equal(saved.op,"update");
+    assert.equal(Date.parse(saved.req.start),next);
+    assert.equal(Date.parse(saved.req.end),next+15*60_000);
+  }
+});

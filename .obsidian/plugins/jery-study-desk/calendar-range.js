@@ -13,8 +13,11 @@ function length({mode, count}) {
   return mode === "day" ? 1 : 7;
 }
 
-function startDate(range, weekStart, today, chosenDate) {
-  return chosenDate || (range.mode === "week" ? weekStart : today);
+function startDate(range, anchor) {
+  if (range.mode !== "week") return anchor;
+  const monday = new Date(anchor+"T00:00:00Z");
+  monday.setUTCDate(monday.getUTCDate() - (monday.getUTCDay()+6)%7);
+  return monday.toISOString().slice(0,10);
 }
 
 function controls(nav, {range, changeRange}) {

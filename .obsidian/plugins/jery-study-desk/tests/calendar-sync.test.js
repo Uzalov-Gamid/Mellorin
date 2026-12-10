@@ -4,7 +4,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { CalendarOutbox } = require("../calendar-outbox.js");
-const { acknowledgedCalendarEntries, projectCalendar } = require("../calendar-projection.js");
+const { acknowledgedCalendarEntries, projectCalendar, wallTime } = require("../calendar-projection.js");
 
 test("an offline list change survives a restart and merges with phone edits", async t => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), "calendar-sync-"));
@@ -192,4 +192,28 @@ test("a saved confirmed deletion with an uncertain receipt is recovered at start
   box.change(s=>{Object.assign(s.entries[0],{status:"conflict",wire,error:"The previous change is awaiting confirmation. Refresh the calendar and check the task."});return true;});
   box.start();await box.flush();
   assert.deepEqual(sent,[["delete",wire]]);assert.equal(box.list()[0].status,"sent");
+});
+
+test("acknowledging a timed move in one window keeps an older range at the dropped slot",async t=>{
+  const before=wallTime("2030-01-03","10:00"), after=before+15*60_000;
+  const toISO=time=>new Date(time).toISOString();
+  const original={...task,start:toISO(before),end:toISO(after)};
+  const moved={...original,version:"moved",start:toISO(after),end:toISO(after+15*60_000)};
+  const oldWeek={updated:toISO(before),projects:{list:"Work"},days:[{date:"2030-01-03",
+    entries:[{id:task.id,at:String(before/1000),start:600,end:615,allDay:false}],zones:[],gaps:[]}]};
+  const verifiedAt=toISO(before+60_000);
+  const queue=localQueue(t,async op=>op==="inspect"?original:{operation:"move",id:task.id,pid:"list",remoteVersion:"moved"});
+  queue.enqueue("move",{id:task.id,pid:"list",start:original.start,end:original.end,allDay:false,
+    rule:"",delta:15,baseTask:original});
+  queue.start();await queue.flush();
+  const slots=()=>projectCalendar(oldWeek,{[task.id]:original},queue.previewEntries(oldWeek.updated))
+    .week.days[0].entries.map(row=>Number(row.at)*1000);
+  assert.deepEqual(slots(),[after]);
+  const tasks={[task.id]:moved};
+  const keys=acknowledgedCalendarEntries({...oldWeek,updated:verifiedAt},tasks,queue.list(),{complete:true});
+  assert.equal(keys.length,1);
+  queue.acknowledge(keys,tasks,verifiedAt);
+  assert.equal(queue.list().length,0);
+  assert.deepEqual(slots(),[after]);
+  assert.deepEqual(queue.previewEntries(verifiedAt),[]);
 });

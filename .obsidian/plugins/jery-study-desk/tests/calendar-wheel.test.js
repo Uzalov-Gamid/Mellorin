@@ -9,7 +9,7 @@ const emptyClass = class {};
 const obsidian = {Plugin:emptyClass, ItemView:emptyClass, MarkdownRenderChild:emptyClass, Modal:emptyClass};
 function fixture({gridWidth = 500, reducedMotion = true} = {}) {
   let reset, shift = 0, time = 0, animations = 0, zooms = 0;
-  const Calendar = vm.runInNewContext(source + "\nWeekCalendar", {
+  const Calendar = vm.runInNewContext(source + "\ncalendarDate = {format:()=>'2026-12-10'}; WeekCalendar", {
     module:{}, require:id => id === "obsidian" ? obsidian : require(id),
     setTimeout:fn => { reset = fn; return 1; }, clearTimeout:() => { reset = null; }
   });
@@ -20,9 +20,11 @@ function fixture({gridWidth = 500, reducedMotion = true} = {}) {
     querySelector:selector => selector === ".wc-grid" ? grid : null
   };
   const dates = [];
+  calendar.range = {mode:"multi",count:7};
   calendar.week = {days:[{date:"2026-12-08"}]};
+  calendar.chosenStart = calendar.week.days[0].date;
   calendar.hour = 68;
-  calendar.showDate = date => { dates.push(date); calendar.week.days[0].date = date; };
+  calendar.showDate = date => { dates.push(date); calendar.chosenStart=date; calendar.week.days[0].date = date; };
   calendar.zoom = () => { zooms++; };
   calendar.panel = {
     style:{setProperty:(name, px) => { shift = parseFloat(px); }, removeProperty:() => { shift = 0; }},
@@ -143,7 +145,8 @@ function rangeFixture() {
   const paints = [], commands = [];
   delete calendar.showDate;
   Object.assign(calendar, {
-    range:{mode:"day",count:5},version:0,cache:new Map(),desk:{},countdownGrid:{enabled:false},localModel:model,
+    range:{mode:"day",count:5},version:0,cache:new Map(),desk:{selectDate(date){this.date=date;},render(){}},
+    countdownGrid:{enabled:false},localModel:model,
     setWeek(week,tasks){this.week=this.rawWeek=week;this.rawTasks=tasks;},
     refreshGrid(){paints.push(this.week);},toolbar:{setAttribute(){}},
     plugin:{
@@ -157,6 +160,48 @@ function rangeFixture() {
   });
   return {calendar,model,paints,commands};
 }
+
+test("Week opens on the current Monday with a rolling snapshot, and keeps the chosen weekday across modes and reloads",async()=>{
+  const {calendar,model}=rangeFixture();
+  calendar.range={mode:"week",count:7};calendar.week=null;calendar.chosenStart=null;calendar.localModel=null;
+  calendar.plugin.readModel=async()=>({...model,week:{days:[{date:"2026-12-09",entries:[]}]}});
+  calendar.loadRange=first=>{calendar.week={days:[{date:first}]};};
+  calendar.syncToolbar=()=>{};
+  await calendar.fromSnapshot();
+  assert.equal(calendar.week.days[0].date,"2026-12-07");
+  assert.equal(calendar.datePosition().anchor,null);
+  calendar.range.mode="multi";assert.equal(calendar.rangeStart(),"2026-12-10");
+  calendar.range.mode="week";
+  calendar.showDate("2027-01-03");
+  assert.equal(calendar.week.days[0].date,"2026-12-28");
+  assert.equal(calendar.desk.date,"2027-01-03");
+  const saved=calendar.datePosition();
+  calendar.pageDates(7);assert.equal(calendar.week.days[0].date,"2027-01-04");
+  calendar.restoreDatePosition(saved);
+  calendar.range.mode="multi";assert.equal(calendar.rangeStart(),"2027-01-03");
+  calendar.range.mode="week";calendar.restoreDatePosition({date:"2027-01-01"});
+  assert.equal(calendar.rangeStart(),"2026-12-28");
+  calendar.showDate();assert.equal(calendar.week.days[0].date,"2026-12-07");
+  calendar.range.mode="multi";assert.equal(calendar.rangeStart(),"2026-12-10");
+});
+
+test("a Week swipe advances one Monday-to-Sunday page",()=>{
+  const f=fixture();
+  f.calendar.range={mode:"week",count:7};
+  f.calendar.chosenStart=null;
+  f.calendar.week.days[0].date="2026-12-07";
+  // showDate normally aligns the new anchor before loading the range.
+  delete f.calendar.showDate;
+  f.calendar.plugin={calendarRange:require("../calendar-range")};
+  f.calendar.desk={selectDate(){}};
+  f.calendar.loadRange=date=>{f.calendar.week.days[0].date=date;};
+  f.wheel(60);
+  assert.equal(f.calendar.week.days[0].date,"2026-12-14");
+  assert.equal(f.calendar.chosenStart,"2026-12-17");
+  f.wheel(-60);
+  assert.equal(f.calendar.week.days[0].date,"2026-12-07");
+  f.idle();
+});
 
 test("swiping through a saved snapshot, including its last day, paints once without calling a command", async () => {
   const {calendar,model,paints,commands} = rangeFixture();

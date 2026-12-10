@@ -386,7 +386,9 @@ function expandSplits(tasks,entries) {
     for(const receipt of e.expected||[])if(receipt.id!==id)
       ops.push({op:"delete",status:e.status,req:{id:receipt.id}});
     ops.push({op:"series-source",status:e.status,error:e.error,req:{id},scope:req.scope,anchor});
-    ops.push({op:"series-branch",status:e.status,error:e.error,req:{id:branchId},anchor});
+    const pendingMoveKey=req.scope==="one" && changes.start && changes.end &&
+      e.status==="pending" && !e.wire && !e.attempts ? e.key : null;
+    ops.push({op:"series-branch",status:e.status,error:e.error,req:{id:branchId},anchor,pendingMoveKey});
     if(req.scope==="future" && (changes.repeatFlag==null || changes.repeatFlag===rule(original))){
       const displays=new Map();
       for(const old of entries){
@@ -471,6 +473,7 @@ function projectCalendar(week,tasks,entries){
     const state=applicable.find(e=>e.status==="conflict")||applicable.at(-1);
     const split=chain.find(e=>e.seriesAll || e.op==="series-source" || e.op==="series-branch");
     if(split)record.seriesEditPending=true;
+    if(split?.pendingMoveKey)record.pendingMoveKey=split.pendingMoveKey;
     const from=first(record),until=last(record);
     record={...record,project:week.projects?.[record.pid]||record.project||"Inbox",
       listColor:week.colors?.[record.pid]||record.listColor||"",priorityLabel:priorities[record.priority]||"",

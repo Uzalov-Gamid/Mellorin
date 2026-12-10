@@ -328,7 +328,10 @@ class CalendarOutbox {
       ?["calendar-board",JSON.stringify(req)]:["calendar-edit",op,JSON.stringify(req)]));
     this.onChange = options.onChange || (() => {});
     this.onSynced = options.onSynced || (() => {});
-    this.online = () => this.retry(undefined, false);
+    this.sendImmediately = options.sendImmediately || (() => true);
+    this.online = () => {
+      if (this.sendImmediately()) this.retry(undefined, false, this.sendImmediately).catch(() => this.schedule(30000));
+    };
     this.state = readState(this.file);
     this.enabled = false;
     this.worker = null;
@@ -408,6 +411,20 @@ class CalendarOutbox {
 
   enqueue(op, req) {
     return this.enqueueBatch([{op,req}])[0];
+  }
+
+  moveUnsentOccurrence(record,changes) {
+    this.change(state=>{
+      const entry=state.entries.find(item=>item.key===record.pendingMoveKey);
+      if(!entry || record.id!=="local-series-"+entry.key || entry.op!=="series-edit" || entry.req.scope!=="one" ||
+          entry.status!=="pending" || entry.wire || entry.attempts || !sameField(entry.req.changes,record,"schedule"))
+        throw Error("The occurrence changed. Pick up its current calendar card again.");
+      const req={...entry.req,changes:{...entry.req.changes,...changes}};
+      validateScoped(req);
+      entry.req=req;
+      return true;
+    });
+    this.schedule(0);
   }
 
   undoCompletion(req) {
@@ -547,12 +564,12 @@ class CalendarOutbox {
     if (!this.enabled || this.worker) return;
     clearTimeout(this.timer);
     this.timer = null;
-    if (!Number.isFinite(delay)) return;
-    this.timer = setTimeout(() => { this.flush().catch(() => this.schedule(30000)); }, Math.max(0, delay));
+    if (!this.sendImmediately() || !Number.isFinite(delay)) return;
+    this.timer = setTimeout(() => { this.flush(this.sendImmediately).catch(() => this.schedule(30000)); }, Math.max(0, delay));
     this.timer.unref?.();
   }
 
-  acknowledge(keys,tasks) {
+  acknowledge(keys,tasks,updated) {
     const seen = new Set(keys);
     this.change(state => {
       const remove=new Set();
@@ -562,10 +579,20 @@ class CalendarOutbox {
         const id=item.remoteId||item.req.id;
         // A subsequent ordinary move may already be visible in the dashboard
         // before it ever showed the intermediate split version.
-        if(state.seriesRows?.[id] || this.confirmedRanges.has(id)){
-          if(tasks?.[id]?.version){
-            state.seriesRows ||= {};
-            state.seriesRows[id]={row:tasks[id],confirmedAt:item.sentAt||Date.now()};
+        const rescheduled=item.op==="move" || item.op==="update" && includesField(item.req,"schedule") &&
+          (!item.req.base || !sameField(item.req,item.req.base,"schedule"));
+        if(rescheduled || state.seriesRows?.[id] || this.confirmedRanges.has(id)){
+          const row=tasks?.[id],snapshotTime=Date.parse(updated);
+          if(row?.version){
+            const confirmedAt=item.sentAt||Date.now();
+            if(Number.isFinite(snapshotTime)){
+              // An open popout can repaint its previous range as soon as the shared queue clears.
+              this.confirmedRanges.set(id,{row,confirmedAt,snapshotTime});
+              if(state.seriesRows)delete state.seriesRows[id];
+            }else{
+              state.seriesRows ||= {};
+              state.seriesRows[id]={row,confirmedAt};
+            }
           }else if(item.op==="delete"){
             if(state.seriesRows)delete state.seriesRows[id];
             this.confirmedRanges.delete(id);
@@ -640,10 +667,10 @@ class CalendarOutbox {
   // Some TickTick clients omit modifiedTime or send multiple edits in the same
   // second. A fresh read after our successful write establishes ordering even
   // for old receipts: retire the overlay only if the snapshot agrees with it.
-  async reconcileSnapshot(tasks, updated, directory) {
-    if (!this.enabled || !tasks) return;
+  async reconcileSnapshot(tasks, updated, directory, duringSync = false) {
+    if (!this.enabled || !tasks || (!duringSync && !this.sendImmediately())) return;
     const boardKeys=boardSync.acknowledgedSections(this.list(),directory?.sections,updated,this.state.sectionAliases);
-    if(boardKeys.length)this.acknowledge(boardKeys,tasks);
+    if(boardKeys.length)this.acknowledge(boardKeys,tasks,updated);
     if(this.state.seriesRows)await this.reconcileSeriesRows(tasks,updated);
     const groups=new Map();
     for (const e of this.state.entries) {
@@ -659,7 +686,7 @@ class CalendarOutbox {
       // phone drag (even back to the old rank) now owns the placement.
       if(e.op==="board"){
         if(directory?.sections?.[e.req.pid] && Date.parse(updated)>e.sentAt)
-          this.acknowledge(entries.map(item=>item.key),tasks);
+          this.acknowledge(entries.map(item=>item.key),tasks,updated);
         continue;
       }
       const receipts=e.op==="series-edit" ? e.expected||[] : [{id,remoteModified:e.remoteModified,remoteVersion:e.remoteVersion,
@@ -722,7 +749,7 @@ class CalendarOutbox {
             if(!item)return false;
             settleSeries(state,item,recovered);return true;
           });
-        }else this.acknowledge(entries.map(item=>item.key),tasks);
+        }else this.acknowledge(entries.map(item=>item.key),tasks,updated);
         this.snapshotChecks.delete(id);
       }
     }
@@ -789,7 +816,7 @@ class CalendarOutbox {
       /^The task (?:changed in TickTick\. (?:Check the |Review it)|moved in TickTick\.)/.test(entry.error);
   }
 
-  retry(key, includeConflicts = true) {
+  retry(key, includeConflicts = true, maySend) {
     this.change(state => {
       let changed = false;
       for (const entry of state.entries) {
@@ -801,7 +828,7 @@ class CalendarOutbox {
       }
       return changed;
     }, "status");
-    return this.flush();
+    return this.flush(maySend);
   }
 
   // One unsent edit blocks only later edits to the same task.
@@ -820,12 +847,15 @@ class CalendarOutbox {
     return pending;
   }
 
-  flush() {
-    if (!this.enabled) return Promise.resolve();
+  flush(maySend = () => true) {
+    const allowed = () => this.enabled && maySend();
+    if (!allowed()) return Promise.resolve();
     if (this.worker) return this.worker;
     clearTimeout(this.timer);
+    // Edits made while a deferred batch is in flight belong to the next sync.
+    const batch = this.sendImmediately() ? null : new Set(this.state.entries.map(entry => entry.key));
     const drain = async () => {
-      if (!this.enabled) return;
+      if (!allowed()) return;
       this.change(state => {
         let changed = false;
         for (const e of state.entries) {
@@ -833,7 +863,7 @@ class CalendarOutbox {
         }
         return changed;
       }, "status");
-      await this.drain();
+      await this.drain(allowed,batch);
     };
     // Obsidian pop-out windows and a reloaded plugin share a vault. Let an older
     // worker finish reconciling an uncertain write before another worker replays it.
@@ -1059,11 +1089,11 @@ class CalendarOutbox {
     return req;
   }
 
-  async drain() {
+  async drain(allowed,batch) {
     let sent = false;
-    while (this.enabled) {
+    while (allowed()) {
       this.state = readState(this.file);
-      const entry = this.candidates().find(e => e.nextTry <= Date.now());
+      const entry = this.candidates().find(e => e.nextTry <= Date.now() && (!batch || batch.has(e.key)));
       if (!entry) break;
       const modify = (change, kind="status") => this.change(state => {
         const current = state.entries.find(e => e.key === entry.key);
@@ -1081,7 +1111,7 @@ class CalendarOutbox {
         const wire = await this.prepare(entry);
         // Keep the exact server request across a crash between execution and ack.
         // The backend's receipt for the UUID is the authority on uncertain writes.
-        if (!this.enabled) { modify(e => { e.status = "pending"; }); break; }
+        if (!allowed()) { modify(e => { e.status = "pending"; }); break; }
         const rebased=entry.op==="update" && (wire.pid!==entry.req.pid || DISPLAY_FIELDS.some(field=>
           includesField(wire,field) && !sameField(entry.req,wire,field)));
         if (!entry.wire && !modify(e => {

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Snap dragged tasks to the displayed quarter hour and preserve pending moves across calendar windows. A single recurring occurrence can be moved again before delivery.
+- Show Monday through Sunday in Week view. Multi-Day starts on today or the selected date, including when set to seven days.
+- Choose when the calendar exchanges changes with TickTick: after each change, every 30 minutes, or manually with Sync now. Queued edits are saved locally.
+
 - Apply lesson completion, study bookings, college reminders and board changes in the local calendar immediately. The calendar delivers queued changes to TickTick after reconnection.
 - Share the automatic snapshot interval across window focus, reconnect and calendar writes to reduce TickTick rate limits.
 - Sync calendar task edits automatically across Obsidian and TickTick. Pending local edits take precedence in the fields they change. Phone edits to other fields flow back into open calendar views.

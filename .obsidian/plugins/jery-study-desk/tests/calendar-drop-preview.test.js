@@ -26,7 +26,7 @@ class Element extends EventTarget {
   }
 }
 
-function setup(recurring=true) {
+function setup(recurring=true, initialMinute=1200) {
   const controller = new AbortController();
   const doc = new EventTarget();
   doc.createElement = () => new Element();
@@ -44,9 +44,9 @@ function setup(recurring=true) {
   button.closest=selector=>selector.startsWith(".wc-event")?button:selector.startsWith(".wc-all")?lane:null;
   button.hasPointerCapture=()=>false;
   button.setPointerCapture=()=>{};
-  const start=wallTime(lane.dataset.date,"20:00"), record={title:"Sample",start:new Date(start).toISOString(),
+  const start=wallTime(lane.dataset.date,"00:00")+initialMinute*60_000, record={title:"Sample",start:new Date(start).toISOString(),
     end:new Date(start+15*60_000).toISOString(),status:0,repeatFlag:recurring?"RRULE:FREQ=DAILY":""};
-  const item={record,entry:{at:String(start/1000),start:1200,end:1215,allDay:false}};
+  const item={record,entry:{at:String(start/1000),start:initialMinute,end:initialMinute+15,allDay:false}};
   let resolve;
   const decision = new Promise(done=>{resolve=done;});
   let holds=0;
@@ -59,10 +59,10 @@ function setup(recurring=true) {
     if(type==="pointerdown")Object.defineProperty(event,"target",{value:button});
     target.dispatchEvent(event);
   }
-  function drag() {
-    pointer(viewport,"pointerdown",1256);
+  function drag(from=1256,to=1378) {
+    pointer(viewport,"pointerdown",from);
     // Release just after the target slot. The retained preview snaps to 22:00.
-    pointer(doc,"pointerup",1378);
+    pointer(doc,"pointerup",to);
   }
   return {lane,viewport,writes,holds:()=>holds,drag,resolve,unmount:()=>controller.abort()};
 }
@@ -101,4 +101,14 @@ test("a single scheduled task commits as soon as the mouse is released",async()=
   await delay(5);
   assert.equal(f.holds(),0);
   f.unmount();
+});
+
+test("a scheduled task with an off-grid start lands on the target quarter-hour",async()=>{
+  const f=setup(true,1207);
+  // Pick up the card six minutes below its top and put that same point at 22:21.
+  f.drag(50+1207+6,50+1335+6);
+  assert.equal(f.writes[0].delta,128);
+  assert.equal(f.writes[0].minutes,15);
+  assert.equal(f.lane.children[0].style.transform,"translate3d(0,1335px,0)");
+  f.resolve(true);await nextTurn();f.unmount();
 });
