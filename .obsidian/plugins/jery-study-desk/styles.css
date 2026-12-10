@@ -66,7 +66,7 @@
 .jd-task-page .jd-body {max-height:none}
 
 /* Seven-day timetable in the Week note. */
-.wc-calendar{--wc-surface:color-mix(in srgb,var(--background-primary) 95%,#322b25);--wc-event-gap:2px;--wc-line:color-mix(in srgb,var(--text-muted) 17%,var(--wc-surface));--wc-columns:4.2rem repeat(var(--wc-visible-days,7),minmax(0,1fr));container-type:inline-size;font-variant-numeric:tabular-nums}
+.wc-calendar{--wc-surface:color-mix(in srgb,var(--background-primary) 95%,#322b25);--wc-event-gap:2px;--wc-line:color-mix(in srgb,var(--text-muted) 17%,var(--wc-surface));--wc-time-gutter:3.5rem;--wc-columns:var(--wc-time-gutter) repeat(var(--wc-visible-days,7),minmax(0,1fr));container-type:inline-size;font-variant-numeric:tabular-nums}
 .wc-toolbar,.wc-nav{display:flex;align-items:center;flex-wrap:wrap;gap:.45rem}
 .wc-toolbar{justify-content:space-between;gap:.6rem;margin:.25rem 0 .7rem}
 .wc-toolbar[aria-busy=true] .wc-period small::after{content:" · Loading…"}
@@ -75,7 +75,7 @@
 .wc-nav button,.wc-nav select{border:1px solid var(--wc-line);border-radius:6px;cursor:pointer}
 .wc-nav svg{width:1rem;height:1rem}.wc-error{display:block;padding-bottom:.5rem}
 .wc-scroll{height:clamp(22rem,calc(100vh - 18rem),60rem);overflow:auto;overscroll-behavior:contain;border:1px solid var(--wc-line);border-radius:8px;background:var(--wc-surface);scrollbar-width:none}
-.wc-grid{width:100%;min-width:calc(4.2rem + var(--wc-visible-days,7) * 6rem)}.wc-head,.wc-body{display:grid;grid-template-columns:var(--wc-columns)}
+.wc-grid{width:100%;min-width:calc(var(--wc-time-gutter) + var(--wc-visible-days,7) * 2rem)}.wc-head,.wc-body{display:grid;grid-template-columns:var(--wc-columns)}
 .wc-range-controls [hidden]{display:none!important}
 .wc-range-controls input[type=date]{max-width:9rem}
 .wc-day-stepper{display:inline-flex;align-items:center;gap:.12rem;white-space:nowrap}
@@ -134,7 +134,7 @@
 .wc-day .wc-zone{position:absolute;box-sizing:border-box;overflow:hidden;border-radius:5px;
   --wc-zone-color:#4f3f8f;background:color-mix(in srgb,var(--wc-zone-color) 10%,var(--wc-surface));box-shadow:inset 2px 0 var(--wc-zone-color),inset 0 -1px color-mix(in srgb,var(--wc-zone-color) 75%,var(--text-normal)),inset 0 0 0 1px color-mix(in srgb,var(--wc-zone-color) 25%,transparent)}
 /* Tint the day grid beneath the cards without participating in task hit testing or layout. */
-.wc-day {isolation:isolate}
+.wc-day {isolation:isolate;container:wc-day-lane / inline-size}
 .wc-zone-backdrops {position:absolute;inset:0;z-index:-1;pointer-events:none}
 .wc-zone-backdrop {--wc-zone-color:#4f3f8f;position:absolute;box-sizing:border-box;
   background:color-mix(in srgb,var(--wc-zone-color) 10%,transparent);
@@ -161,8 +161,7 @@
   .wc-zone-name small {font:500 9.5px/1.1 "Arial Narrow",Arial,sans-serif;font-variant-numeric:tabular-nums}
 }
 @container wc-caption (max-width:84px){
-  .wc-zone-name small {display:grid;align-content:center;line-height:1;font-size:9px}
-  .wc-zone-name small > .wc-time-dash {display:none}
+  .wc-zone-name small {display:none}
 }
 /* Keep nested events on the block’s time scale. */
 .wc-zone-events{position:absolute;inset:0 2px 0 5px;z-index:0;container:wc-block-lane / inline-size;
@@ -216,16 +215,36 @@ body.mod-macos .wc-expanded{--wc-window-controls-inset:var(--frame-left-space,80
 
 
 .wc-day button.wc-event{--wc-task-padding:clamp(0px,calc(var(--wc-slot-hours) * var(--wc-hour) - 18px),.18rem);padding-block:var(--wc-task-padding)}
-.wc-day .wc-title{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
-@container wcslot (max-height:58px){.wc-title{-webkit-line-clamp:2}}
-@container wcslot (max-height:43px){.wc-title{display:block;white-space:nowrap;text-overflow:ellipsis}}
-@container wcslot (max-height:26px){.wc-event small{display:none}}
+.wc-day .wc-title{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;min-width:0;overflow:hidden}
+.wc-day .wc-event small{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+@container wcslot (max-height:58px){.wc-event > .wc-title{-webkit-line-clamp:2}}
+@container wcslot (max-height:43px){.wc-event > .wc-title{display:block;white-space:nowrap;text-overflow:ellipsis}}
+@container wcslot (max-height:29px) or (max-width:85px){.wc-event small{display:none}}
 @container wcslot (max-height:17px){
-  .wc-event .wc-title{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:min(.8rem,100cqh);line-height:1}
+  .wc-event > .wc-title{font-size:min(.8rem,100cqh);line-height:1}
+}
+
+@container wcslot (max-width:32px){
+  .wc-event > .wc-title{display:block;white-space:nowrap;text-overflow:clip}
+}
+
+/* Independent tasks share the day's usable width and can span empty lanes to their right. */
+.wc-day > .wc-task-lane{
+  --wc-lanes-width:calc(100% - 12px);
+  --wc-lanes-gap:min(2px,calc(var(--wc-lanes-width) / (2 * var(--wc-count) - 1)));
+  --wc-lane-step:calc((var(--wc-lanes-width) + var(--wc-lanes-gap)) / var(--wc-count));
+  left:calc(2px + var(--wc-index) * var(--wc-lane-step));
+  width:calc(var(--wc-span) * var(--wc-lane-step) - var(--wc-lanes-gap))
+}
+
+.wc-calendar .wc-day > button.wc-task-lane{
+  padding-inline:clamp(0px,calc((var(--wc-lane-step) * var(--wc-span) - 8px) / 2),.38rem)
 }
 
 /* At a shared end time, let the task fill down to the block’s one-pixel colored edge. */
 .wc-day :is(button.wc-event,.wc-host) {--wc-slot-gap:var(--wc-event-gap)}
+/* A nine-pixel quarter hour needs its full height for one line of text. */
+.wc-day button.wc-event {--wc-slot-gap:clamp(0px,calc(var(--wc-slot-hours,1) * var(--wc-hour) - 10px),var(--wc-event-gap))}
 .wc-day :is(button.wc-at-block-end,.wc-host:has(> .wc-at-block-end)) {--wc-slot-gap:1px}
 .wc-day button.wc-at-block-end {border-end-start-radius:1px;border-end-end-radius:1px}
 .wc-day button.wc-event.wc-after-block {
@@ -239,14 +258,14 @@ body.mod-macos .wc-expanded{--wc-window-controls-inset:var(--frame-left-space,80
 
 /* Share the row horizontally when a block header and its first task cannot stack. */
 .wc-body .wc-side-caption {
-  --wc-side-caption:max(32%,min(5.8rem,57%));
+  --wc-side-caption:clamp(18px,25%,5.8rem);
   & > .wc-zone-name {inset-inline-start:auto;width:var(--wc-side-caption);max-height:100%}
   & > .wc-roomy-caption {inset-inline-start:calc(100% - var(--wc-side-caption));inset-inline-end:auto;
     width:calc(var(--wc-side-caption) - 2px + var(--wc-caption-extra,0) * (100% + 4px))}
   & > .wc-zone-events {inset-inline-end:calc(var(--wc-side-caption) + 2px);--wc-reserved-head:var(--wc-caption-offset)}
 }
 /* A quarter-hour block can be only twelve pixels tall. Keep both times on one line. */
-.wc-body .wc-side-caption.wc-low-caption {--wc-side-caption:max(32%,min(5.8rem,70%))}
+.wc-body .wc-side-caption.wc-low-caption {--wc-side-caption:clamp(18px,30%,5.8rem)}
 .wc-calendar .wc-low-caption > .wc-zone-name {max-height:100%;gap:2px;padding-inline:1px}
 .wc-low-caption > .wc-zone-name strong {font:600 10px/1 "Arial Narrow",Arial,sans-serif}
 .wc-low-caption > .wc-zone-name small {display:inline-flex;font:500 9px/1 "Arial Narrow",Arial,sans-serif}
@@ -259,6 +278,16 @@ body.mod-macos .wc-expanded{--wc-window-controls-inset:var(--frame-left-space,80
   .wc-calendar .wc-side-caption > .wc-zone-name strong {max-width:1ch;text-overflow:clip}
   .wc-calendar .wc-side-caption > .wc-zone-name small {display:none}
   .wc-calendar .wc-zone-events button.wc-event {padding-inline:2px}
+}
+
+/* Keep the nested task lane usable when a week is fitted into a small window. */
+@container wc-day-lane (max-width:85px){
+  .wc-day :is(.wc-zone,.wc-host,.wc-event){--wc-lane-gap:1px}
+  .wc-day .wc-zone-events{inset-inline:2px 0}
+  .wc-day .wc-side-caption > :is(.wc-zone-name,.wc-zone-events){--wc-side-caption:10px}
+  .wc-day .wc-side-caption > .wc-zone-events{inset-inline-end:var(--wc-side-caption)}
+  .wc-day .wc-side-caption > .wc-zone-name{inset-inline-end:0;padding-inline:0}
+  .wc-day .wc-side-caption > .wc-zone-name strong{font-size:10px}
 }
 
 /* Tools below the timetable share its date and task selection. */
@@ -295,14 +324,29 @@ body.mod-macos .wc-expanded{--wc-window-controls-inset:var(--frame-left-space,80
 
 .cw-track-name{display:flex;flex-direction:column;gap:.1rem}.cw-track-name small{font-size:.67rem}
 
-.wc-day .wc-host{position:absolute;isolation:isolate}
+.wc-day .wc-host{position:absolute;isolation:isolate;container:wc-host-lane / size}
 .wc-host>.wc-host-task{inset:0;width:100%;height:auto}
 .wc-calendar .wc-host>button.wc-host-task,.wc-calendar .wc-host>button.wc-host-task:is(:hover,:focus-visible){z-index:0}
 .wc-brief-events{position:absolute;inset:0 2px calc(-1 * var(--wc-slot-gap)) 9px;z-index:1;pointer-events:none}
 .wc-brief-events .wc-brief-task{pointer-events:auto;box-shadow:0 0 0 1px var(--wc-surface)}
 .wc-brief-events .wc-at-block-end{box-shadow:0 -1px var(--wc-surface),-1px 0 var(--wc-surface),1px 0 var(--wc-surface)}
-.wc-shared-start .wc-brief-early{clip-path:inset(0 0 0 48% round 3px);padding-inline-start:calc(48% + .4rem)!important}
+.wc-brief-events .wc-brief-task{
+  --wc-host-share:0;
+  left:calc(var(--wc-lane-left) + var(--wc-host-share) * (100% - var(--wc-lane-left)) + var(--wc-lane-gap,2px));
+  width:calc(var(--wc-lane-width) * (1 - var(--wc-host-share)) - 2 * var(--wc-lane-gap,2px))
+}
+.wc-shared-start .wc-brief-early,
+.wc-shared-start:not(.wc-host-caption-gap) > .wc-brief-events > .wc-brief-task{--wc-host-share:.46}
 .wc-shared-start>.wc-host-task :is(.wc-title,small){max-width:46%}
+@container wc-host-lane (max-width:190px) or (max-height:80px){
+  .wc-host-caption-gap > .wc-host-task :is(.wc-title,small){max-width:100%}
+  .wc-calendar .wc-host-caption-gap > button.wc-host-task {
+    padding-block-start:max(var(--wc-task-padding),calc(var(--wc-host-before) * var(--wc-hour) - var(--wc-task-inset,0px) + 1px));
+    padding-block-end:max(var(--wc-task-padding),calc(var(--wc-host-after) * var(--wc-hour)))
+  }
+  .wc-host-caption-gap > .wc-brief-events{inset-inline:3px 0}
+  .wc-host-caption-gap > .wc-brief-events > .wc-brief-early{--wc-host-share:0}
+}
 .cw-plan{grid-column:1/-1}
 .cw-plan .cw-option[aria-pressed=true]{outline:1px solid var(--interactive-accent);outline-offset:-1px}
 .cw-week-nav,.cw-meal-actions{display:flex;align-items:center;gap:.55rem}

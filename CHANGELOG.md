@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Zoom the time grid through 13 steps from 36 to 144 pixels per hour. Day, Week and Multi-Day share the same time scale, while the column widths adapt to the number of days. Short tasks keep their own click targets inside overlapping blocks.
 - Keep checklist edits attached to the same item when TickTick assigns it a new ID. A second offline edit can rename or complete the saved item without adding a copy.
 - Undo a drag on a single, non-recurring task to restore its original time, including minutes between grid lines.
 - Arrange Tasks shows open tasks without a date. Completing one there places it in All day on the local date of the click, including when it syncs later.

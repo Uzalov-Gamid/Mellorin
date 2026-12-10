@@ -73,9 +73,9 @@ function render(calendar,root,{btn,setIcon,Notice,Platform}){
   filter.value=String(calendar.minGap);filter.onchange=()=>{calendar.minGap=Number(filter.value);menu.hidePopover();calendar.render();};
   const zoom=view.createDiv({cls:"wc-menu-zoom"});
   zoom.createSpan({text:"Zoom"});
-  icon(zoom,"Zoom out","minus",()=>calendar.zoom(calendar.hour*.8));
+  icon(zoom,"Zoom out","minus",()=>calendar.stepZoom(-1));
   calendar.zoomLabel=zoom.createEl("small",{cls:"wc-zoom-label"});
-  icon(zoom,"Zoom in","plus",()=>calendar.zoom(calendar.hour*1.25));
+  icon(zoom,"Zoom in","plus",()=>calendar.stepZoom(1));
   calendar.expandButton=action("Fill window",()=>calendar.setExpanded(!calendar.expanded));calendar.updateExpandButton();
   if(root.ownerDocument===calendar.app.workspace.containerEl.ownerDocument)action("Open calendar in new window",()=>calendar.plugin.openCalendarWindow(calendar));
   function mountRail(workspace){

@@ -7,6 +7,55 @@ const vm = require("node:vm");
 const source = fs.readFileSync(require.resolve("../main.js"), "utf8");
 const emptyClass = class {};
 const obsidian = {Plugin:emptyClass, ItemView:emptyClass, MarkdownRenderChild:emptyClass, Modal:emptyClass};
+test("the day, five-day and week grids share native hour levels, including legacy zoom preferences", () => {
+  const {Calendar, calendarHour} = vm.runInNewContext(source + "\n({Calendar:WeekCalendar,calendarHour})", {
+    module:{}, require:id => id === "obsidian" ? obsidian : require(id)
+  });
+  assert.equal(calendarHour(360), 144);
+  assert.equal(calendarHour(10), 36);
+  assert.equal(calendarHour(NaN), 44);
+  const levels = [36,40,44,48,52,56,64,72,84,96,112,128,144];
+  for (const count of [1,5,7]) {
+    const calendar = Object.create(Calendar.prototype);
+    calendar.range = {mode:count === 7 ? "week" : "multi", count};
+    calendar.zoom = value => { calendar.hour = value; };
+    calendar.hour = levels[0];
+    for (const expected of levels.slice(1)) {
+      calendar.stepZoom(1);
+      assert.equal(calendar.hour, expected);
+    }
+    calendar.stepZoom(1);
+    assert.equal(calendar.hour / 4, 36);
+    for (const expected of levels.slice(0,-1).reverse()) {
+      calendar.stepZoom(-1);
+      assert.equal(calendar.hour, expected);
+    }
+    calendar.stepZoom(-1);
+    assert.equal(calendar.hour / 4, 9);
+  }
+});
+
+test("small wheel deltas accumulate between zoom levels and preserve the time under the pointer", () => {
+  const storage = new Map(), props = {};
+  const calendar = Object.create(vm.runInNewContext(source + "\nWeekCalendar", {
+    module:{}, require:id => id === "obsidian" ? obsidian : require(id),
+    localStorage:{setItem:(key,value)=>storage.set(key,value)}
+  }).prototype);
+  const body = {getBoundingClientRect:()=>({top:-viewport.scrollTop}),
+    style:{setProperty:(key,value)=>{props[key]=value;}},dataset:{}};
+  const viewport = {scrollTop:112,getBoundingClientRect:()=>({top:0,height:400}),querySelector:()=>body};
+  calendar.week = {}; calendar.hour = 56;
+  calendar.panel = {querySelector:s=>s===".wc-scroll"?viewport:null};
+  calendar.plugin = {calendarBlocks:{sizeCaptions(){}}}; calendar.zoomLabel = {setText(){}};
+  const wheel = {ctrlKey:true,deltaY:-1,deltaMode:0,clientY:112,
+    target:{closest:()=>viewport},preventDefault(){},stopPropagation(){}};
+  for (let i=0;i<6;i++) calendar.gestureWheel({...wheel,timeStamp:50+i});
+  assert.equal(calendar.hour,64);
+  assert.equal((wheel.clientY + viewport.scrollTop)/calendar.hour,4);
+  assert.equal(storage.get("jery-week-hour"),"64");
+  assert.equal(props["--wc-hour"],"64px");
+});
+
 function fixture({gridWidth = 500, reducedMotion = true} = {}) {
   let reset, shift = 0, time = 0, animations = 0, zooms = 0;
   const Calendar = vm.runInNewContext(source + "\ncalendarDate = {format:()=>'2026-12-10'}; WeekCalendar", {

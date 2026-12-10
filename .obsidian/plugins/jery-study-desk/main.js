@@ -144,7 +144,13 @@ class TaskView extends ItemView {
   }
 }
 
-const HOUR_HEIGHT=68;
+// Hour heights measured in TickTick for Mac at desktop size level 3 (Retina-independent).
+const HOUR_LEVELS=[36,40,44,48,52,56,64,72,84,96,112,128,144];
+const HOUR_HEIGHT=HOUR_LEVELS[2];
+function calendarHour(value){
+  if(!(value>0)||!Number.isFinite(value))return HOUR_HEIGHT;
+  return HOUR_LEVELS.reduce((nearest,level)=>Math.abs(level-value)<Math.abs(nearest-value)?level:nearest);
+}
 const DAY_MINUTES=1440;
 function weekTime(minutes){
   const value=Math.floor(minutes);
@@ -164,7 +170,17 @@ function placeWeekEvents(events){
   const output=[],ends=[];
   let group=[];
   function finish(){
-    for(const slot of group)output.push({...slot,lanes:ends.length});
+    const lanes=ends.length,byLane=Array.from({length:lanes},()=>[]);
+    for(const slot of group)byLane[slot.lane].push(slot);
+    const taskGroup=group.every(slot=>!slot.entry.children);
+    for(const slot of group){
+      let span=1;
+      if(!slot.entry.children){
+        while(slot.lane+span<lanes && !byLane[slot.lane+span].some(other=>
+          other.top<slot.bottom && slot.top<other.bottom))span++;
+      }
+      output.push({...slot,lanes,span,taskGroup});
+    }
     group=[];ends.length=0;
   }
   for(const entry of [...events].sort((a,b)=>a.start-b.start||b.end-a.end)){
@@ -358,7 +374,7 @@ class WeekCalendar extends MarkdownRenderChild {
   constructor(el,plugin){super(el);this.plugin=plugin;this.app=plugin.app;this.minGap=0;this.version=0;
     this.range=plugin.calendarRange.preference(this.app.loadLocalStorage(plugin.calendarRange.STORE));
     this.navigationState=plugin.calendarNavigation.preference(this.app.loadLocalStorage(plugin.calendarNavigation.STORE));
-    this.hour=Math.min(360,Math.max(48,Number(localStorage.getItem("jery-week-hour"))||HOUR_HEIGHT));
+    this.hour=calendarHour(Number(localStorage.getItem("jery-week-hour")));
     this.cache=new Map();this.editMode=false;}
   async onload(){
     // The preview owns this child, while an expanded calendar lives directly in document.body.
@@ -447,7 +463,8 @@ class WeekCalendar extends MarkdownRenderChild {
       if(this.workspacePage||!this.app.workspace.activeLeaf?.view.containerEl.contains(this.host)||!this.panel.offsetWidth||
           doc.querySelector(".modal-container")||!(event.metaKey||event.ctrlKey)||!["=","+","-","0"].includes(event.key))return;
       event.preventDefault();event.stopImmediatePropagation();
-      this.zoom(event.key==="0"?HOUR_HEIGHT:this.hour*(event.key==="-"?.8:1.25));
+      if(event.key==="0")this.zoom(HOUR_HEIGHT);
+      else this.stepZoom(event.key==="-"?-1:1);
     },{capture:true,signal:this.windowKeys.signal});
   }
   get isCalendarWindow(){
@@ -613,10 +630,14 @@ class WeekCalendar extends MarkdownRenderChild {
     this.cache.set(this.week.days[0].date,{week:this.rawWeek,tasks:this.rawTasks});
     if(this.cache.size>10)this.cache.delete(this.cache.keys().next().value);
   }
+  stepZoom(direction){
+    const index=HOUR_LEVELS.indexOf(calendarHour(this.hour));
+    this.zoom(HOUR_LEVELS[Math.max(0,Math.min(HOUR_LEVELS.length-1,index+direction))]);
+  }
   zoom(value,y){
     const vp=this.panel.querySelector(".wc-scroll"),body=vp?.querySelector(".wc-body");
     if(!vp||!body)return;
-    const old=this.hour,next=Math.max(48,Math.min(360,value));
+    const old=this.hour,next=calendarHour(value);
     if(Math.abs(next-old)<.1)return;
     const rect=vp.getBoundingClientRect(),anchor=y??(rect.top+rect.height/2);
     const hours=Math.max(0,(anchor-body.getBoundingClientRect().top)/old);
@@ -624,17 +645,28 @@ class WeekCalendar extends MarkdownRenderChild {
     localStorage.setItem("jery-week-hour",String(Math.round(next)));
   }
   scaleGrid(body){
-    const step=this.hour>=154?15:this.hour>=90?30:60;
+    const step=this.hour>=96?15:this.hour>=56?30:60;
     body.style.setProperty("--wc-hour",this.hour+"px");
     body.style.setProperty("--wc-step",(this.hour*step/60)+"px");
     body.dataset.step=String(step);
-    this.zoomLabel.setText(step+" min");
+    this.zoomLabel.setText(this.hour+" px/h");
     this.plugin.calendarBlocks.sizeCaptions(body);
   }
   gestureWheel(e){
     const viewport=e.target.closest(".wc-scroll");
     if(!this.week||!viewport||this.panel.querySelector(".wc-marquee-active,.wc-group-press"))return;
-    if(e.ctrlKey||e.metaKey){e.preventDefault();e.stopPropagation();if(!this.pinchBase)this.zoom(this.hour*Math.exp(-e.deltaY*.014),e.clientY);return;}
+    if(e.ctrlKey||e.metaKey){
+      e.preventDefault();e.stopPropagation();
+      if(!this.pinchBase){
+        const now=e.timeStamp;
+        const base=now-this.lastZoomWheel<180?this.wheelZoomValue:this.hour;
+        const pixels=e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?viewport.clientHeight:1);
+        this.wheelZoomValue=Math.max(HOUR_LEVELS[0],Math.min(HOUR_LEVELS.at(-1),base*Math.exp(-pixels*.014)));
+        this.lastZoomWheel=now;
+        this.zoom(this.wheelZoomValue,e.clientY);
+      }
+      return;
+    }
     if(Math.abs(e.deltaX)<=Math.abs(e.deltaY)||!e.deltaX)return;
     if(this.pointerHolds||this.taskPopup)return;
     // Translated day columns increase scrollWidth during the swipe preview and animation.
@@ -1328,7 +1360,7 @@ class WeekCalendar extends MarkdownRenderChild {
         blockEnds.get(slot.bottom).push(slot);
       }
       for(const slot of layout){
-        const {entry,top,bottom,lane:index,lanes}=slot;
+        const {entry,top,bottom,lane:index,lanes,span:laneSpan}=slot;
         let el,card;
         if(entry.children){
           el=parent.createEl("section",{cls:"wc-zone"});
@@ -1369,7 +1401,20 @@ class WeekCalendar extends MarkdownRenderChild {
           // A sibling layer keeps every nested button independently operable.
           const inset=el.createDiv({cls:"wc-brief-events"});
           draw(inset,entry.brief,top,bottom-top,null,block);
-          if(entry.brief.some(t=>t.start-top<15))el.addClass("wc-shared-start");
+          if(entry.brief.some(t=>t.start-top<15)){
+            el.addClass("wc-shared-start");
+            // A narrow lane can show the host label in a free part of its own interval.
+            let cursor=top,space=0,from=top;
+            for(const task of [...entry.brief].sort((a,b)=>a.start-b.start).concat({start:bottom,end:bottom})){
+              if(task.start-cursor>space){space=task.start-cursor;from=cursor;}
+              cursor=Math.max(cursor,task.end);
+            }
+            if(space>=15){
+              el.addClass("wc-host-caption-gap");
+              el.style.setProperty("--wc-host-before",String((from-top)/60));
+              el.style.setProperty("--wc-host-after",String((bottom-from-space)/60));
+            }
+          }
         }else{
           card=el=this.eventButton(parent,entry);
           el.style.setProperty("--wc-slot-hours",String((entry.end-entry.start)/60));
@@ -1384,13 +1429,24 @@ class WeekCalendar extends MarkdownRenderChild {
           if(bottom===block.end)card.addClass("wc-at-block-end");
         }
         // Adjacent time slots may use different overlap lanes. Separate only touching faces.
-        if(blockEnds.get(top)?.some(slot=>slot.lane/slot.lanes<(index+1)/lanes && index/lanes<(slot.lane+1)/slot.lanes)){
+        if(blockEnds.get(top)?.some(slot=>slot.lane/slot.lanes<(index+laneSpan)/lanes && index/lanes<(slot.lane+slot.span)/slot.lanes)){
           (card||el).addClass("wc-after-block");
         }
         el.style.top=(top-base)/span*100+"%";
         const height=(bottom-top)/span*100+"%";
         el.style.height=entry.children?height:"max(1px, calc("+height+" - var(--wc-slot-gap) - var(--wc-task-inset, 0px)))";
-        el.style.left="calc("+index/lanes*100+"% + 2px)";el.style.width="calc("+100/lanes+"% - 4px)";
+        if(parent===lane && slot.taskGroup){
+          el.addClass("wc-task-lane");
+          el.style.setProperty("--wc-index",String(index));
+          el.style.setProperty("--wc-count",String(lanes));
+          el.style.setProperty("--wc-span",String(laneSpan));
+        }else if(el.hasClass("wc-brief-task")){
+          el.style.setProperty("--wc-lane-left",index/lanes*100+"%");
+          el.style.setProperty("--wc-lane-width",laneSpan/lanes*100+"%");
+        }else{
+          el.style.left="calc("+index/lanes*100+"% + var(--wc-lane-gap,2px))";
+          el.style.width="calc("+laneSpan/lanes*100+"% - 2 * var(--wc-lane-gap,2px))";
+        }
       }
     };
     draw(lane,this.plugin.calendarBlocks.timedTree(column),0,1440);
@@ -1472,9 +1528,12 @@ class WeekCalendar extends MarkdownRenderChild {
     const title=el.createSpan({cls:"wc-title"});
     if(local==="conflict")setIcon(title.createSpan({cls:"wc-sync-warning",attr:{"aria-hidden":"true"}}),"triangle-alert");
     title.append(record.title);
-    el.createEl("small",{text:entry.allDay?"All day":weekTime(entry.start)+(entry.end>entry.start?"–"+weekTime(entry.end):"")});
-    if(local){el.dataset.sync=local;el.title=detail+" · "+({local:"Local only",conflict:"Needs review",pending:"Saved on Mac",sending:"Sync",sent:"Sent to TickTick"}[local]||local);}
-    el.setAttribute("aria-description",el.title||detail);
+    const range=entry.allDay?"All day":weekTime(entry.start)+(entry.end>entry.start?"–"+weekTime(entry.end):"");
+    el.createEl("small",{text:range});
+    const syncLabel={local:"Local only",conflict:"Needs review",pending:"Saved on Mac",sending:"Sync",sent:"Sent to TickTick"}[local]||local;
+    if(local)el.dataset.sync=local;
+    el.title=[record.title,range,syncLabel].filter(Boolean).join(" · ");
+    el.setAttribute("aria-description",[detail||range,syncLabel].filter(Boolean).join(" · "));
     if(record.status===2||entry.completed)el.addClass("wc-completed");
     const previewCard=()=>this.plugin.taskBrowser.openCard(this.plugin,this.app.workspace.activeLeaf,
       record,entry.at,this.week.colors[record.pid]);
