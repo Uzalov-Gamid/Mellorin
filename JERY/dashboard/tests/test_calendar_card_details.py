@@ -67,6 +67,21 @@ class CardDetails(unittest.TestCase):
         self.assertEqual(self.send("create", req), result)
         self.assertEqual((self.fake.writes,len(self.fake.tasks)), (2,2))
 
+    def test_legacy_create_receipt_recovers_aliases_only_from_identical_revision(self):
+        req = dict(pid="A", title="Legacy", body="", priority=0, start=None, end=None, allDay=False,
+                   request=str(uuid4()), checklist=[dict(id="c1", title="One"),dict(id="c2", title="Two")])
+        self.normalized_items(set(), lose_ack=False)
+        result = self.send("create", req)
+        path = calendar.STORE / ("list-item-" + req["request"] + ".json")
+        old = json.loads(path.read_text())
+        del old["result"]["checklistAliases"], old["result"]["checklist"]
+        calendar.write_json(path, old)
+        self.assertEqual(self.send("create", req), result)
+        calendar.write_json(path, old)
+        self.fake.tasks[result["id"]]["title"] = "Changed on phone"
+        self.assertEqual(self.send("create", req), old["result"])
+        self.assertEqual(self.fake.writes, 2)
+
     def test_lost_update_ack_rejects_replaced_known_items_and_phone_changes(self):
         old = [dict(id="a", title="Test", status=0, startDate=DATE, timeZone="Europe/Moscow"),
                dict(id="b", title="Test", status=1, completedTime=DATE)]

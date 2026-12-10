@@ -431,7 +431,19 @@ def create_list_item(req, read, tz):
         if state["fingerprint"] != fingerprint:
             raise ValueError("Conflict: the creation request changed.")
         if "result" in state:
-            return state["result"]
+            result = state["result"]
+            if "checklist" in req and "checklist" not in result and result.get("remoteVersion"):
+                # Older create receipts predate item aliases. Recover only the
+                # same verified revision; a subsequent phone edit has its own IDs.
+                try:
+                    row = locate(read, result["id"], result["pid"])
+                except TaskNotFound:
+                    return result
+                if (row["projectId"] == result["pid"] and not row.get("deleted")
+                        and version_matches(row, result["remoteVersion"]) and matches(row, "create", req, tz, [])):
+                    result.update(accepted_items(row.get("items") or [], req["checklist"], []))
+                    checkpoint(receipt, state)
+            return result
     else:
         title = req["title"].strip()
         start, end = stamp(req["start"], tz), stamp(req["end"], tz)
