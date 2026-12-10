@@ -1372,7 +1372,7 @@ class WeekCalendar extends MarkdownRenderChild {
             attr:{id:"wc-zone-"+randomUUID(),title:entry.label+" · "+hoursLabel}});
           caption.parentCaption=parentCaption;
           caption.minutesFromParent=top-base;
-          caption.firstEndMinutes=entry.children.length ? this.plugin.calendarBlocks.firstContentEnd(entry)-top : Infinity;
+          caption.firstStartMinutes=Math.min(...entry.children.map(child=>child.start-top));
           caption.blockMinutes=bottom-top;
           if(parent===lane && index+1<lanes){
             const room=this.plugin.calendarBlocks.captionClearance(layout,slot);
@@ -1396,6 +1396,7 @@ class WeekCalendar extends MarkdownRenderChild {
           draw(inner,entry.children,top,bottom-top,caption,entry);
         }else if(entry.brief){
           el=parent.createDiv({cls:"wc-host"});
+          el.style.setProperty("--wc-slot-hours",String((bottom-top)/60));
           const host=card=this.eventButton(el,entry);
           host.addClass("wc-host-task");host.style.setProperty("--wc-slot-hours",String((bottom-top)/60));
           // A sibling layer keeps every nested button independently operable.
@@ -1424,17 +1425,14 @@ class WeekCalendar extends MarkdownRenderChild {
           }
           if(entry.end===entry.start)el.addClass("wc-point");
         }
-        if(card && block){
-          card.style.setProperty("--wc-from-zone",String((top-block.start)/60));
-          if(bottom===block.end)card.addClass("wc-at-block-end");
-        }
+        if(card && bottom===block?.end)card.addClass("wc-at-block-end");
         // Adjacent time slots may use different overlap lanes. Separate only touching faces.
         if(blockEnds.get(top)?.some(slot=>slot.lane/slot.lanes<(index+laneSpan)/lanes && index/lanes<(slot.lane+slot.span)/slot.lanes)){
           (card||el).addClass("wc-after-block");
         }
         el.style.top=(top-base)/span*100+"%";
         const height=(bottom-top)/span*100+"%";
-        el.style.height=entry.children?height:"max(1px, calc("+height+" - var(--wc-slot-gap) - var(--wc-task-inset, 0px)))";
+        el.style.height=entry.children?height:"max(1px, calc("+height+" - var(--wc-slot-gap)))";
         if(parent===lane && slot.taskGroup){
           el.addClass("wc-task-lane");
           el.style.setProperty("--wc-index",String(index));

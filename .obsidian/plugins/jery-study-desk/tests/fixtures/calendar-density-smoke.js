@@ -19,6 +19,16 @@ module.exports = function calendarDensitySmoke({document: doc, prototype, blocks
     column.entries.push({id,start,end,at:String(minute(start)/1000),occurrenceMinutes:end-start});
     tasks[id]={id,title:id,status:0,pid:'fixture',start:new Date(minute(start)).toISOString(),end:new Date(minute(end)).toISOString()};
   }
+  const pairs=[['C lab',780,30],['Mellorin planning',900,15]];
+  for(const [label,start,duration] of pairs){
+    const members=[];
+    for(const n of [0,1]){
+      const id=label+' '+n, from=start+duration*n, to=from+duration, at=String(minute(from)/1000);
+      members.push([id,at]);column.entries.push({id,start:from,end:to,at,occurrenceMinutes:duration});
+      tasks[id]={id,title:id,status:0,pid:'fixture',start:new Date(minute(from)).toISOString(),end:new Date(minute(to)).toISOString()};
+    }
+    column.zones.push({label,blockId:label,pid:'fixture',members,start,end:start+2*duration});
+  }
   const calendar = Object.assign(Object.create(prototype), {tasks, minGap:0, week:{colors:{fixture:'#5289af'}},
     plugin:{calendarBlocks:blocks}, moveItems:new WeakMap(), selectableEntries:new WeakMap()});
   let opened;
@@ -28,6 +38,14 @@ module.exports = function calendarDensitySmoke({document: doc, prototype, blocks
   const grid=panel.createDiv({cls:'wc-scroll'}).createDiv({cls:'wc-grid'});
   const body=grid.createDiv({cls:'wc-body'});
   const rect = element => element.getBoundingClientRect();
+  // The host window itself may be narrower than the emulated panel. Bring each
+  // requested point on-screen without resizing the user's window or its real calendar.
+  const hitAt = (x,y) => {
+    const shift=x>=doc.documentElement.clientWidth ? x-doc.documentElement.clientWidth/2 : 0;
+    panel.style.left=-shift+'px';
+    try {return doc.elementFromPoint(x-shift,y);}
+    finally {panel.style.left='0px';}
+  };
   const results=[];
   try {
     for (const [view,days] of [['Day',1],['Multi-Day 5',5],['Week',7],['Multi-Day 7',7]]) {
@@ -42,7 +60,7 @@ module.exports = function calendarDensitySmoke({document: doc, prototype, blocks
         viewport.scrollTop=17.8*hour;
         const laneBox=rect(lane), trace={view,width,hour,dayWidth:Math.round(laneBox.width),cards:[]};
         const check=(v,why)=>{if(!v)throw Error(`${why} (${view}, ${width}px window, ${hour}px/hour): ${JSON.stringify(trace)}`);};
-        for (const button of lane.querySelectorAll('.wc-zone .wc-event')) {
+        for (const button of lane.querySelectorAll('.wc-host .wc-event')) {
           const {id,start,end}=button.calendarEntry, box=rect(button), title=button.querySelector('.wc-title');
           const titleBox=rect(title), time=button.querySelector('small'), timeBox=rect(time);
           const expectedStart=laneBox.top+start/60*hour, expectedEnd=laneBox.top+end/60*hour;
@@ -55,7 +73,7 @@ module.exports = function calendarDensitySmoke({document: doc, prototype, blocks
           check(titleBox.width>=Math.min(32,laneBox.width/4),`${id} title is too narrow to read`);
           check(button.title.includes(names[id]) && button.title.includes(id==='review'?'18:30':'18:00'),`${id} tooltip is incomplete`);
           // Hit the visible title rather than programmatically clicking through an overlapping caption.
-          const hitPoint=doc.elementFromPoint(titleBox.left+Math.min(titleBox.width/2,24), (titleBox.top+titleBox.bottom)/2);
+          const hitPoint=hitAt(titleBox.left+Math.min(titleBox.width/2,24), (titleBox.top+titleBox.bottom)/2);
           check(hitPoint?.closest('.wc-event')===button,`${id} label is covered`);
           opened=null;hitPoint.click();check(opened===id,`${id} did not open its own card`);
         }
@@ -70,9 +88,21 @@ module.exports = function calendarDensitySmoke({document: doc, prototype, blocks
         check(close(wide.left,left.left) && close(wide.right,right.right),'The later task did not fill both free lanes');
         for(const [id,button] of Object.entries(lanes)){
           viewport.scrollTop=(button.calendarEntry.start/60-.25)*hour;
-          const box=rect(button), hit=doc.elementFromPoint(box.left+box.width/2,box.top+box.height/2);
+          const box=rect(button), hit=hitAt(box.left+box.width/2,box.top+box.height/2);
           check(hit?.closest('.wc-event')===button,`${id} is covered by a neighbouring lane`);
           opened=null;hit.click();check(opened===id,`${id} did not open its own card`);
+        }
+        for(const [label,start,duration] of pairs){
+          viewport.scrollTop=(start/60-.25)*hour;
+          const owner=[...lane.querySelectorAll('.wc-zone')].find(z=>z.querySelector(':scope > .wc-zone-name strong')?.textContent===label);
+          const caption=owner.querySelector(':scope > .wc-zone-name'), buttons=[...owner.querySelectorAll('.wc-event')];
+          const heights=buttons.map(b=>rect(b).height);
+          check(Math.abs(heights[0]-heights[1])<=1 && Math.abs(heights[0]-duration/60*hour)<=2.35,
+            `${label}: equal durations appear as ${heights.join(' and ')} pixels`);
+          opened=null;calendar.openBlock=(_date,id)=>{opened=id;};
+          const strong=rect(caption.querySelector('strong')), hit=hitAt(strong.left+strong.width/2,strong.top+strong.height/2);
+          check(hit?.closest('.wc-zone-name')===caption && calendar.moveItems.has(owner),`${label}: header cannot be dragged`);
+          hit.click();check(opened===label,`${label}: header cannot be opened`);
         }
         results.push(trace);
       }

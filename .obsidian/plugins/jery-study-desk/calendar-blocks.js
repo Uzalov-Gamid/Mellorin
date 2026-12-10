@@ -126,10 +126,6 @@ function captionClearance(layout, slot) {
   return room;
 }
 
-function firstContentEnd(entry) {
-  return entry.children?.length ? Math.min(...entry.children.map(firstContentEnd)) : entry.end;
-}
-
 function sizeCaptions(container) {
   const captions = container.querySelectorAll(".wc-zone-name");
   if (!captions.length) return;
@@ -142,10 +138,12 @@ function sizeCaptions(container) {
     const ancestor = caption.parentCaption;
     const offset = ancestor ? Math.max(0, ancestor.taskClearance - caption.minutesFromParent * hour / 60) : 0;
     if (ancestor) caption.parentElement.style.setProperty("--wc-caption-offset", offset + "px");
-    // Keep room for the two-pixel gutter and one line of task text when stacking.
-    const stacked = offset + line + 2;
-    const sideBySide = caption.firstEndMinutes * hour / 60 < stacked + 15;
-    caption.taskClearance = sideBySide ? offset : stacked;
+    // A block caption may use empty time before its first child, but never shorten that child.
+    const free = caption.firstStartMinutes * hour / 60 - offset;
+    const sideBySide = free < Math.min(line, 12) + 1;
+    const height = sideBySide ? line : Math.min(line, free - 1);
+    caption.style.setProperty("--wc-caption-height", height + "px");
+    caption.taskClearance = sideBySide ? offset : offset + height + 1;
     caption.parentElement.classList.toggle("wc-side-caption", sideBySide);
     caption.parentElement.classList.toggle("wc-low-caption", caption.blockMinutes * hour / 60 < line);
     if (!caption.clearMinutes) continue;
@@ -349,4 +347,4 @@ function editor({Modal, btn, Notice, projectName, weekTime, randomUUID, setIcon}
   };
 }
 
-module.exports = {CHANGED, read, write, settleFrames, project, timedTree, backdropBands, captionClearance, firstContentEnd, sizeCaptions, moveBlock, editor};
+module.exports = {CHANGED, read, write, settleFrames, project, timedTree, backdropBands, captionClearance, sizeCaptions, moveBlock, editor};
