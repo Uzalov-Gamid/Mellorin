@@ -579,6 +579,21 @@ def checklist_values(items, cloned):
     return values
 
 
+def checklist_matches(actual, wanted, cloned=False):
+    observed = checklist_values(actual, cloned)
+    expected = checklist_values(wanted, cloned)
+    if len(observed) != len(expected):
+        return False
+    for row, item in zip(observed, expected):
+        # TickTick supplies these when a newly created item omits them.
+        for key in ("id", "timeZone", "sortOrder"):
+            if key not in item:
+                row.pop(key, None)
+        if row != item:
+            return False
+    return True
+
+
 def field_changes(row, wanted, cloned=False):
     current = spec(row, ZoneInfo(wanted["timeZone"]))
     args = []
@@ -586,7 +601,7 @@ def field_changes(row, wanted, cloned=False):
         value = wanted[key]
         if current[key] == value and not (key == "timeZone" and cloned and not row.get("timeZone")):
             continue
-        if key == "items" and checklist_values(current[key],cloned) == checklist_values(value,cloned):
+        if key == "items" and checklist_matches(current[key], value, cloned):
             continue
         if key == "columnId" and (row["projectId"] != wanted["pid"] or value is None):
             continue

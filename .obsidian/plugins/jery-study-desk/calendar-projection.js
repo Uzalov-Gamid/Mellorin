@@ -1,7 +1,7 @@
 const {detailKeys,detailEqual,applyDetails,repeatBasis}=require("./calendar-details");
 // The snapshot remains the server's baseline. Replaying absolute targets also works
 // when a snapshot arrives halfway through a chain of edits to the same task.
-const {metadataApplied,projectedMetadata}=require("./calendar-bulk-extra");
+const {metadataApplied,projectedMetadata,hasTaskDate}=require("./calendar-bulk-extra");
 const {timeZone} = require("./vault-settings");
 const MINUTE=60000, DAY=1440*MINUTE;
 const weekdays=["SU","MO","TU","WE","TH","FR","SA"];
@@ -49,6 +49,9 @@ function wallTime(date,clock){
 function wallStamp(date,clock){
   const actual=wallTime(date,clock);
   return Number.isFinite(actual)?iso(actual):"";
+}
+function arrangeStamp(action){
+  return iso(instant(Date.parse(action.arrangeDay+"T00:00:00Z"),action.timeZone));
 }
 function shiftCalendarDays(time,days,zone){
   return instant(civil(time,zone)+days*DAY,zone);
@@ -119,7 +122,16 @@ function apply(record,op,r,id){
     if(r.sortOrder!==undefined)placement.sortOrder=r.sortOrder;
     return {...record,...placement,ticktickSnapshot:{...record.ticktickSnapshot,...placement}};
   }
-  if(op==="metadata")return projectedMetadata(record,r.action);
+  if(op==="metadata"){
+    const next=projectedMetadata(record,r.action);
+    if(r.action.arrangeDay){
+      const start=arrangeStamp(r.action);
+      Object.assign(next,{start,end:start,allDay:true,timeZone:r.action.timeZone});
+      if(next.ticktickSnapshot)Object.assign(next.ticktickSnapshot,
+        {startDate:start,dueDate:start,isAllDay:true,timeZone:r.action.timeZone});
+    }
+    return next;
+  }
   if(op==="occurrence-move")return record;
   if(op==="unschedule")return {...record,start:null,end:null,recurrence:undefined,repeatFlag:"",allDay:false,reminders:[]};
   if(op==="move"){
@@ -437,8 +449,14 @@ function projectCalendar(week,tasks,entries){
       if (["complete","undo-complete"].includes(e.req.action?.type)) {
         // A rejected checkbox edit blocks its dependent redo in the sender as well.
         if (e.status==="conflict") {applicable.push(e);break;}
-        if (!record || record.title!==e.req.before.title || record.pid!==e.req.pid ||
-            (Math.floor(first(record)/1000)||null)!==e.req.action.at) continue;
+        const action=e.req.action;
+        if (!record || record.title!==e.req.before.title || record.pid!==e.req.pid) continue;
+        if(action.arrangeDay){
+          const stamp=Date.parse(arrangeStamp(action));
+          // During a retry the server may already have applied the date.
+          if((record.deleted??record.ticktickSnapshot?.deleted) || ![0,2].includes(record.status??record.ticktickSnapshot?.status) ||
+              hasTaskDate(record) && !(e.wire && record.allDay && first(record)===stamp && last(record)===stamp))continue;
+        }else if((Math.floor(first(record)/1000)||null)!==action.at)continue;
       }
       if (e.req.history && (record?.status!==2 || own(record.ticktickSnapshot||{},"completedTime") &&
           own(e.req.history,"completedTime") && record.ticktickSnapshot.completedTime!==e.req.history.completedTime)) continue;
@@ -516,7 +534,7 @@ function projectCalendar(week,tasks,entries){
         if(at>=nextMid(d.date)||end<midnight||end===midnight&&at<midnight)continue;
         const wallMidnight=Date.parse(d.date+"T00:00:00Z");
         const event={id,at:stamp,allDay:!!allDay,start:Math.max(0,(civil(at,timeZone)-wallMidnight)/MINUTE),end:Math.min(1440,(civil(end,timeZone)-wallMidnight)/MINUTE)};
-        if(finished.has(Math.floor(sourceAt/1000)))event.completed=true;
+        if(record.status===2 || finished.has(Math.floor(sourceAt/1000)))event.completed=true;
         if(occurrence.status){
           event.localStatus=occurrence.status;
           event.sourceAt=String(Math.floor(occurrence.sourceAt/1000));
@@ -573,6 +591,10 @@ function acknowledgedCalendarEntries(week,tasks,entries,{complete=false}={}){
           for(const name of action.remove)tagExpect.set(name,false);
         }else if(action.type==="parent")expected.parent=action.value;
         else if(action.type==="complete"){
+          if(action.arrangeDay){
+            const start=arrangeStamp(action);
+            Object.assign(expected,{start,end:start,allDay:true});
+          }
           if(!e.req.series)expected.status=2;
           else if(remote?.status!==2 && Math.floor(first(remote||{})/1000)===action.at)break;
         }else expected.status=["reopen","undo-complete"].includes(action.type)?0:-1;
@@ -614,11 +636,12 @@ function acknowledgedCalendarEntries(week,tasks,entries,{complete=false}={}){
       // A phone edit made after the verified remote write supersedes it. Compare
       // server timestamps only; snapshot generation time uses the Mac's clock.
       const newer=remote && e.remoteModified && Date.parse(remote.modifiedTime)>Date.parse(e.remoteModified);
-      if(matches || complete&&!remote&&(expected?.status===-1 || expected?.status===2 && e.req.action?.type==="complete") || newer || !tagExpect.size && !e.req.history && remote?.version && remote.version===e.remoteVersion)matched=prefix.length;
+      if(matches || complete&&!remote&&(expected?.status===-1 || expected?.status===2 && e.req.action?.type==="complete" &&
+        !(e.req.action.arrangeDay && week?.days?.some(day=>day.date===e.req.action.arrangeDay))) || newer || !tagExpect.size && !e.req.history && remote?.version && remote.version===e.remoteVersion)matched=prefix.length;
     }
     keys.push(...prefix.slice(0,matched));
   }
   return keys;
 }
 
-module.exports={wallTime,wallStamp,freeIntervals,projectCalendar,acknowledgedCalendarEntries,shiftOccurrence,shiftCalendarDays,civil,instant};
+module.exports={arrangeStamp,wallTime,wallStamp,freeIntervals,projectCalendar,acknowledgedCalendarEntries,shiftOccurrence,shiftCalendarDays,civil,instant};

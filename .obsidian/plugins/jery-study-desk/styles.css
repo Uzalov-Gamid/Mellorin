@@ -188,6 +188,7 @@
 .wc-all-count{display:block;padding:.15rem .35rem;color:var(--text-muted);font-size:.72rem}
 .wc-all [hidden]{display:none!important}
 
+.wc-move-undo.notice{position:fixed;inset:auto 1rem 1rem auto;z-index:var(--layer-notice,100);display:flex;align-items:center;gap:1em;width:auto;max-width:calc(100% - 2rem);margin:0;cursor:default}
 .wc-calendar.wc-expanded{position:fixed;inset:0;z-index:calc(var(--layer-modal,50) - 1);box-sizing:border-box;display:flex;flex-direction:column;min-width:0;min-height:0;margin:0;padding:0;overflow:hidden;background:var(--wc-surface);color:var(--text-normal);font-family:var(--font-interface)}
 body:has(> .wc-calendar.wc-expanded) > .app-container {visibility:hidden}
 body.mod-macos .wc-expanded{--wc-window-controls-inset:var(--frame-left-space,80px)}

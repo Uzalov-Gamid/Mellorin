@@ -60,11 +60,12 @@ function project(week, blocks, tasks = {}, englishList) {
     let gaps = day.gaps || [];
     // A task appears once. Automatic college zones take precedence, then the tightest fitting block.
     today.sort((a, b) => (a.end - a.start) - (b.end - b.start) || a.start - b.start || a.id.localeCompare(b.id));
-    for (const {id, label, pid, start, end} of today) {
+    for (const {id, label, pid, start, end, listOnly} of today) {
       const members = [];
       for (const entry of day.entries) {
         const key = entry.id + "/" + entry.at;
         if (entry.allDay || entry.start < start || entry.start >= end || entry.end > end || claimed.has(key)) continue;
+        if (listOnly && tasks[entry.id]?.pid !== pid) continue;
         members.push([entry.id, entry.at]);
         claimed.add(key);
       }
@@ -253,6 +254,9 @@ function editor({Modal, btn, Notice, projectName, weekTime, randomUUID, setIcon}
       const palette = form.createEl("fieldset", {cls: "wc-block-colors"});
       palette.createEl("legend", {text: "List color"});
       const choices = palette.createDiv({cls: "wc-block-choices"});
+      const membership = form.createEl("label");
+      const listOnly = membership.createEl("input", {attr: {type: "checkbox"}});
+      membership.createSpan({text: "Only include tasks from the selected list"});
       const defaultPid = Object.keys(projects)[0] || "";
       const accent = pid => colors?.[pid] || "var(--text-muted)";
       const listLabel = pid => Object.hasOwn(projects, pid) ? projectName(projects[pid]) : "Default color";
@@ -291,6 +295,7 @@ function editor({Modal, btn, Notice, projectName, weekTime, randomUUID, setIcon}
         start.value = block ? weekTime(block.start) : "09:00";
         end.value = block ? weekTime(block.end % 1440) : "10:00";
         drawPalette(block?.pid ?? defaultPid);
+        listOnly.checked = !!block?.listOnly;
         save.setText(block ? "Save changes" : "Add block");
         newBlock.hidden = !block;
         renderList();
@@ -336,6 +341,7 @@ function editor({Modal, btn, Notice, projectName, weekTime, randomUUID, setIcon}
           new Notice("This block has already been removed."); select(); return;
         }
         const block = {id: editing?.id || randomUUID(), label: title.value.trim(), pid: form.elements.list.value, date: date.value, start: from, end: to};
+        if (listOnly.checked) block.listOnly = true;
         saveBlocks(current => [...current.filter(record => record.id !== block.id), block]);
         this.close();
       };

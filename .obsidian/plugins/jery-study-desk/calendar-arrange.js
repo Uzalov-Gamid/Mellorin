@@ -1,6 +1,6 @@
 const {randomUUID} = require("node:crypto");
 const {wallTime,shiftOccurrence} = require("./calendar-projection");
-const {taskTags,isNote} = require("./calendar-bulk-extra");
+const {taskTags,isNote,hasTaskDate} = require("./calendar-bulk-extra");
 const {searchText} = require("./task-browser");
 const cardActions = require("./calendar-board-menu");
 
@@ -9,8 +9,6 @@ const DRAG_TYPE = "application/x-mellorin-arrange-task";
 
 const STORE = "jery-calendar-arrange";
 const MODES = ["List","Tag","Priority"];
-const SCHEDULES = [["all","All open tasks"],["undated","No date"],["overdue","Overdue"],
-  ["undated-overdue","No date or overdue"],["scheduled","Scheduled"]];
 
 function preferences(raw) {
   const mode=MODES.includes(raw?.mode)?raw.mode:"List", choices={};
@@ -18,15 +16,14 @@ function preferences(raw) {
     const value=raw?.choices?.[name];
     choices[name]=typeof value==="string"&&(name!=="Priority"||PRIORITIES.some(([priority])=>String(priority)===value))?value:null;
   }
-  return {mode,choices,dates:SCHEDULES.some(([value])=>value===raw?.dates)?raw.dates:"all",
+  return {mode,choices,
     hideNotes:raw?.hideNotes===true,hideHierarchy:raw?.hideHierarchy===true};
 }
 
-function groupChoices(tasks,mode,projects,directory={},listOrder=[],selected=null,recent){
+function groupChoices(tasks,mode,projects,directory={},listOrder=[],selected=null){
   if(mode==="Priority")return PRIORITIES.map(([key,label])=>[String(key),label]);
   const tag=mode==="Tag", choices=new Map(tag?Object.keys(directory.tags||{}).map(key=>[key,key]):Object.entries(projects));
   const records=Object.values(tasks);
-  for(const [id,held] of recent||[])if(!tasks[id]?.deleted)records.push(held.record);
   for(const record of records){
     if(record.deleted||record.historyOnly)continue;
     if(tag){for(const key of taskTags(record))choices.set(key,key);}
@@ -41,26 +38,16 @@ function groupChoices(tasks,mode,projects,directory={},listOrder=[],selected=nul
   return [...choices].sort(([a,an],[b,bn])=>(rank.get(a)??rank.size)-(rank.get(b)??rank.size)||an.localeCompare(bn));
 }
 
-function taskGroups(tasks, state, projects, listOrder = [], now = Date.now(), midnight) {
+function taskGroups(tasks, state, projects, listOrder = []) {
   const groups = new Map(), query = searchText(state.query);
   const add = (key, label, record) => {
     if (!groups.has(key)) groups.set(key, {key,label,rows:[]});
     groups.get(key).rows.push(record);
   };
-  // Hold a checked row in place until the pane closes so it can be unchecked.
-  const rows=new Map(Object.entries(tasks));
-  for (const [id,recent] of state.recentCompletions||[]) {
-    if(!tasks[id]?.deleted)rows.set(id,recent.record);
-  }
-  for (const record of rows.values()) {
-    if (!record.id || record.deleted || record.status!==0 && !state.recentCompletions?.has(record.id)) continue;
+  for (const record of Object.values(tasks)) {
+    if (!record.id || (record.deleted??record.ticktickSnapshot?.deleted) || record.historyOnly ||
+        (record.status??record.ticktickSnapshot?.status)!==0 || hasTaskDate(record)) continue;
     if (state.hideNotes && isNote(record)) continue;
-    const due = record.end || record.start, dated = !!due;
-    if (state.dates === "undated" && dated || state.dates === "scheduled" && !dated) continue;
-    if (state.dates === "overdue" || state.dates === "undated-overdue") {
-      const overdue = dated && Date.parse(due) < (record.allDay ? midnight : now);
-      if (!overdue && (state.dates === "overdue" || dated)) continue;
-    }
     if (query && !searchText(record.title).includes(query)) continue;
     if (state.mode === "Tag") {
       const tags = new Set(taskTags(record));
@@ -125,7 +112,6 @@ function mount(calendar, pane, viewport, {setIcon, Notice, day, projectName}) {
     state.choice=state.choices[state.mode];
   }
   restorePreferences();
-  state.recentCompletions ||= new Map();
   function change(patch){
     const saved=preferences(calendar.app?.loadLocalStorage(STORE)||state);
     if(patch.mode)state.choices={...saved.choices};
@@ -185,18 +171,17 @@ function mount(calendar, pane, viewport, {setIcon, Notice, day, projectName}) {
     return [tasks,datesWeek?.projects,datesWeek?.colors,calendar.localModel?.calendarPickers,calendar.plugin.settings?.plugin?.listOrder];
   }
   const same=(left,right)=>left&&left.length===right.length&&left.every((value,index)=>value===right[index]);
-  function moment(now){return state.dates.includes("overdue")?Math.floor(now/60000):null;}
   function draw() {
-    const now=Date.now(),inputs=sources(),[,projects={},colors={},directory,order]=inputs;
-    drawn=[...inputs,moment(now)];
+    const inputs=sources(),[,projects={},colors={},directory,order]=inputs;
+    drawn=inputs;
     const active=doc.activeElement,focusKey=list.contains(active)?active.dataset.arrangeFocus:null;
     const oldScroll=list.childElementCount?list.scrollTop:state.scroll;
     for (const tab of modes.children) tab.setAttribute("aria-pressed",String(tab.textContent === state.mode));
-    const groups=taskGroups(tasks,state,projects,order,now,wallTime(day(now),"00:00"));
-    const next=[tasks,projects,directory,order,state.mode,state.choice,state.recentCompletions.size];
+    const groups=taskGroups(tasks,state,projects,order);
+    const next=[tasks,projects,directory,order,state.mode,state.choice];
     if(!same(choiceSources,next)){
       choiceSources=next;
-      const choices=groupChoices(tasks,state.mode,projects,directory,order,state.choice,state.recentCompletions);
+      const choices=groupChoices(tasks,state.mode,projects,directory,order,state.choice);
       const signature=JSON.stringify([state.mode,choices]);
       if(signature!==optionsSignature){
         picker.replaceChildren();
@@ -208,7 +193,7 @@ function mount(calendar, pane, viewport, {setIcon, Notice, day, projectName}) {
     }
     picker.value=state.choice===null?"*":"g:"+state.choice;
     const visible=groups.filter(group=>state.choice===null||state.choice===group.key);
-    const rows=[state.mode,state.hideHierarchy,foldRevision,colors,state.recentCompletions.size];
+    const rows=[state.mode,state.hideHierarchy,foldRevision,colors];
     for(const group of visible){
       rows.push(group.key,group.label,group.rows.length);
       for(const row of group.rows)rows.push(row);
@@ -237,17 +222,13 @@ function mount(calendar, pane, viewport, {setIcon, Notice, day, projectName}) {
         line.style.setProperty("--arrange-depth",String(Math.min(depth,6)));
         const color = colors[record.pid] || record.listColor;
         if(color && doc.defaultView.CSS.supports("color",color))line.style.setProperty("--wc-color",color);
-        const held=state.recentCompletions.get(record.id);
-        const entry=held?.entry||occurrence(record);
+        const entry=occurrence(record);
         let checkbox;
         if(isNote(record)) icon(line,"sticky-note");
         else checkbox=calendar.taskCheckbox(line,record,entry,{
-          completionKey:held?.key,
-          onToggle:(checked,key)=>{
-            if(checked)state.recentCompletions.set(record.id,{record,entry,key});
-            else state.recentCompletions.delete(record.id);
-            name.draggable=!checked;
-          }
+          arrangeDay:()=>day(Date.now()),
+          currentRecord:()=>{loadRecords();return tasks[record.id];},
+          onToggle:()=>render()
         });
         const name = line.createEl("button",{cls:"wc-arrange-name",text:record.title,attr:{type:"button",title:record.title}});
         target(checkbox,groupKey,"check",record.id);target(name,groupKey,"open",record.id);
@@ -278,7 +259,7 @@ function mount(calendar, pane, viewport, {setIcon, Notice, day, projectName}) {
   function render() {
     if (pane.hidden) {cardMenu?.hide();return;}
     loadRecords();
-    if(lastContent&&same(drawn,[...sources(),moment(Date.now())]))return;
+    if(lastContent&&same(drawn,sources()))return;
     if (!lastContent) {
       restorePreferences();pane.empty();
       const header = pane.createDiv({cls:"wc-arrange-header"});
@@ -302,10 +283,6 @@ function mount(calendar, pane, viewport, {setIcon, Notice, day, projectName}) {
       filterBox = pane.createDiv({cls:"wc-arrange-filters"});filterBox.hidden=!state.filterOpen;
       const query=filterBox.createEl("input",{attr:{type:"search",placeholder:"Search tasks","aria-label":"Search tasks"}});
       query.value=state.query;query.oninput=()=>{state.query=query.value;draw();};
-      const dates=filterBox.createEl("select",{attr:{"aria-label":"Task schedule"}});
-      for(const [value,text] of SCHEDULES)
-        dates.createEl("option",{text,attr:{value}});
-      dates.value=state.dates;dates.onchange=()=>change({dates:dates.value});
       const visibility=filterBox.createEl("label",{cls:"wc-arrange-hide-notes"});
       const hide=visibility.createEl("input",{attr:{type:"checkbox"}});
       hide.checked=!!state.hideNotes;visibility.appendText("Hide notes");
@@ -389,7 +366,7 @@ function mount(calendar, pane, viewport, {setIcon, Notice, day, projectName}) {
   },{signal});
   signal.addEventListener("abort",endDrag,{once:true});
   return {render,open,occurrence,catalogue(){loadRecords();return {tasks,week:datesWeek};},
-    clearRecent(){cardMenu?.hide();state.recentCompletions.clear();state.query="";state.filterOpen=false;recordsRef=undefined;modelRef=undefined;lastContent=false;}};
+    clearRecent(){cardMenu?.hide();state.query="";state.filterOpen=false;recordsRef=undefined;modelRef=undefined;lastContent=false;}};
 }
 
 module.exports={STORE,mount,preferences,groupChoices,taskGroups,taskTree,scheduleTarget};

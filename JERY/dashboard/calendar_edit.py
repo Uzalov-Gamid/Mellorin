@@ -74,9 +74,9 @@ def validate_card_details(req, row=None):
 
 
 def card_details_match(row, req):
-    from .calendar_series import checklist_values
+    from .calendar_series import checklist_matches
     if "checklist" in req:
-        if row.get("kind") != "CHECKLIST" or checklist_values(row.get("items") or [], False) != checklist_values(req["checklist"], False):
+        if row.get("kind") != "CHECKLIST" or not checklist_matches(row.get("items") or [], req["checklist"]):
             return False
     return (("tags" not in req or sorted(row.get("tags") or []) == sorted(req["tags"])) and
             ("columnId" not in req or (row.get("columnId") or "") == req["columnId"]))

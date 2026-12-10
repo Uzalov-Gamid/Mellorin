@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Undo a drag on a single, non-recurring task to restore its original time, including minutes between grid lines.
+- Arrange Tasks shows open tasks without a date. Completing one there places it in All day on the local date of the click, including when it syncs later.
+- Limit a calendar block to its selected list to keep unrelated appointments outside it. Checklist creation accepts item identifiers and defaults supplied by TickTick.
 - Snap dragged tasks to the displayed quarter hour and preserve pending moves across calendar windows. A single recurring occurrence can be moved again before delivery.
 - Show Monday through Sunday in Week view. Multi-Day starts on today or the selected date, including when set to seven days.
 - Choose when the calendar exchanges changes with TickTick: after each change, every 30 minutes, or manually with Sync now. Queued edits are saved locally.

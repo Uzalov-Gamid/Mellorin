@@ -1,4 +1,5 @@
 import copy
+from datetime import datetime
 import runpy
 import subprocess
 from pathlib import Path
@@ -51,6 +52,12 @@ class MetadataTest(unittest.TestCase):
             elif "--parent-id" in args:
                 parent = args[args.index("--parent-id")+1]
                 row["parentId"] = None if parent=="null" else parent
+            elif "--start-date" in args and "--due-date" in args:
+                row["startDate"] = args[args.index("--start-date")+1]
+                row["dueDate"] = args[args.index("--due-date")+1]
+                row["isAllDay"] = "--all-day" in args
+                if "--time-zone" in args:
+                    row["timeZone"] = args[args.index("--time-zone")+1]
             else:
                 row["status"] = int(args[-1].split("=")[1])
         if self.drop:
@@ -135,6 +142,50 @@ class MetadataTest(unittest.TestCase):
         self.apply(req)
         self.assertEqual(self.rows["a"]["status"], 2)
         self.assertEqual(self.writes, [("task", "complete", "p", "a")])
+
+    def arrange_request(self):
+        return self.req({"type": "complete", "at": None, "arrangeDay": "2026-03-01",
+                         "timeZone": "Europe/Moscow"}) | {"confirmedId": "a"}
+
+    def test_arrange_completion_resumes_after_lost_schedule_response_and_keeps_click_day(self):
+        req = self.arrange_request()
+        self.drop = True
+        with self.assertRaises(TimeoutError):
+            self.apply(req)
+        task = self.rows["a"]
+        expected = datetime.fromisoformat("2026-02-28T21:00:00+00:00")
+        for field in ("startDate", "dueDate"):
+            self.assertEqual(datetime.fromisoformat(task[field]), expected)
+        self.assertTrue(task["isAllDay"])
+        self.assertEqual(task["status"], 0)
+        self.apply(req)
+        self.apply(req)
+        self.assertEqual(task["status"], 2)
+        self.assertEqual([call[:2] for call in self.writes], [("task","update"), ("task","complete")])
+        self.assertEqual(task["tags"], ["phone"])
+
+    def test_arrange_completion_does_not_replace_a_schedule_set_on_the_phone(self):
+        req = self.arrange_request()
+        self.rows["a"]["dueDate"] = "2026-03-04T10:00:00+00:00"
+        with self.assertRaises(ValueError):
+            self.apply(req)
+        self.assertEqual(self.rows["a"]["status"], 0)
+        self.assertFalse(self.writes)
+
+    def test_arrange_completion_replays_when_the_complete_reply_was_lost(self):
+        req = self.arrange_request()
+        read = self.read
+        def drop_only_complete(*args):
+            self.drop = args[:2] == ("task", "complete")
+            return read(*args)
+        self.read = drop_only_complete
+        with self.assertRaises(TimeoutError):
+            self.apply(req)
+        self.read = read
+        self.apply(req)
+        self.apply(req)
+        self.assertEqual([call[:2] for call in self.writes], [("task","update"), ("task","complete")])
+        self.assertEqual(self.rows["a"]["status"], 2)
 
     def test_recurring_completion_requires_selected_live_date_and_never_completes_next(self):
         self.rows["a"].update(repeatFlag="RRULE:FREQ=DAILY", startDate="2026-03-01T09:00:00+00:00")

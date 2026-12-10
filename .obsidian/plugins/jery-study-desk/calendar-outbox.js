@@ -3,7 +3,7 @@ const fs = require("fs");
 const path = require("path");
 const os = require("os");
 const {completedEditHistory,detailKeys,detailValue,detailEqual,repeatBasis}=require("./calendar-details");
-const {shiftOccurrence} = require("./calendar-projection");
+const {arrangeStamp,shiftOccurrence} = require("./calendar-projection");
 const {createHash, randomUUID} = require("crypto");
 
 const boardSync=require("./calendar-board-sync");
@@ -56,6 +56,13 @@ function sameField(left, right, field) {
 function setField(row, field, source) {
   if (field === "schedule") Object.assign(row, valueOf(source, field));
   else row[field] = source[field];
+}
+
+function changesMoveTarget(op,req) {
+  if (["move","occurrence-move","series-edit","unschedule","delete"].includes(op)) return true;
+  if (op==="metadata") return ["complete","undo-complete","reopen","abandon"].includes(req.action?.type);
+  return op==="update" && (includesField(req,"schedule") && (!req.base || !sameField(req,req.base,"schedule")) ||
+    Object.hasOwn(req,"repeatFlag") && req.repeatFlag!==(req.base?.repeatFlag||""));
 }
 
 function moveTarget(req) {
@@ -120,7 +127,7 @@ function sameCompletedTask(req,live) {
 }
 
 function metadataPreflight(entry,message) {
-  if(entry.op!=="metadata" || entry.req.series || !entry.req.before)return false;
+  if(entry.op!=="metadata" || entry.req.series || entry.req.action?.arrangeDay || !entry.req.before)return false;
   return /^(?:Confirm completion of the selected task\.|Confirm the status change for the selected task\.|Confirm reopening the selected occurrence\.|The task changed in TickTick\. Check its parent task\.|The task moved to a different list\.|Conflict: the selected task or occurrence changed in TickTick\.|Conflict: the task date changed in TickTick\.)$/i.test(message);
 }
 
@@ -413,6 +420,60 @@ class CalendarOutbox {
     return this.enqueueBatch([{op,req}])[0];
   }
 
+  // The offer belongs to this vault's queue, shared by every calendar window.
+  // The inverse itself is a durable journal edit once a user presses Undo.
+  offerMoveUndo(key, record) {
+    const entries=this.state.entries,aliases=this.state.aliases;
+    const id=aliases[record.id]||record.id;
+    const index=entries.findIndex(e=>(e.remoteId||e.req.id)===id && (e.mergedKeys?.at(-1)||e.key)===key);
+    const entry=entries[index];
+    if (!entry || entry.status==="conflict" || !["move","update"].includes(entry.op) || record.deleted ||
+        record.historyOnly || record.repeatFlag || record.recurrence?.repeatFlag || record.seriesEditPending ||
+        ![0,2].includes(record.status) || entries.slice(index+1).some(e=>(e.remoteId||e.req.id)===id && changesMoveTarget(e.op,e.req))) return null;
+    const before=valueOf(record,"schedule"), after=entry.op==="move" ? moveTarget(entry.req) : valueOf(entry.req,"schedule");
+    if (sameField(before,after,"schedule")) return null;
+    this.forgetMoveUndo(this.moveUndo);
+    return this.moveUndo={key,id:record.id,before,after,status:record.status};
+  }
+
+  forgetMoveUndo(token) {
+    if (!token || this.moveUndo!==token) return;
+    this.moveUndo=null;
+    token.dismiss?.();
+  }
+
+  undoMove(token, record) {
+    if (!token || this.moveUndo!==token) return false;
+    const aliases=this.state.aliases;
+    if (!record || (aliases[token.id]||token.id)!==(aliases[record.id]||record.id) ||
+        record.deleted || record.historyOnly || record.seriesEditPending || record.status!==token.status ||
+        record.repeatFlag || record.recurrence?.repeatFlag || !sameField(record,token.after,"schedule")) {
+      this.forgetMoveUndo(token);
+      return false;
+    }
+    const changed=this.change(state=>{
+      const original=state.entries.find(e=>e.key===token.key || e.mergedKeys?.includes(token.key));
+      if (original?.status==="conflict") return false;
+      if (original?.status==="pending" && !original.attempts && !original.wire &&
+          !state.entries.some(e=>e.historyAfter===original.key)) {
+        if (original.mergedKeys?.length) {
+          if (original.mergedKeys.at(-1)!==token.key) return false;
+          original.mergedKeys.pop();
+          original.req.delta=(Date.parse(token.before.start)-Date.parse(original.req.start))/60000;
+        } else state.entries.splice(state.entries.indexOf(original),1);
+      } else {
+        const base={pid:record.pid,title:record.title,body:record.editBody??record.body??"",priority:record.priority||0,...token.after};
+        const history=completedEditHistory(record);
+        this.appendEdit(state,"update",{...base,...token.before,id:record.id,base,baseTask:record,
+          version:record.version,undoMoveOf:token.key,...(history?{history}:{})});
+      }
+      return true;
+    });
+    this.forgetMoveUndo(token);
+    if (changed) this.schedule(0);
+    return !!changed;
+  }
+
   moveUnsentOccurrence(record,changes) {
     this.change(state=>{
       const entry=state.entries.find(item=>item.key===record.pendingMoveKey);
@@ -456,11 +517,14 @@ class CalendarOutbox {
 
   enqueueBatch(edits, updateBlocks) {
     const results=[];
+    const token=this.moveUndo;
+    let replacesMove=false;
     this.change(state=>{
       let changed=false;
       for (const {op,req} of edits) {
         const append=this.appendEdit(state,op,req);
         changed ||= append.changed;
+        if (token && append.changed && append.id===(state.aliases[token.id]||token.id) && changesMoveTarget(op,req)) replacesMove=true;
         results.push({id:append.id,operation:op,queued:op!=="occurrence-move"});
       }
       // Commit the local block frames and their TickTick intents in the same journal write.
@@ -470,6 +534,7 @@ class CalendarOutbox {
       }
       return changed;
     });
+    if (replacesMove) this.forgetMoveUndo(token);
     if (results.some(result=>result.queued)) this.schedule(0);
     return results;
   }
@@ -555,6 +620,7 @@ class CalendarOutbox {
   }
 
   stop() {
+    this.forgetMoveUndo(this.moveUndo);
     this.enabled = false;
     clearTimeout(this.timer);
     globalThis.removeEventListener?.("online", this.online);
@@ -579,7 +645,7 @@ class CalendarOutbox {
         const id=item.remoteId||item.req.id;
         // A subsequent ordinary move may already be visible in the dashboard
         // before it ever showed the intermediate split version.
-        const rescheduled=item.op==="move" || item.op==="update" && includesField(item.req,"schedule") &&
+        const rescheduled=item.op==="move" || item.req.action?.arrangeDay || item.op==="unschedule" || item.op==="update" && includesField(item.req,"schedule") &&
           (!item.req.base || !sameField(item.req,item.req.base,"schedule"));
         if(rescheduled || state.seriesRows?.[id] || this.confirmedRanges.has(id)){
           const row=tasks?.[id],snapshotTime=Date.parse(updated);
@@ -727,6 +793,10 @@ class CalendarOutbox {
             // or deletion must not leave the original active card over the new snapshot.
             if(!row && live.id===receipt.id && (live.deleted || !e.req.history && [2,-1].includes(live.status)))
               settled=true;
+            // The date index can lag a completed task. Keep its saved all-day
+            // entry visible until a range containing the day has caught up.
+            if(!row && e.req.action?.arrangeDay && live.status===2 && !live.deleted &&
+                live.allDay && Date.parse(live.start||live.end)===Date.parse(arrangeStamp(e.req.action)))settled=false;
             if(settled && row && entries.some(item=>item.op==="metadata")){
               const snapshotTags=row.tags??row.ticktickSnapshot?.tags??[];
               settled=JSON.stringify([...snapshotTags].sort())===JSON.stringify([...(live.tags||[])].sort())
@@ -764,7 +834,9 @@ class CalendarOutbox {
   }
 
   discard(key) {
-    return this.change(state => {
+    const token=this.moveUndo;
+    let discardsMove=false;
+    const changed=this.change(state => {
       const keys = new Set(discardKeys(state.entries, key));
       if (!keys.size) return false;
       if (state.entries.some(e => keys.has(e.key) && (e.status === "sending" || e.status === "sent")))
@@ -778,9 +850,12 @@ class CalendarOutbox {
           !(/(?:Open in TickTick:|The task changed|The task was closed|Check |Открой в TickTick:|Задача изменилась|Задача закрыта|Проверь )/i.test(e.error) &&
             !/(?:series split started|разделение серии начато)/i.test(e.error))))
         throw Error("The series change may have started. Retry with the original entry.");
+      discardsMove=token && state.entries.some(e=>keys.has(e.key) && (e.key===token.key || e.mergedKeys?.includes(token.key)));
       state.entries = state.entries.filter(item => !keys.has(item.key));
       return true;
     });
+    if (discardsMove) this.forgetMoveUndo(token);
+    return changed;
   }
 
   async checkDeletion(key) {
@@ -956,7 +1031,7 @@ class CalendarOutbox {
     if (entry.wire) return entry.wire;
     if(entry.op==="board")return boardSync.wire(entry,this.state.aliases,this.state.sectionAliases);
     const intent=boardSync.canonicalRequest(entry.req,this.state.sectionAliases);
-    const {base, baseTask, keepAnchorOverride, ...req}=intent;
+    const {base, baseTask, keepAnchorOverride, undoMoveOf, ...req}=intent;
     if(entry.op==="update" && noteUpdate(entry.req)) req.kind="NOTE";
     const remoteId = entry.remoteId || this.state.aliases[req.id];
     if (remoteId) {
@@ -1022,6 +1097,9 @@ class CalendarOutbox {
       error.remoteDeleted=live.confirmedDeleted===true;throw error;
     }
     if(!live.pid || !live.version)throw Error("TickTick has not confirmed the current task yet.");
+    if(undoMoveOf && (live.status!==baseTask.status || live.series || live.repeatFlag ||
+        !sameField(live,base,"schedule") && !sameField(live,req,"schedule")))
+      throw Error("Conflict: this task changed after the move. Its current time was kept in TickTick.");
     if(move){
       if(live.status!==0 && !sameCompletedTask(entry.req,live))throw Error("The task was closed or deleted in TickTick.");
       if(live.status===2 || !sameField(live,{...req,allDay:!!req.allDay},"schedule") || (live.repeatFlag||"")!==(req.rule||""))
@@ -1082,6 +1160,8 @@ class CalendarOutbox {
     if (entry.op === "delete" && req.includeChildren && base.children !== live.children)
       throw Error("The subtasks changed. Confirm deletion again.");
     if (update) {
+      // A regular all-day to timed edit may add a default reminder. Undo only changes the interval.
+      if (undoMoveOf && live.allDay && !req.allDay) req.reminders=live.reminders||[];
       req.start = req.start || req.end;
       req.end = req.end || req.start;
     }
@@ -1196,7 +1276,7 @@ class CalendarOutbox {
               (e.remoteId||state.aliases[e.req.id]||e.req.id)===removedId);
             if(laterDelete){state.entries.splice(index,1);return true;}
             const current=state.entries[index];
-            const replacement=require("./calendar-recovery").replacementForDeleted(current);
+            const replacement=!current.req.undoMoveOf && require("./calendar-recovery").replacementForDeleted(current);
             if(!replacement)return false;
             current.originalOp ||= current.op;
             current.originalPid ||= current.req.pid;

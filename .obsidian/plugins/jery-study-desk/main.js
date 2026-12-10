@@ -379,6 +379,7 @@ class WeekCalendar extends MarkdownRenderChild {
     this.desk=new this.plugin.CalendarDesk(this,this.host.createDiv({cls:"cw-desk"}));
     this.register(()=>{
       clearTimeout(this.windowSaveTimer);this.saveWindowPosition();
+      this.plugin.calendarOutbox.forgetMoveUndo(this.moveUndoToken);
       this.disposed=true;this.renderAfterTask=false;this.scopeDialog?.close();this.bulkConfirm?.close();this.taskPopup?.close();this.selectionController?.abort();
       if(this.scrollRestoreFrame)this.panel.ownerDocument.defaultView.cancelAnimationFrame(this.scrollRestoreFrame);
       clearTimeout(this.gridClick);this.setExpanded(false,false);this.desk.root.remove();this.panel.remove();
@@ -897,7 +898,7 @@ class WeekCalendar extends MarkdownRenderChild {
     if(!Number.isFinite(end))throw Error("This occurrence has no confirmed date.");
     return {...form,start:new Date(start).toISOString(),end:new Date(end).toISOString(),allDay:!!entry.allDay};
   }
-  async saveCalendarForm(op,req,record,entry,original){
+  async saveCalendarForm(op,req,record,entry,original,onQueued){
     if(record?.historyOnly || entry?.historyOnly || record?.deleted)
       throw Error("Wait for TickTick to confirm this task.");
     if(original?.series && (record?.status===2 || entry?.completed))
@@ -906,7 +907,11 @@ class WeekCalendar extends MarkdownRenderChild {
       if(req.repeatFlag)throw Error("A completed task cannot have a new recurrence rule.");
       req={...req,history:original.history};
     }
-    if(op!=="update"||!original?.series)return this.enqueueEdit(op,req);
+    if(op!=="update"||!original?.series){
+      const saved=this.enqueueEdit(op,req);
+      onQueued?.(saved);
+      return saved;
+    }
     const changes={},defaults={title:"",body:"",priority:0,repeatFlag:"",repeatFrom:"",reminders:[],tags:[],checklist:[],columnId:""};
     for(const key of Object.keys(defaults)){
       if(!Object.hasOwn(req,key))continue;
@@ -1100,16 +1105,49 @@ class WeekCalendar extends MarkdownRenderChild {
         const changes={start:new Date(start).toISOString(),end:new Date(start+minutes*60000).toISOString(),allDay};
         if(record.pendingMoveKey)this.plugin.calendarOutbox.moveUnsentOccurrence(record,changes);
         else await this.editSeries(record,entry,changes);
-      }else if(record.status===2||target.edge||!Number.isInteger(delta)||Math.abs(delta)>7*DAY_MINUTES||allDay!==!!entry.allDay){
+        return;
+      }
+      const offer=saved=>{
+        if(!saved || target.edge)return;
+        const token=this.plugin.calendarOutbox.offerMoveUndo(req.request,record);
+        if(token)this.showMoveUndo(token);
+      };
+      if(record.status===2||target.edge||!Number.isInteger(delta)||Math.abs(delta)>7*DAY_MINUTES||allDay!==!!entry.allDay){
         // The relative move command accepts whole minutes within one week.
         // Longer drags in Multi-Day and sub-minute starts use the absolute form.
         const form=this.plugin.calendarTaskForm(record,this.tasks);
         const start=(target.edge?Date.parse(req.start):Number(entry.at)*1000)+delta*60000;
         await this.saveCalendarForm("update",{...req,base:form.base,version:form.version,title:form.title,
           body:form.body||"",priority:form.priority||0,allDay,start:target.edge==="end"?req.start:new Date(start).toISOString(),
-          end:target.edge==="start"?req.end:new Date(start+minutes*60000).toISOString(),...(form.reminders?{reminders:form.reminders}:{})},record,entry,form);
-      }else this.enqueueEdit("move",req);
+          end:target.edge==="start"?req.end:new Date(start+minutes*60000).toISOString(),...(form.reminders?{reminders:form.reminders}:{})},record,entry,form,offer);
+      }else offer(this.enqueueEdit("move",req));
     }catch(error){new Notice(error.message||"Could not save the move on this Mac.");}
+  }
+  showMoveUndo(token){
+    const doc=this.panel?.ownerDocument;
+    if(!doc || this.disposed)return;
+    const queue=this.plugin.calendarOutbox,win=doc.defaultView;
+    // Keep the action in the window where the task was dropped, even in a popout.
+    const host=doc.fullscreenElement||doc.body;
+    const toast=host.createDiv({cls:"wc-move-undo notice",attr:{role:"status"}});
+    toast.createSpan({text:"Task moved."});
+    const undo=toast.createEl("button",{text:"Undo",attr:{type:"button","aria-label":"Undo task move"}});
+    this.moveUndoToken=token;
+    let timer;
+    token.dismiss=()=>{win.clearTimeout(timer);toast.remove();this.moveUndoToken=null;};
+    const pause=()=>win.clearTimeout(timer);
+    const expire=()=>{pause();timer=win.setTimeout(()=>queue.forgetMoveUndo(token),10000);};
+    toast.onpointerenter=pause;toast.onpointerleave=expire;toast.onfocusin=pause;toast.onfocusout=expire;
+    undo.onclick=()=>{
+      // A time edit from another view can precede this window's queued repaint.
+      const id=queue.state.aliases[token.id]||token.id;
+      const tasks=this.rawWeek?this.plugin.calendarProjection.projectCalendar(this.rawWeek,this.rawTasks,
+        queue.previewEntries(this.rawWeek.updated)).tasks:this.tasks;
+      try{
+        if(!queue.undoMove(token,tasks?.[id]||tasks?.[token.id]))new Notice("The task changed after the move.");
+      }catch(error){new Notice(error.message||"Could not undo this move.");}
+    };
+    expire();
   }
   manualBlocks(week=this.week){return this.plugin.calendarOutbox.state.blocks ?? this.plugin.calendarBlocks.read(this.app,week?.projects);}
   withCalendarBlocks(week,tasks){return this.plugin.calendarBlocks.project(week,this.manualBlocks(week),tasks,this.plugin.settings.ticktick?.lists?.english);}

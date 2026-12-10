@@ -10,6 +10,17 @@ from test_calendar_series import FakeTickTick, TZ, DATE, END, calendar
 
 
 class CalendarNotes(unittest.TestCase):
+    def test_checklist_verification_accepts_server_defaults_but_checks_identity_and_order(self):
+        desired = [{"title": "Build", "status": 0}, {"title": "Test", "status": 0, "id": "known"}]
+        saved = [dict(item, id=item.get("id", "new"), sortOrder=i, timeZone="Europe/Moscow")
+                 for i, item in enumerate(desired)]
+        def matches(items):
+            return calendar.card_details_match({"kind": "CHECKLIST", "items": items}, {"checklist": desired})
+        self.assertTrue(matches(saved))
+        self.assertFalse(matches(list(reversed(saved))))
+        self.assertFalse(matches([saved[0], dict(saved[1], id="different")]))
+        self.assertFalse(matches([dict(saved[0], status=1), saved[1]]))
+
     def setUp(self):
         directory = self.enterContext(tempfile.TemporaryDirectory())
         self.enterContext(patch.object(calendar, "STORE", Path(directory)))

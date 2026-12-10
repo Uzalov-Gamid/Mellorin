@@ -43,6 +43,16 @@ test("blocks use their list colors, split free windows, and never duplicate task
   assert.deepEqual(week.days[0].zones, [college]);
 });
 
+test("a list-scoped block leaves concurrent tasks from other lists in their own lane", () => {
+  const date = "2030-05-04", entries = ["first", "lunch", "finished"].map((id, i) =>
+    ({id, at: "1200", start: 720 + i * 15, end: 735 + i * 15, completed: id === "finished"}));
+  const tasks = {first: {pid: "project"}, lunch: {pid: "routine"}, finished: {pid: "project"}};
+  const block = {id: "work", date, label: "Work", pid: "project", start: 720, end: 780, listOnly: true};
+  const {days: [day]} = project({days: [{date, entries}]}, [block], tasks);
+  assert.deepEqual(day.zones[0].members, [["first", "1200"], ["finished", "1200"]]);
+  assert.equal(day.entries.length, 3);
+});
+
 test("nested blocks choose their nearest container and keep crossing or identical siblings independent", () => {
   const {timedTree} = require("../calendar-blocks");
   const block = (label, start, end, members = []) => ({label, start, end, members});

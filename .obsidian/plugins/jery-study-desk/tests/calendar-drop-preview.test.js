@@ -54,13 +54,17 @@ function setup(recurring=true, initialMinute=1200) {
   bindMoves(viewport,{signal:controller.signal,items:new Map([[button,item]]),begin(){},finish(){},
     hold:()=>{holds++;}, release:()=>{holds--;}, formatTime:ms=>new Date(ms).toISOString(),
     drop:(_record,target)=>{writes.push(target);return recurring?decision:true;}});
-  function pointer(target,type,y) {
-    const event=Object.assign(new Event(type),{clientX:80,clientY:y,isPrimary:true,button:0,pointerId:7,pointerType:"mouse"});
+  function pointer(target,type,y,pointerType="mouse") {
+    const event=Object.assign(new Event(type),{clientX:80,clientY:y,isPrimary:true,button:0,pointerId:7,pointerType});
     if(type==="pointerdown")Object.defineProperty(event,"target",{value:button});
     target.dispatchEvent(event);
   }
-  function drag(from=1256,to=1378) {
-    pointer(viewport,"pointerdown",from);
+  function drag(from=1256,to=1378,pointerType="mouse") {
+    pointer(viewport,"pointerdown",from,pointerType);
+    if(pointerType==="touch"){
+      // Touch dragging begins only once the long press has activated the card.
+      return delay(410).then(()=>pointer(doc,"pointerup",to,pointerType));
+    }
     // Release just after the target slot. The retained preview snaps to 22:00.
     pointer(doc,"pointerup",to);
   }
@@ -101,6 +105,15 @@ test("a single scheduled task commits as soon as the mouse is released",async()=
   await delay(5);
   assert.equal(f.holds(),0);
   f.unmount();
+});
+
+test("a long press and touch release commit exactly one off-grid task move",async t=>{
+  const f=setup(false,1207);
+  t.after(f.unmount);
+  await f.drag(50+1207+6,50+1335+6,"touch");
+  assert.equal(f.writes.length,1);
+  assert.deepEqual([f.writes[0].delta,f.writes[0].minutes,f.writes[0].allDay],[128,15,false]);
+  assert.equal(f.lane.children.length,0);
 });
 
 test("a scheduled task with an off-grid start lands on the target quarter-hour",async()=>{
