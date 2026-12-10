@@ -1,5 +1,7 @@
 // A timed task previews the quarter-hour that will be saved on release.
 const DAY=1440, MINUTE=60000, STEP=15;
+// Tolerances are measured on screen so each zoom level feels the same.
+const SNAP_MARGIN_PX=3, DAY_MARGIN_PX=4, RELEASE_MARGIN_PX=2;
 const clamp=(value,min,max)=>Math.max(min,Math.min(max,value));
 const {wallTime}=require("./calendar-projection");
 const overlapReport=require("./calendar-resize-overlap");
@@ -22,6 +24,18 @@ function snappedStart(original,duration,travel,preferEnd){
   const difference=Math.abs(byStart-raw)-Math.abs(byEnd-raw);
   if(Math.abs(difference)<1e-7)return preferEnd?byEnd:byStart;
   return difference<0?byStart:byEnd;
+}
+
+function heldStart(raw,candidate,shown,scale,releasing,atPickup){
+  if(!shown || shown.start===candidate)return candidate;
+  const distance=candidate-shown.start;
+  // A short, irregular duration can put the two possible placements a minute
+  // (or seconds) apart. Even the closest placement must remain reachable.
+  const limit=Math.abs(distance)*scale/3;
+  if(releasing && Math.abs(raw-shown.raw)*scale<=Math.min(RELEASE_MARGIN_PX,limit))return shown.start;
+  if(atPickup)return candidate;
+  const pastMidpoint=(raw-(shown.start+candidate)/2)*Math.sign(distance)*scale;
+  return pastMidpoint>=Math.min(SNAP_MARGIN_PX,limit)?candidate:shown.start;
 }
 
 function blockMoveTarget(block,sourceDate,targetDate,distance){
@@ -48,8 +62,15 @@ function bindMoves(viewport,{signal,items,begin,finish,drop,formatTime,defaultMi
     const head=viewport.querySelector(".wc-head");
     if(!body?.height||!head)return null;
     return {columns,viewport:viewport.getBoundingClientRect(),head:head.getBoundingClientRect(),
-      bodyTop:body.top+viewport.scrollTop,dayHeight:body.height,
+      bodyTop:body.top+viewport.scrollTop,dayHeight:body.height,scrollLeft:viewport.scrollLeft,
       maxScroll:Math.max(0,viewport.scrollHeight-viewport.clientHeight)};
+  }
+
+  function geometry(g){
+    // ScrollTop is already accounted for when mapping the pointer to minutes.
+    // Horizontal scrolling moves the measured column boundaries in client space.
+    if(!g.geometry || g.geometry.scrollLeft!==viewport.scrollLeft)g.geometry=measure(g);
+    return g.geometry;
   }
 
   function groupMembers(g){
@@ -108,13 +129,21 @@ function bindMoves(viewport,{signal,items,begin,finish,drop,formatTime,defaultMi
     }
   }
 
-  function targetAt(g){
-    const m=g.geometry||(g.geometry=measure(g));
+  function targetAt(g,releasing=false){
+    const m=geometry(g);
     if(!m||g.y<m.viewport.top||g.y>=m.viewport.bottom||g.x<m.viewport.left||g.x>=m.viewport.right)return null;
     // A vertical resize stays in its day even if the pointer drifts sideways.
-    const column=g.resizeEdge ? m.columns.find(c=>c.lane===g.cell) : m.columns.find(c=>g.x>=c.left&&g.x<c.right);
+    let column=g.resizeEdge ? m.columns.find(c=>c.lane===g.cell) : m.columns.find(c=>g.x>=c.left&&g.x<c.right);
     if(!column)return null;
     const allDay=g.y<m.head.bottom;
+    if(g.timedMove && !allDay){
+      const previous=m.columns.find(c=>c.lane===(g.shown?.cell||g.cell));
+      if(previous && previous!==column){
+        const margin=Math.min(DAY_MARGIN_PX,(column.right-column.left)/4);
+        const x=releasing && g.shown && Math.abs(g.x-g.shown.x)<=Math.min(RELEASE_MARGIN_PX,margin/2)?g.shown.x:g.x;
+        if(x>=previous.left-margin && x<previous.right+margin)column=previous;
+      }
+    }
     if((g.resizeEdge||g.block)&&allDay)return null;
     const cell=allDay?column.all:column.lane;
     if(!cell)return null;
@@ -147,8 +176,22 @@ function bindMoves(viewport,{signal,items,begin,finish,drop,formatTime,defaultMi
     if(allDay===g.allDay){
       delta=dayDelta;
       if(!allDay){
-        const original=(g.at-g.base)/MINUTE;
-        delta+=snappedStart(original,g.duration,minute-g.origin,g.preferEnd)-original;
+        const original=(g.at-g.base)/MINUTE,travel=minute-g.origin,raw=original+travel;
+        const scale=m.dayHeight/DAY;
+        const drift=Math.abs(travel)*scale;
+        const horizontal=!g.leftOriginalTime && Math.abs(g.x-g.startX)>=5 && drift<=SNAP_MARGIN_PX;
+        // An off-grid timestamp is a valid return destination after a detour.
+        // Leave room to intentionally move onto the nearest real grid line.
+        const pickupGap=Math.min(Math.abs(quarter(original)-original),
+          Math.abs(quarter(original+g.duration)-original-g.duration));
+        const atPickup=g.leftOriginalTime && drift<=Math.min(RELEASE_MARGIN_PX,pickupGap*scale/3);
+        const candidate=horizontal||atPickup?original:snappedStart(original,g.duration,travel,g.preferEnd);
+        const start=heldStart(raw,candidate,g.shown,scale,releasing,atPickup);
+        delta+=start-original;
+        if(!releasing){
+          g.shown={raw,start,cell,x:g.x};
+          if(start!==original)g.leftOriginalTime=true;
+        }
       }
       drawDelta=delta;
     }else{
@@ -162,8 +205,14 @@ function bindMoves(viewport,{signal,items,begin,finish,drop,formatTime,defaultMi
 
   function paint(g,target=targetAt(g)){
     if(g.group){paintGroup(g,target);return;}
-    if(!target){g.preview.remove();g.overlaps?.clear();return;}
+    if(!target){g.shown=null;g.preview.remove();g.overlaps?.clear();return;}
     const {cell,base,delta,drawDelta,allDay,minutes}=target;
+    if(allDay)g.shown=null;
+    if(g.footprint && g.lastAllDay!==allDay){
+      g.preview.style.left=allDay?"":g.footprint.left+"%";
+      g.preview.style.width=allDay?"":g.footprint.width+"%";
+      g.preview.style.right=allDay?"":"auto";
+    }
     if(!allDay){
       const raw=(g.at-base)/MINUTE+drawDelta;
       const top=clamp(raw,0,DAY),bottom=clamp(raw+(target.drawMinutes??minutes),top,DAY);
@@ -189,7 +238,7 @@ function bindMoves(viewport,{signal,items,begin,finish,drop,formatTime,defaultMi
     if(!g?.active||g.frame)return;
     g.frame=win.requestAnimationFrame(time=>{
       g.frame=0;
-      const m=g.geometry||(g.geometry=measure(g));
+      const m=geometry(g);
       if(!m)return;
       const elapsed=clamp(time-(g.lastFrame||time-16),4,32);g.lastFrame=time;
       const inside=g.moved&&g.x>=m.viewport.left&&g.x<m.viewport.right&&g.y>=m.head.bottom&&g.y<m.viewport.bottom;
@@ -293,7 +342,13 @@ function bindMoves(viewport,{signal,items,begin,finish,drop,formatTime,defaultMi
     const resizeEdge=allDay?null:e.target.closest(".wc-task-edge")?.dataset.edge;
     const bounds=button.getBoundingClientRect?.();
     const preferEnd=bounds?.height>0?e.clientY>bounds.top+bounds.height/2:origin>(at-base)/MINUTE+duration/2;
-    const g=drag={button,entry,title:block?block.label:record.title,block,cell,allDay,at,base,duration,origin,preferEnd,resizeEdge,group,
+    const timedMove=!allDay && !group && !block && !resizeEdge;
+    // The preview is a direct child of the day even when the source is deeply
+    // nested. Percentages preserve its lane when the destination day is narrower.
+    const inset=cell.clientLeft||0,innerWidth=rect.width-inset;
+    const footprint=timedMove && bounds?.width>0 && innerWidth>0?
+      {left:100*(bounds.left-rect.left-inset)/innerWidth,width:100*bounds.width/innerWidth}:null;
+    const g=drag={button,entry,title:block?block.label:record.title,block,cell,allDay,at,base,duration,origin,preferEnd,resizeEdge,group,timedMove,footprint,
       estimate:record&&defaultMinutes?.(record)||30,id:e.pointerId,
       x:e.clientX,y:e.clientY,startX:e.clientX,startY:e.clientY,touch:e.pointerType==="touch",active:false,
       holdTimer:0,edge:0,edgeTimer:0,frame:0,moved:false,listeners,preview,label};
@@ -320,7 +375,7 @@ function bindMoves(viewport,{signal,items,begin,finish,drop,formatTime,defaultMi
       g.x=ev.clientX;g.y=ev.clientY;
       // Platforms can coalesce a quick move and release without a pointermove.
       if(!g.active&&(!g.touch||g.resizeEdge)&&Math.hypot(g.x-g.startX,g.y-g.startY)>=5)activate(g);
-      const target=g.active&&targetAt(g);
+      const target=g.active&&targetAt(g,true);
       const movingTask=target&&!g.block&&!g.group&&(target.delta||target.allDay!==allDay||target.minutes!==duration);
       if(movingTask&&(record.recurrence?.repeatFlag||record.repeatFlag)){
         // Keep the intended slot visible until the user chooses the recurrence scope.
