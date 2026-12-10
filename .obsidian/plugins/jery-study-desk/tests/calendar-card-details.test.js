@@ -117,3 +117,37 @@ test("a draft stays editable when the phone renames or moves the same one-off",(
   assert.equal(sameEditableTask(completed,{...completed,title:"Phone"}),true);
   assert.equal(sameEditableTask(completed,{...completed,ticktickSnapshot:{completedTime:"next"}}),false);
 });
+
+test("an editor open through acknowledgement keeps newer mobile changes when saved offline after restart",async t=>{
+  const stable={id:"stable",title:"Keys",status:0,sortOrder:10};
+  const proposed={id:"new-local",title:"Map",status:0,sortOrder:11};
+  const original={...base,checklist:[stable]};
+  const normalized={...proposed,id:"new-server",sortOrder:42,timeZone:"Europe/Moscow"};
+  let latest=original;
+  const writes=[];
+  const remote=async (op,req)=>{
+    if(op==="inspect")return {...latest,version:"current",status:0};
+    writes.push(req.checklist);
+    return {operation:op,id:base.id,pid:base.pid,checklist:writes.length===1?[stable,normalized]:req.checklist,
+      checklistAliases:writes.length===1?{[proposed.id]:normalized.id}:{}};
+  };
+  const box=queue(t,remote);
+  box.enqueue("update",{...base,checklist:[stable,proposed],base:original});
+  const oldForm=projectCalendar(week,{id:original},box.list()).tasks.id;
+  box.start();await box.flush();
+  const confirmed=projectCalendar(week,{id:original},box.list()).tasks.id;
+  assert.deepEqual(confirmed.checklist,[stable,normalized]);
+  box.acknowledge(box.list().map(e=>e.key));
+  box.stop();
+
+  const reopened=new CalendarOutbox({},{path:box.file,remote,sendImmediately:()=>false});
+  t.after(()=>reopened.stop());
+  latest={...base,checklist:[{...stable,title:"Spare keys"},{...normalized,title:"Phone name"}]};
+  reopened.enqueue("update",{...base,base:oldForm,checklist:oldForm.checklist.map(item=>
+    item.id===proposed.id?{...item,status:1}:item)});
+  const expected=[latest.checklist[0],{...latest.checklist[1],status:1}];
+  assert.deepEqual(projectCalendar(week,{id:latest},reopened.list()).tasks.id.checklist,expected);
+  reopened.start();await reopened.flush();
+  assert.deepEqual(writes[1],expected);
+
+});

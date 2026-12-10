@@ -12,6 +12,7 @@ import uuid
 
 from dateutil.rrule import rrulestr
 
+from .calendar_checklist import accepted_items, visual_items, wire_items
 from .calendar_edit import form, locate, verified_result, version
 from .task_cards import calendar_record
 
@@ -103,7 +104,7 @@ def spec(row, tz):
     result.update(tags=sorted(row.get("tags") or []), columnId=row.get("columnId") or "",
                   timeZone=row.get("timeZone") or str(tz), sortOrder=row.get("sortOrder"),
                   repeatFrom=str(row["repeatFrom"]) if row.get("repeatFrom") is not None and row.get("repeatFlag") else "")
-    result.update(kind=row.get("kind") or "TEXT", items=row.get("items") or [],
+    result.update(kind=row.get("kind") or "TEXT", items=visual_items(row.get("items") or []),
                   checklistContent=(row.get("content") or "") if row.get("kind") == "CHECKLIST" else "")
     result["reminders"] = sorted(result["reminders"])
     return result
@@ -564,44 +565,14 @@ def stage(entry, request_id, role, read, save):
     save()
 
 
-def checklist_values(items, cloned):
-    values = []
-    for item in items:
-        clean = {key:value for key,value in item.items() if value is not None}
-        if cloned:
-            clean.pop("id", None)
-        for key in ("completedTime","startDate"):
-            if clean.get(key):
-                clean[key] = moment(clean[key], timezone.utc).isoformat()
-        clean.setdefault("status",0)
-        clean.setdefault("isAllDay",False)
-        values.append(clean)
-    return values
-
-
-def checklist_matches(actual, wanted, cloned=False):
-    observed = checklist_values(actual, cloned)
-    expected = checklist_values(wanted, cloned)
-    if len(observed) != len(expected):
-        return False
-    for row, item in zip(observed, expected):
-        # TickTick supplies these when a newly created item omits them.
-        for key in ("id", "timeZone", "sortOrder"):
-            if key not in item:
-                row.pop(key, None)
-        if row != item:
-            return False
-    return True
-
-
-def field_changes(row, wanted, cloned=False):
+def field_changes(row, wanted, cloned=False, known_ids=None):
     current = spec(row, ZoneInfo(wanted["timeZone"]))
     args = []
     for key, flag in KEY_FLAGS.items():
         value = wanted[key]
         if current[key] == value and not (key == "timeZone" and cloned and not row.get("timeZone")):
             continue
-        if key == "items" and checklist_matches(current[key], value, cloned):
+        if key == "items" and accepted_items(current[key], value, [] if cloned else known_ids) is not None:
             continue
         if key == "columnId" and (row["projectId"] != wanted["pid"] or value is None):
             continue
@@ -612,7 +583,7 @@ def field_changes(row, wanted, cloned=False):
         if key == "body" and wanted["kind"] == "CHECKLIST":
             flag = "--desc"
         if key == "items":
-            value = json.dumps(value,ensure_ascii=False,separators=(",",":"))
+            value = json.dumps(wire_items(value),ensure_ascii=False,separators=(",",":"))
         if key in ("tags","reminders"):
             value = ",".join(value)
         if key in ("start","end") and value is None:
@@ -633,13 +604,13 @@ def apply_part(entry, read, save):
     if row["projectId"] not in (src,dest) or row.get("status") != 0 or row.get("deleted"):
         raise ValueError("The task changed in TickTick. Check the series.")
     cloned = bool(entry.get("stageId"))
-    args = field_changes(row, wanted, cloned)
+    args = field_changes(row, wanted, cloned, entry.get("knownChecklistIds"))
     if args:
         if entry.get("done") or version(row) != entry["beforeVersion"]:
             raise ValueError("The task changed in TickTick. Check the series fields.")
         read("task", "update", rid, "--project", row["projectId"], *args)
         row = locate(read, rid, src, dest)
-        if field_changes(row, wanted, cloned):
+        if field_changes(row, wanted, cloned, entry.get("knownChecklistIds")):
             raise RuntimeError("TickTick has not confirmed the series segment fields yet.")
         entry["beforeVersion"] = version(row)
         save()
@@ -649,7 +620,7 @@ def apply_part(entry, read, save):
         read("task", "move", "--from", src, "--to", dest, "--task", rid)
         row = locate(read, rid, dest, src)
     if (row["projectId"] != dest or row.get("deleted") or row.get("status") != 0
-            or field_changes(row, wanted, cloned)):
+            or field_changes(row, wanted, cloned, entry.get("knownChecklistIds"))):
         raise RuntimeError("TickTick has not confirmed the series segment yet.")
     entry["done"] = True
     entry["verified"] = verified_result(row, "series-edit")
@@ -688,6 +659,8 @@ def edit_series(req, read, tz, store):
         state["parts"]["original"].update(id=row["id"], sourcePid=row["projectId"], beforeVersion=version(row))
         checkpoint(path, state)
     parts = state["parts"]
+    source_items = state["source"].get("items") or []
+    parts["original"]["knownChecklistIds"] = [item["id"] for item in source_items if item.get("id")]
     # Older in-flight TEXT splits predate checklist field verification.
     for entry in parts.values():
         if "kind" not in entry["wanted"]:
@@ -699,13 +672,14 @@ def edit_series(req, read, tz, store):
         original_entry = parts["original"]
         original = locate(read, req["id"], req["pid"], original_entry["wanted"]["pid"])
         if state.get("started") is False:
-            if original != state["source"]:
+            if (dict(original, items=visual_items(original.get("items") or [])) !=
+                    dict(state["source"], items=visual_items(source_items))):
                 raise RuntimeError("The source changed before the first write. Retrying the selection.")
             # A previously staged request must retain its exact plan and marker IDs.
             state["started"] = True
             save()
         if (original.get("deleted") or original.get("status") != 0 or
-                version(original) != original_entry["beforeVersion"] and field_changes(original, original_entry["wanted"])):
+                version(original) != original_entry["beforeVersion"] and field_changes(original, original_entry["wanted"], known_ids=original_entry["knownChecklistIds"])):
             raise ValueError("The task changed in TickTick. Check the original series.")
         # Confirm each replacement before shortening the source. If the service
         # stops responding here the original schedule is still intact.

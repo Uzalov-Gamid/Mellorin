@@ -10,15 +10,22 @@ import subprocess
 import uuid
 
 from .local_settings import local_path
+from .calendar_checklist import accepted_items, same_before, visual_items, wire_items
 
 STORE = local_path("paths.calendarReceipts", "JERY/dashboard/.local/calendar")
 FIELDS = ("id","projectId","etag","modifiedTime","title","startDate","dueDate","isAllDay",
           "priority","status","reminders","repeatFlag","content","desc","items","parentId","childIds")
 
 
-def version(row):
+def version(row, *, canonical=True):
+    if canonical and row.get("items"):
+        row = dict(row, items=visual_items(row["items"]))
     data = [row.get(k) for k in FIELDS]
     return hashlib.sha256(json.dumps(data,sort_keys=True).encode()).hexdigest()
+
+
+def version_matches(row, expected):
+    return expected == version(row) or bool(row.get("items")) and expected == version(row, canonical=False)
 
 
 def stamp(value, tz):
@@ -29,7 +36,7 @@ def stamp(value, tz):
 
 def card_details(row):
     return dict(tags=sorted(row.get("tags") or []), columnId=row.get("columnId") or "",
-                checklist=row.get("items") or [])
+                checklist=visual_items(row.get("items") or []))
 
 
 def repeat_basis(row):
@@ -64,19 +71,25 @@ def validate_card_details(req, row=None):
                 any(not isinstance(i, dict) or not isinstance(i.get("title"), str) or
                     not i["title"].strip() or i.get("status", 0) not in (0, 1) for i in items)):
             raise ValueError("Invalid task checklist.")
+        ids = [item["id"] for item in items if item.get("id")]
+        if any(not isinstance(item_id, str) for item_id in ids) or len(set(ids)) != len(ids):
+            raise ValueError("Invalid task checklist item identities.")
         if row and row.get("kind") != "CHECKLIST" and row.get("desc"):
             raise ValueError("Conflict: this task has a separate TickTick description. Keep its original type.")
     if row:
         current = card_details(row)
         for key, previous in req.get("detailsBefore", {}).items():
+            if key == "checklist" and key in req:
+                if same_before(current[key], previous) or same_before(current[key], wire_items(req[key])):
+                    continue
+                raise ValueError("Conflict: the task details changed in TickTick.")
             if key in req and current.get(key) != previous and current.get(key) != req[key]:
                 raise ValueError("Conflict: the task details changed in TickTick.")
 
 
-def card_details_match(row, req):
-    from .calendar_series import checklist_matches
+def card_details_match(row, req, known_ids=None):
     if "checklist" in req:
-        if row.get("kind") != "CHECKLIST" or not checklist_matches(row.get("items") or [], req["checklist"]):
+        if row.get("kind") != "CHECKLIST" or accepted_items(row.get("items") or [], req["checklist"], known_ids) is None:
             return False
     return (("tags" not in req or sorted(row.get("tags") or []) == sorted(req["tags"])) and
             ("columnId" not in req or (row.get("columnId") or "") == req["columnId"]))
@@ -100,9 +113,9 @@ def write_json(path, value):
     tmp.replace(path)
 
 
-def matches(row, op, req, tz):
+def matches(row, op, req, tz, known_ids=None):
     current = form(row, tz)
-    if op in ("create", "update") and not card_details_match(row, req):
+    if op in ("create", "update") and not card_details_match(row, req, known_ids):
         return False
     if op == "create" and current["kind"] != ("CHECKLIST" if "checklist" in req else req.get("kind") or "TEXT"):
         return False
@@ -242,10 +255,10 @@ def check_edit_state(row, op, req):
         raise ValueError("Task history changed in TickTick. Review the entry again.")
 
 
-def finish_fields(read, row, op, req, tz):
+def finish_fields(read, row, op, req, tz, known_ids=None):
     """Field update precedes the project move. The same receipt resumes either step."""
     check_edit_state(row, op, req)
-    if not matches(row, op, req, tz):
+    if not matches(row, op, req, tz, known_ids):
         raise ValueError("TickTick returned different values. Refresh the snapshot before retrying.")
     target = req.get("targetPid") if op == "update" else None
     if target and row["projectId"] != target:
@@ -256,9 +269,12 @@ def finish_fields(read, row, op, req, tz):
         read("task", "move", "--from", row["projectId"], "--to", target, "--task", row["id"])
         row = locate(read, row["id"], target, req["pid"])
         check_edit_state(row, op, req)
-        if row["projectId"] != target or not matches(row, op, req, tz):
+        if row["projectId"] != target or not matches(row, op, req, tz, known_ids):
             raise ValueError("TickTick has not confirmed the move to the list yet.")
-    return verified_result(row, op)
+    result = verified_result(row, op)
+    if "checklist" in req:
+        result.update(accepted_items(row.get("items") or [], req["checklist"], known_ids))
+    return result
 
 
 def delete_children(row, project):
@@ -443,6 +459,8 @@ def create_list_item(req, read, tz):
                            repeatFlag=req.get("repeatFlag") or "", repeatFrom=req.get("repeatFrom"),
                            priority=req["priority"], startDate=start, dueDate=end, reminders=reminders,
                            isAllDay=bool(start and req["allDay"]), timeZone=str(task_zone)), task_zone)
+        if checklist:
+            wanted["items"] = req["checklist"]
         if req.get("restoredFrom"):
             for key in ("estimatedDuration", "estimatedPomo", "sortOrder"):
                 if req.get(key) is not None:
@@ -466,6 +484,9 @@ def create_list_item(req, read, tz):
         raise ValueError(prefix + detail) from exc
     result = {k:v for k,v in part["verified"].items() if k != "record"}
     result["operation"] = "create"
+    if "checklist" in req:
+        raw = part["verified"]["record"]["ticktickSnapshot"]
+        result.update(accepted_items(raw.get("items") or [], req["checklist"], []))
     checkpoint(receipt, {"fingerprint":fingerprint, "result":result})
     return result
 
@@ -525,10 +546,16 @@ def calendar_edit(op, req, read, cli, tz):
         if op in ("delete", "check-delete"):
             return delete_task(op, req, read, cli, receipt, fingerprint)
         row=None
+        known_ids = None
+        if op == "create":
+            known_ids = []
+        elif "checklist" in req.get("detailsBefore", {}):
+            known_ids = [item["id"] for item in req["detailsBefore"]["checklist"] if item.get("id")]
         if receipt.exists():
             saved=json.loads(receipt.read_text())
             if not saved.get("pending"):
                 return saved
+            known_ids = saved.get("knownChecklistIds", known_ids)
             retry_unchanged=False
             if (saved.get("op") == op and saved.get("pid") == pid
                     and saved.get("fingerprint",fingerprint) == fingerprint
@@ -537,17 +564,17 @@ def calendar_edit(op, req, read, cli, tz):
                 verified = None
                 if op == "create" and not rid:
                     found = read("task","search",req["title"].strip(),"--projects",pid,"--status","0")
-                    candidates = [t for t in found if matches(t,op,req,tz)]
+                    candidates = [t for t in found if matches(t,op,req,tz,known_ids)]
                     confirmed = len(candidates) == 1
                     rid = candidates[0]["id"] if confirmed else None
                     if confirmed:
                         verified = locate(read, rid, pid)
-                        confirmed = verified["projectId"] == pid and matches(verified, op, req, tz)
+                        confirmed = verified["projectId"] == pid and matches(verified, op, req, tz, known_ids)
                 else:
                     current=locate(read,rid,pid,req.get("targetPid"))
                     verified=current
                     check_edit_state(current, op, req)
-                    confirmed = matches(current,op,req,tz)
+                    confirmed = matches(current,op,req,tz,known_ids)
                     if ("history" in req and req.get("targetPid") and current["projectId"]==pid
                             and saved.get("beforeVersion")!=version(current)):
                         raise ValueError("Task history changed in TickTick. Check the list again.")
@@ -559,12 +586,12 @@ def calendar_edit(op, req, read, cli, tz):
                         # matches. A competing edit or an ambiguous create/delete
                         # must remain visible for reconciliation.
                         retry_unchanged=(saved.get("fingerprint")==fingerprint
-                                         and saved.get("beforeVersion")==version(current)
+                                         and version_matches(current, saved.get("beforeVersion"))
                                          and (op=="move" or current["projectId"]==pid))
                         if retry_unchanged:
                             row=current
                 if confirmed:
-                    result = (finish_fields(read,verified,op,req,tz) if verified is not None
+                    result = (finish_fields(read,verified,op,req,tz,known_ids) if verified is not None
                               else {"id":rid,"operation":op})
                     write_json(receipt,result)
                     return result
@@ -612,7 +639,7 @@ def calendar_edit(op, req, read, cli, tz):
             result=verified_result(verified,op)
             write_json(receipt,result)
             return result
-        if row and req.get("version")!=version(row):
+        if row and not version_matches(row, req.get("version")):
             raise ValueError("The task changed in TickTick. Reopen the editor.")
         if row and row.get("repeatFlag") and req.get("series") is not True:
             raise ValueError("Choose an action for the entire series.")
@@ -638,7 +665,7 @@ def calendar_edit(op, req, read, cli, tz):
             elif req["body"] != old.get("body", ""):
                 args += ["--desc" if row and row.get("kind") == "CHECKLIST" else "--content", req["body"]]
             if "checklist" in req and (converting or req["checklist"] != old["checklist"]):
-                args += ["--items", json.dumps(req["checklist"], ensure_ascii=False)]
+                args += ["--items", json.dumps(wire_items(req["checklist"]), ensure_ascii=False)]
             if "tags" in req and sorted(req["tags"]) != old["tags"]:
                 args += ["--tags", ",".join(req["tags"])]
             if "columnId" in req and req["columnId"] != old["columnId"]:
@@ -677,6 +704,9 @@ def calendar_edit(op, req, read, cli, tz):
         pending=dict(pending=True,op=op,pid=pid,id=row["id"] if row else None,fingerprint=fingerprint)
         if row:
             pending["beforeVersion"]=version(row)
+            if "checklist" in req:
+                known_ids = [item["id"] for item in row.get("items") or [] if item.get("id")]
+                pending["knownChecklistIds"] = known_ids
         write_json(receipt,pending)
         if not fields_done:
             response=read(*args)
@@ -684,6 +714,6 @@ def calendar_edit(op, req, read, cli, tz):
             if not row:
                 write_json(receipt,dict(pending,id=rid))
             row=locate(read,rid,pid,req.get("targetPid"))
-        result=finish_fields(read,row,op,req,tz)
+        result=finish_fields(read,row,op,req,tz,known_ids)
         write_json(receipt,result)
         return result

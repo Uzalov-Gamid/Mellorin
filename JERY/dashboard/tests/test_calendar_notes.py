@@ -17,7 +17,8 @@ class CalendarNotes(unittest.TestCase):
         def matches(items):
             return calendar.card_details_match({"kind": "CHECKLIST", "items": items}, {"checklist": desired})
         self.assertTrue(matches(saved))
-        self.assertFalse(matches(list(reversed(saved))))
+        self.assertTrue(matches(list(reversed(saved))))  # Transport sequence changed, visible order did not.
+        self.assertFalse(matches([dict(saved[0], sortOrder=2), saved[1]]))
         self.assertFalse(matches([saved[0], dict(saved[1], id="different")]))
         self.assertFalse(matches([dict(saved[0], status=1), saved[1]]))
 

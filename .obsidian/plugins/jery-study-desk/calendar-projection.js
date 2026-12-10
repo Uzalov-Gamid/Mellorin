@@ -1,4 +1,4 @@
-const {detailKeys,detailEqual,applyDetails,repeatBasis}=require("./calendar-details");
+const {detailKeys,detailValue,detailEqual,mergeChecklist,applyDetails,repeatBasis}=require("./calendar-details");
 // The snapshot remains the server's baseline. Replaying absolute targets also works
 // when a snapshot arrives halfway through a chain of edits to the same task.
 const {metadataApplied,projectedMetadata,hasTaskDate}=require("./calendar-bulk-extra");
@@ -89,7 +89,8 @@ function groups(entries){
 // The editor submits a full form. Only changed fields belong to this device.
 // Keep a newer phone edit visible even while the local change is queued.
 function updatePatch(entry,record){
-  const {req,wire}=entry,base=req.base,desired=wire||req;
+  const {req,wire}=entry,base=req.base;
+  const desired=entry.confirmedChecklist?{...(wire||req),checklist:entry.confirmedChecklist}:wire||req;
   if(entry.op!=="update")return desired;
   if(!base)return {...desired,pid:desired.targetPid||desired.pid};
   const patch={};
@@ -107,6 +108,9 @@ function updatePatch(entry,record){
   for(const key of ["title","body","priority","repeatFlag","reminders","timeZone","repeatFrom",...detailKeys]){
     if(!own(desired,key))continue;
     if(!own(base,key)||!equal(req,base,key)||wire&&record&&equal(record,base,key,true))patch[key]=desired[key];
+  }
+  if(record && !wire && patch.checklist && Array.isArray(base.checklist)){
+    patch.checklist=mergeChecklist(detailValue(base,"checklist"),detailValue(req,"checklist"),detailValue(record,"checklist"));
   }
   const scheduleEqual=(left,right)=>left.allDay===right.allDay&&
     Object.is(first(left),first(right))&&Object.is(last(left),last(right));

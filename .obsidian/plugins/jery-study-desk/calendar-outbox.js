@@ -2,7 +2,7 @@
 const fs = require("fs");
 const path = require("path");
 const os = require("os");
-const {completedEditHistory,detailKeys,detailValue,detailEqual,repeatBasis}=require("./calendar-details");
+const {visualChecklist,mergeChecklist,completedEditHistory,detailKeys,detailValue,detailEqual,repeatBasis}=require("./calendar-details");
 const {arrangeStamp,shiftOccurrence} = require("./calendar-projection");
 const {createHash, randomUUID} = require("crypto");
 
@@ -164,24 +164,18 @@ function mergeDetail(field, before, desired, current) {
     const retained=current.filter(tag=>!before.includes(tag) || desired.includes(tag));
     return [...new Set([...retained,...desired.filter(tag=>!before.includes(tag))])];
   }
-  if(field!=="checklist" || ![before,desired,current].every(list=>list.every(item=>item.id) &&
-      new Set(list.map(item=>item.id)).size===list.length))return desired;
-  const byId=list=>new Map(list.map(item=>[item.id,item]));
-  const original=byId(before),local=byId(desired),remote=byId(current),merged=new Map();
-  for(const item of desired){
-    const base=original.get(item.id),live=remote.get(item.id);
-    if(!base){merged.set(item.id,{...live,...item});continue;}
-    const touched=Object.keys(item).filter(key=>JSON.stringify(item[key])!==JSON.stringify(base[key]));
-    if(!live && !touched.length)continue;
-    const value={...(live||item)};
-    for(const key of touched)value[key]=item[key];
-    merged.set(item.id,value);
+  return field==="checklist"?mergeChecklist(before,desired,current):desired;
+}
+
+// A form in another window may still hold the provisional item IDs after
+// the receipt itself has been acknowledged and removed from the queue.
+function remapChecklistRequest(req,aliases){
+  if(!aliases)return;
+  const remap=items=>items.map(item=>Object.hasOwn(aliases,item.id)?{...item,id:aliases[item.id]}:item);
+  for(const row of [req,req.base,req.baseTask,req.changes]){
+    if(Array.isArray(row?.checklist))row.checklist=remap(row.checklist);
+    if(Array.isArray(row?.ticktickSnapshot?.items))row.ticktickSnapshot.items=remap(row.ticktickSnapshot.items);
   }
-  for(const item of current)if(!original.has(item.id)&&!local.has(item.id))merged.set(item.id,item);
-  const oldOrder=before.filter(item=>local.has(item.id)).map(item=>item.id);
-  const newOrder=desired.filter(item=>original.has(item.id)).map(item=>item.id);
-  const ordered=JSON.stringify(oldOrder)===JSON.stringify(newOrder)?[...current,...desired]:[...desired,...current];
-  return [...new Set(ordered.map(item=>item.id))].filter(id=>merged.has(id)).map(id=>merged.get(id));
 }
 
 function splitIds(entry) {
@@ -558,6 +552,7 @@ class CalendarOutbox {
     }
     const remoteId = state.aliases[req.id];
     const id = remoteId || req.id;
+    remapChecklistRequest(req,state.checklistAliases?.[id]);
     if (state.entries.some(e=>e.op==="series-edit" && splitIds(e).has(id)))
       throw Error("Series change saved. You can edit it again after syncing.");
     const entry = {key, op, req, status: op === "occurrence-move" ? "local" : "pending",
@@ -647,7 +642,7 @@ class CalendarOutbox {
         // before it ever showed the intermediate split version.
         const rescheduled=item.op==="move" || item.req.action?.arrangeDay || item.op==="unschedule" || item.op==="update" && includesField(item.req,"schedule") &&
           (!item.req.base || !sameField(item.req,item.req.base,"schedule"));
-        if(rescheduled || state.seriesRows?.[id] || this.confirmedRanges.has(id)){
+        if(rescheduled || item.confirmedChecklist || state.seriesRows?.[id] || this.confirmedRanges.has(id)){
           const row=tasks?.[id],snapshotTime=Date.parse(updated);
           if(row?.version){
             const confirmedAt=item.sentAt||Date.now();
@@ -1264,7 +1259,18 @@ class CalendarOutbox {
                   state.aliases[item.req.id]===result.id))item.remoteId=result.id;
             }
           }
-        },entry.op==="create" || entry.op==="board" || entry.op==="series-edit" || result.pid && result.pid!==(wire.targetPid||wire.pid) ? "data" : "status");
+          if(Array.isArray(result.checklist)){
+            e.confirmedChecklist=visualChecklist(result.checklist);
+            if(result.checklistAliases && Object.keys(result.checklistAliases).length){
+              state.checklistAliases ||= {};
+              const aliases=Object.assign(state.checklistAliases[result.id] ||= {},result.checklistAliases);
+              for(const next of state.entries){
+                const id=next.remoteId||state.aliases[next.req.id]||next.req.id;
+                if(id===result.id && next!==e && next.status!=="sent" && !next.wire)remapChecklistRequest(next.req,aliases);
+              }
+            }
+          }
+        },Array.isArray(result.checklist) || entry.op==="create" || entry.op==="board" || entry.op==="series-edit" || result.pid && result.pid!==(wire.targetPid||wire.pid) ? "data" : "status");
         sent = true;
       } catch (error) {
         if(error.remoteDeleted && !entry.wire){

@@ -9,6 +9,7 @@ from urllib.parse import urlencode
 from zoneinfo import ZoneInfo
 
 from .calendar_edit import version
+from .calendar_checklist import visual_items
 
 from .local_settings import VAULT, ZONE
 PRIORITIES = {1: 'Low priority', 3: 'Medium priority', 5: 'High priority'}
@@ -79,12 +80,13 @@ def mark_desktop_list_differences(index, projects):
 
 
 def calendar_record(row, projects, children=()):
+    items = visual_items(row.get("items") or [])
     record = dict(id=row['id'], pid=row['projectId'], title=row['title'], listColor=row.get('listColor', ''),
             project=projects.get(row['projectId'], 'Inbox'), schedule=schedule(row),
             start=row.get('startDate') or row.get('dueDate'),end=row.get('dueDate'),parent=row.get('parentId'),
             priority=row.get('priority') or 0, priorityLabel=PRIORITIES.get(row.get('priority'), ''),
             status=row.get('status', 0), body=row.get('content') or row.get('desc') or '',
-            items=[{'title': item['title'], 'done': item.get('status') in (1, 2)} for item in row.get('items') or []],
+            items=[{'title': item['title'], 'done': item.get('status') in (1, 2)} for item in items],
             editBody=(row.get('desc') if row.get('kind')=='CHECKLIST' else row.get('content')) or '',
             reminders=row.get('reminders') or [],repeatFlag=row.get('repeatFlag') or '',kind=row.get('kind'),
             children=len(set(children).union(row.get('childIds') or [])),version=version(row), modifiedTime=row.get("modifiedTime"),
@@ -92,6 +94,8 @@ def calendar_record(row, projects, children=()):
             # In particular, checklist IDs, time zones, and exception dates must round-trip.
             ticktickSnapshot={key: value for key, value in row.items() if key != 'listColor'},
             occurrences={})
+    if items or row.get("kind") == "CHECKLIST":
+        record["checklist"] = items
     if row.get('startDate') or row.get('dueDate'):
         record['allDay'] = bool(row.get('isAllDay'))
         if row.get('repeatFlag'):

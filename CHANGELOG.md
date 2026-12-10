@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Keep checklist edits attached to the same item when TickTick assigns it a new ID. A second offline edit can rename or complete the saved item without adding a copy.
 - Undo a drag on a single, non-recurring task to restore its original time, including minutes between grid lines.
 - Arrange Tasks shows open tasks without a date. Completing one there places it in All day on the local date of the click, including when it syncs later.
 - Limit a calendar block to its selected list to keep unrelated appointments outside it. Checklist creation accepts item identifiers and defaults supplied by TickTick.
