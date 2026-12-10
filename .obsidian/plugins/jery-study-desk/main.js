@@ -144,8 +144,8 @@ class TaskView extends ItemView {
   }
 }
 
-// Hour heights measured in TickTick for Mac at desktop size level 3 (Retina-independent).
-const HOUR_LEVELS=[36,40,44,48,52,56,64,72,84,96,112,128,144];
+// TickTick's Mac scale at desktop size level 3, plus one extra step for Mellorin.
+const HOUR_LEVELS=[36,40,44,48,52,56,64,72,84,96,112,128,144,152];
 const HOUR_HEIGHT=HOUR_LEVELS[2];
 function calendarHour(value){
   if(!(value>0)||!Number.isFinite(value))return HOUR_HEIGHT;

@@ -7,14 +7,15 @@ const vm = require("node:vm");
 const source = fs.readFileSync(require.resolve("../main.js"), "utf8");
 const emptyClass = class {};
 const obsidian = {Plugin:emptyClass, ItemView:emptyClass, MarkdownRenderChild:emptyClass, Modal:emptyClass};
-test("the day, five-day and week grids share native hour levels, including legacy zoom preferences", () => {
+test("the day, five-day and week grids allow one extra zoom step above the native scale", () => {
   const {Calendar, calendarHour} = vm.runInNewContext(source + "\n({Calendar:WeekCalendar,calendarHour})", {
     module:{}, require:id => id === "obsidian" ? obsidian : require(id)
   });
-  assert.equal(calendarHour(360), 144);
+  assert.equal(calendarHour(360), 152);
+  assert.equal(calendarHour(144), 144);
   assert.equal(calendarHour(10), 36);
   assert.equal(calendarHour(NaN), 44);
-  const levels = [36,40,44,48,52,56,64,72,84,96,112,128,144];
+  const levels = [36,40,44,48,52,56,64,72,84,96,112,128,144,152];
   for (const count of [1,5,7]) {
     const calendar = Object.create(Calendar.prototype);
     calendar.range = {mode:count === 7 ? "week" : "multi", count};
@@ -25,7 +26,7 @@ test("the day, five-day and week grids share native hour levels, including legac
       assert.equal(calendar.hour, expected);
     }
     calendar.stepZoom(1);
-    assert.equal(calendar.hour / 4, 36);
+    assert.equal(calendar.hour / 4, 38);
     for (const expected of levels.slice(0,-1).reverse()) {
       calendar.stepZoom(-1);
       assert.equal(calendar.hour, expected);
