@@ -51,6 +51,27 @@ test("half-hour frequency is shared by the timer, focus and reconnect; manual sy
   assert.deepEqual(calls.slice(3),["send","manual","verify"]);
 });
 
+test("manual and half-hour sync refresh visible history before reporting delivery or reconciliation failures",async()=>{
+  for(const mode of ["manual","half-hour"])for(const fail of ["retry","verify"]){
+    const calls=[],origin=mode==="manual"?"manual":"auto";
+    const view={panel:{offsetWidth:800},week:{days:[{date:"2030-01-07"}]},
+      async fromSnapshot(){calls.push("repaint");},
+      async loadRange(...args){calls.push(args);}};
+    const plugin=Object.assign(Object.create(Plugin.prototype),{
+      autoRefreshEnabled:true,calendarSyncMode:mode,calendarViews:new Set([view]),
+      calendarOutbox:{
+        async retry(){if(fail==="retry")throw Error("Unable to save queue");},
+        async reconcileSnapshot(){calls.push("verify");if(fail==="verify")throw Error("Unable to verify");}
+      },
+      async readModel(){return {tasks:{},week:{days:[{date:"2030-01-10"}]}};},
+      async refreshDashboard(source){calls.push(source);}
+    });
+    await assert.rejects(plugin.syncCalendar(origin),fail==="retry"?/Unable to save queue/:/Unable to verify/);
+    assert.deepEqual(calls,[origin,"verify","repaint",["2030-01-07",true,true]]);
+    assert.equal(plugin.syncingCalendar,null);
+  }
+});
+
 test("switching to manual during an automatic preflight keeps the move queued",async t=>{
   const root=fs.mkdtempSync(path.join(os.tmpdir(),"calendar-mode-change-"));
   const task={id:"saved",pid:"list",version:"v1",title:"Meeting",body:"",status:0,priority:0,

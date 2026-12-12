@@ -418,6 +418,24 @@ def valid_form_rule(rule):
     return True
 
 
+def missing_creation_list(part, error, read):
+    """Distinguish a missing destination from an offline or throttled client."""
+    pid = part["wanted"]["pid"]
+    if part.get("id") or part.get("stageId") or re.fullmatch(r"inbox\d+", pid):
+        return False
+    # A missing staging marker on its own is not evidence that the list is gone.
+    if not ((isinstance(error, subprocess.CalledProcessError) and is_http_404(error))
+            or (part.get("creating") and isinstance(error, RuntimeError))):
+        return False
+    try:
+        projects = read("project", "list")
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return False
+    return (isinstance(projects, list) and bool(projects)
+            and all(isinstance(p, dict) and isinstance(p.get("id"), str) and p["id"] and p["id"] != pid
+                    for p in projects))
+
+
 def create_list_item(req, read, tz):
     # The CLI accepts --kind on update. Reuse the same durable, identifiable
     # create used by series splits, so a lost response cannot create two notes.
@@ -493,6 +511,8 @@ def create_list_item(req, read, tz):
         known_id = part.get("id") or part.get("stageId")
         prefix = ("List item creation started. " + (f"TickTick ID {known_id}. " if known_id else "")
                   if known_id or part.get("creating") else "List item was not created. ")
+        if missing_creation_list(part, exc, read):
+            detail = "Conflict: the original list is unavailable in TickTick."
         raise ValueError(prefix + detail) from exc
     result = {k:v for k,v in part["verified"].items() if k != "record"}
     result["operation"] = "create"

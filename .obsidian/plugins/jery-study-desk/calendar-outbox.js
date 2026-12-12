@@ -149,11 +149,38 @@ function renewAbsoluteWrite(entry) {
 
 const staleFields=/^(?:The task changed in TickTick\. Reopen the editor\.|Задача изменилась в TickTick\. Открой редактор заново\.|Conflict: the task details changed in TickTick\.|Conflict: the recurrence base changed in TickTick\.)$/i;
 
+const missingList="Conflict: the original list is unavailable in TickTick.";
+
+// Only the backend's definite pre-write refusal permits retiring a wire request.
+// In particular, do not replay status changes or deletes against a replacement.
+function redirectRejectedCreate(state,entry,batch){
+  if(entry.op!=="create" || !entry.wire || entry.originalPid || entry.remoteId ||
+      entry.error!=="List item was not created. "+missingList)return false;
+  const {id,pid}=entry.req;
+  if(!id.startsWith("local-") || state.aliases[id] || entry.req.duplicateOf || entry.req.restoredFrom ||
+      entry.req.columnId || entry.req.repeatFlag || entry.wire.pid!==pid)return false;
+  const later=state.entries.slice(state.entries.indexOf(entry)+1).filter(e=>e.req.id===id);
+  if(later.some(e=>e.op!=="update" || !e.req.base || e.req.history || e.req.series || e.wire ||
+      e.status!=="pending" || e.remoteId || e.attempts || batch && !batch.has(e.key)))return false;
+  const moves=later.filter(e=>e.req.targetPid && e.req.targetPid!==e.req.pid);
+  if(moves.length!==1 || moves[0].req.pid!==pid)return false;
+  const target=moves[0].req.targetPid;
+  // Keep the local ID, later edits and original receipt. The new list needs a
+  // distinct backend request because the receipt fingerprints the entire wire.
+  entry.originalPid=pid;
+  entry.req={...entry.req,pid:target,request:randomUUID()};
+  delete entry.wire;
+  Object.assign(entry,{status:"pending",nextTry:0,attempts:0,error:""});
+  for(const item of later)if(item.req.pid===pid)item.req.pid=target;
+  return true;
+}
+
 function retryReceipt(entry, message) {
   if(!entry.wire)return false;
   if(entry.op==="delete" && entry.wire.id===entry.wire.confirmedId)
     return /previous change is awaiting confirmation|has not confirmed deletion|предыдущее изменение|не подтвердил удаление/i.test(message);
-  if(entry.op==="create")return /list item creation started|copy creation started|создание копии начато|previous change is awaiting confirmation/i.test(message);
+  if(entry.op==="create")return !message.endsWith(missingList) &&
+    /list item creation started|copy creation started|создание копии начато|previous change is awaiting confirmation/i.test(message);
   return entry.op==="series-edit" && /series split started|разделение серии начато/i.test(message);
 }
 
@@ -824,8 +851,23 @@ class CalendarOutbox {
 
   listItemNeedsRecovery(entry) {
     return entry.op==="create" && !entry.req.duplicateOf && !!entry.wire &&
-      (entry.req.kind==="NOTE" || Object.hasOwn(entry.req,"repeatFrom") || detailKeys.some(key=>Object.hasOwn(entry.req,key)) || entry.req.start==null && entry.req.end==null) &&
+      (/^List item creation started\./i.test(entry.error) || entry.req.kind==="NOTE" || Object.hasOwn(entry.req,"repeatFrom") ||
+       detailKeys.some(key=>Object.hasOwn(entry.req,key)) || entry.req.start==null && entry.req.end==null) &&
       !/List item was not created\./i.test(entry.error);
+  }
+
+  missingCreateList(entry) {
+    return entry.op==="create" && entry.status==="conflict" && entry.error?.endsWith(missingList);
+  }
+
+  retryOriginalList(key) {
+    this.change(state=>{
+      const entry=state.entries.find(e=>e.key===key);
+      if(!entry || !this.missingCreateList(entry))return false;
+      entry.status="pending";
+      entry.nextTry=0;
+      return true;
+    });
   }
 
   discard(key) {
@@ -891,6 +933,7 @@ class CalendarOutbox {
       let changed = false;
       for (const entry of state.entries) {
         if (key && entry.key !== key) continue;
+        if(this.missingCreateList(entry) && redirectRejectedCreate(state,entry)){changed=true;continue;}
         if (entry.status === "pending" || includeConflicts && entry.status === "conflict") {
           if(key && this.canRetryCompletedEdit(entry))entry.req.history=completedEditHistory(entry.req.baseTask);
           entry.status = "pending"; entry.nextTry = entry.undoUntil||0; changed = true;
@@ -1321,15 +1364,16 @@ class CalendarOutbox {
         }
         const terminal=/open in TickTick|series split started|открой в TickTick|разделение серии начато/i.test(message) || TERMINAL_ERROR.test(message) || LEGACY_TERMINAL.test(message) || /^(?:No original data|Нет исходных)/i.test(message);
         const completionConflict=terminal && ["complete","undo-complete"].includes(entry.req.action?.type);
-        modify(e => {
+        modify((e,state) => {
           e.attempts++;
           if (!canRebase(entry) || terminal) {
             e.error=message;
             e.status=terminal && !retryReceipt(e,message) ? "conflict" : "pending";
           }
+          if(this.missingCreateList(e) && redirectRejectedCreate(state,e,batch))return;
           const retryNow=!canRebase(entry) && canRebase(e);
           e.nextTry=retryNow ? 0 : Date.now()+Math.min(300000,5000*2**Math.min(6,e.attempts-1));
-        },completionConflict?"data":"status");
+        },completionConflict||message.endsWith(missingList)?"data":"status");
       }
     }
     if (sent && this.enabled) await this.onSynced();

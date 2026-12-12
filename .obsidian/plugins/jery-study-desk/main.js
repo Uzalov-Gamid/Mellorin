@@ -1478,6 +1478,17 @@ class WeekCalendar extends MarkdownRenderChild {
         if(e.status==="local")item.createEl("p",{text:"One occurrence moved locally."});
         if(!["local","conflict"].includes(e.status))continue;
         const actions=item.createDiv({cls:"wc-sync-actions"});
+        if(queue.missingCreateList(e)){
+          const uncertain=queue.listItemNeedsRecovery(e);
+          item.createEl("p",{text:uncertain
+            ?"Restore access to the original list to check whether TickTick created this task. Its saved changes are on hold."
+            :"Restore the original list to retry. An open draft with no status changes can be moved to another list."});
+          btn(actions,"Retry and sync now",async()=>{
+            queue.retryOriginalList(e.key);
+            await this.plugin.syncCalendar();
+          });
+          if(uncertain)continue;
+        }
         if(confirming===e.key){
           actions.createEl("p",{text:"Discard local changes to this task ("+queue.discardImpact(e.key).length+")?"});
           btn(actions,"Back",()=>{confirming=null;render();});
@@ -2473,20 +2484,30 @@ module.exports=class StudyPlugin extends Plugin {
     const run=async()=>{
       // An older read or send may still be in flight. Fetch the shared snapshot after this batch.
       if(this.refreshing)await this.refreshing.catch(()=>{});
-      if(this.calendarOutbox.worker)await this.calendarOutbox.worker;
-      if(!allowed())return;
-      await this.calendarOutbox.retry(undefined,false,allowed);
+      let deliveryError;
+      try{
+        if(this.calendarOutbox.worker)await this.calendarOutbox.worker;
+        if(!allowed())return;
+        await this.calendarOutbox.retry(undefined,false,allowed);
+      }catch(error){
+        // A failed journal write must not prevent incoming phone edits.
+        deliveryError=error;
+      }
       if(!allowed())return;
       await this.refreshDashboard(origin);
-      if(!allowed()||this.calendarSyncMode==="immediate")return;
-      const model=await this.readModel();
-      await this.calendarOutbox.reconcileSnapshot(model.tasks,model.updated,model.calendarPickers,true);
-      await Promise.all([...this.calendarViews||[]].map(async view=>{
-        if(!view.panel.offsetWidth||view.disposed)return;
-        await view.fromSnapshot();
-        const date=view.week?.days[0]?.date;
-        if(allowed() && !view.disposed && date<model.week?.days[0]?.date)await view.loadRange(date,true,true);
-      }));
+      if(allowed() && this.calendarSyncMode!=="immediate"){
+        const model=await this.readModel();
+        try{
+          await this.calendarOutbox.reconcileSnapshot(model.tasks,model.updated,model.calendarPickers,true);
+        }catch(error){deliveryError??=error;}
+        await Promise.all([...this.calendarViews||[]].map(async view=>{
+          if(!view.panel.offsetWidth||view.disposed)return;
+          await view.fromSnapshot();
+          const date=view.week?.days[0]?.date;
+          if(allowed() && !view.disposed && date<model.week?.days[0]?.date)await view.loadRange(date,true,true);
+        }));
+      }
+      if(deliveryError)throw deliveryError;
     };
     this.syncingCalendar=run().finally(()=>{this.syncingCalendar=null;});
     return this.syncingCalendar;

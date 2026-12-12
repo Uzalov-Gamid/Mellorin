@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Retry interrupted TickTick reads once. If rechecking past study activity fails, the calendar can still refresh using the same intervals verified earlier that day. Current data and permission errors still require a successful response.
+- Stop retrying creates in a missing TickTick list. A confirmed rejection can follow an explicit move to another list. Unconfirmed creates keep their original receipts for verification. Incoming changes still refresh if delivery fails.
+
 - Keep the selected time and day steady during small pointer movements when dragging a task. A task picked up inside a block keeps its width in the drag preview.
 - Automatic College blocks span their scheduled tasks and the breaks between them. A later commute no longer adds idle time after the last task.
 - Moving a scheduled task snaps its nearest edge to the quarter-hour grid and preserves its duration. A 20-minute task can now land with its end at 10:30 and its start at 10:10.

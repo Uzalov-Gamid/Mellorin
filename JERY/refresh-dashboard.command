@@ -41,23 +41,33 @@ DAY = timedelta(days=1)
 WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 
 
+def rejected_request(error):
+    return bool(re.search(r"\b(?:400|401|403|404|422)\b|unauthorized|forbidden",
+                          str(getattr(error, "stderr", "") or ""), re.I))
+
+
 def read_cli(*args, optional=False):
     # TickTick requires the task ID both in the URL and in the update body.
     if args[:2] == ("task","update") and "--id" not in args[3:]:
         args = (*args, "--id", args[2])
     plain_completion = args[:2] == ("task", "complete")
     command = [CLI, *args] if plain_completion else [CLI, *args, "--json"]
-    writes = args[:2] in {("task", op) for op in ("update","create","delete","move","complete")} or args[:3] in {("project","column","create"), ("project","column","update")}
+    # Only idempotent reads are safe to replay. A lost write response is
+    # reconciled by the calendar journal, never by launching the write again.
+    retry_read = not optional and args[:2] in {
+        ("project", "list"), ("project", "data"), ("task", "get"),
+        ("task", "filter"), ("task", "completed"), ("task", "search")
+    }
     for attempt in range(2):
-        result = subprocess.run(command, capture_output=True, text=True, timeout=8 if optional else 45)
-        if result.returncode == 0:
-            if plain_completion:
-                return None  # The CLI returns plain text on success.
-            return json.loads(result.stdout)
-        if not optional and attempt == 0 and not writes and "429" in result.stderr:
-            sleep(60)
-            continue
-        result.check_returncode()
+        try:
+            result = subprocess.run(command, capture_output=True, text=True, timeout=8 if optional else 45)
+            result.check_returncode()
+            return None if plain_completion else json.loads(result.stdout)
+        except (subprocess.TimeoutExpired, subprocess.CalledProcessError, json.JSONDecodeError) as error:
+            detail = str(getattr(error, "stderr", "") or "")
+            if attempt or not retry_read or rejected_request(error):
+                raise
+            sleep(60 if re.search(r"\b429\b|rate limit|too many requests", detail, re.I) else 1)
 
 
 def midnight(day):
@@ -337,6 +347,32 @@ def historical_preview(start, day_count=7):
                 entry["completed"] = events[key][2].get("status") == 2
     return {**week, "tasks": records}
 
+
+def cached_periods(path, today):
+    """Only reuse confirmed historical ranges from this local day."""
+    try:
+        saved = json.loads(path.read_text())
+    except (OSError, ValueError):
+        return {}
+    if (not isinstance(saved, dict) or saved.get("schema") != 2 or saved.get("day") != today.isoformat()
+            or not isinstance(saved.get("periods"), dict)):
+        return {}
+    return {key: rows for key, rows in saved["periods"].items()
+            if isinstance(rows, list) and all(isinstance(row, dict) and row.get("id")
+                and row.get("title") and row.get("projectId") for row in rows)}
+
+
+def completed_period(ids, start, end, cached):
+    """A missing historical recheck must not discard a live calendar snapshot."""
+    try:
+        rows = read_cli("task", "completed", "--projects", ids, "--start-date", start, "--end-date", end)
+    except (subprocess.SubprocessError, json.JSONDecodeError) as error:
+        if cached is None or rejected_request(error):
+            raise
+        return cached, True
+    return rows, False
+
+
 def report(now):
     today = now.date()
     list_colors = {}
@@ -420,14 +456,8 @@ def report(now):
         return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     # Completed periods before today change rarely. A manual sync rechecks them.
     cache_path = local_path("paths.completedCache", "JERY/dashboard/.local/completed-history.json")
-    periods = {}
-    if ORIGIN in ("auto","calendar"):
-        try:
-            cache = json.loads(cache_path.read_text())
-            if cache.get("day") == today.isoformat() and cache.get("schema")==2:
-                periods = cache["periods"]
-        except (OSError, ValueError, KeyError):
-            pass
+    periods = cached_periods(cache_path, today)
+    used_cache_on_error = False
     refreshed_history = False
     while cursor<until:
         stop=min(cursor+28*DAY,until)
@@ -437,11 +467,12 @@ def report(now):
             continue
         key = "|".join((ids, utc(cursor), utc(stop)))
         past = stop <= midnight(today)
-        if past and key in periods:
+        if past and key in periods and ORIGIN in ("auto","calendar"):
             rows = periods[key]
         else:
-            rows = read_cli("task","completed","--projects",ids,"--start-date",utc(cursor),"--end-date",utc(stop))
-            if past:
+            rows, fallback = completed_period(ids, utc(cursor), utc(stop), periods.get(key) if past else None)
+            used_cache_on_error |= fallback
+            if past and not fallback:
                 fields = ("projectId","id","completedTime","startDate","dueDate","isAllDay","title","content")
                 periods[key] = [{k: r[k] for k in fields if k in r} for r in rows]
                 refreshed_history = True
@@ -491,6 +522,9 @@ def report(now):
     def english_lesson(title):
         return (any(re.search(pattern,title,re.I) for pattern in study.ENGLISH_PATTERNS.values())
                 or re.search(r"^(?:English$|Английский язык$|Lesson: English|English[ |]+Homework|Выучить (?:новые )?слова|Письмо с |Review the week|Повторить слова|Разобрать разговорную)",title,re.I))
+    if used_cache_on_error:
+        model["activity"]["cachedHistory"] = True
+        print("Past activity uses previously confirmed intervals from today.", file=sys.stderr)
     model["goalHistory"]=dict(worship=worship,homework=homework,
         englishLessons=[r for r in history_rows["English"] if english_lesson(r["title"])])
     model["collegeSchedule"] = college_schedule.saved()
