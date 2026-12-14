@@ -217,49 +217,43 @@ dialog footer {
 }
 .calendar-main > .toolbar > .spacer {
   display: block;
-  order: 2;
+  order: 3;
   min-width: 1px;
 }
 .calendar-main > .toolbar > .icon:first-child {
   order: 0;
 }
 .calendar-main > .toolbar > .date-nav {
-  order: 3;
-  gap: 1px;
-  margin: 0;
+  order: 2;
+  gap: 2px;
+  flex: none;
+  margin: 0 0 0 12px;
 }
 .calendar-main > .toolbar > .extras {
   order: 4;
   gap: 0;
 }
-.calendar-main > .toolbar > .zone-short {
-  order: 5;
-}
 .calendar-main > .toolbar > .view-control {
   order: 6;
 }
-@media (min-width: 741px) {
-  .calendar-main .options .compact-search {
-    display: none;
-  }
+.calendar-main .options .compact-search,
+.calendar-main .options .mobile-options {
+  display: none;
 }
 .calendar-main > .toolbar > .layer-picker {
   order: 8;
 }
 .calendar-main > .toolbar > .more-control {
-  order: 9;
-}
-.calendar-main > .toolbar > .search-top {
   order: 10;
 }
-.calendar-main > .toolbar > .reminder-settings {
-  order: 11;
+.calendar-main > .toolbar > .search-top {
+  order: 9;
 }
 .calendar-main > .toolbar > .add-main {
   order: 12;
 }
 .calendar-main > .toolbar > .planner-trigger {
-  order: 13;
+  order: 11;
 }
 .calendar-main > .toolbar .date-nav .icon,
 .calendar-main > .toolbar > .icon,
@@ -283,22 +277,30 @@ dialog footer {
   height: 18px;
 }
 .calendar-main > .toolbar .date-nav .today-btn {
-  order: 2;
+  width: auto;
+  margin: 0;
+  padding: 0 10px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ink);
+  box-shadow: inset 0 0 0 1px var(--border);
 }
-.calendar-main > .toolbar .date-nav .today-btn svg {
-  width: 13px;
-  height: 13px;
-  stroke-width: 2.5;
-}
-.calendar-main > .toolbar .date-nav button:last-child {
-  order: 3;
-}
-.calendar-main > .toolbar .add-main span,
-.calendar-main > .toolbar .view-button svg {
+.calendar-main > .toolbar .date-nav .today-btn svg,
+.calendar-main > .toolbar .add-main span {
   display: none;
 }
-.calendar-main > .toolbar .view-button,
-.zone-short {
+.calendar-main > .toolbar .view-button svg {
+  width: 13px;
+  height: 13px;
+  color: var(--quiet);
+}
+.calendar-main .options .zone-short {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 12px;
+}
+.calendar-main > .toolbar .view-button {
+  gap: 5px;
   background: none;
   border: 0;
   box-shadow: none;
@@ -311,40 +313,55 @@ dialog footer {
   letter-spacing: -0.16px;
 }
 .calendar-main > .toolbar > .planner-trigger {
-  margin-left: 4px;
-  background: #393939;
-  gap: 7px;
+  margin: 0 3px;
+  background: transparent;
+  gap: 6px;
   line-height: 1;
-  min-height: 25px;
-  padding: 4px 9px;
+  min-height: 30px;
+  padding: 0 8px;
   border-radius: 6px;
-  color: #ccc;
+  color: var(--ink);
   font-size: 13px;
   font-weight: 480;
   white-space: nowrap;
   flex: none;
 }
-.planner-trigger i {
-  display: inline-block;
-  width: 14px;
-  height: 14px;
-  border: 2px solid #c9c4ff;
-  border-top-color: #dac3e7;
-  border-radius: 50%;
+.planner-trigger svg {
+  width: 18px;
+  height: 18px;
+  color: var(--accent);
 }
-.calendar-main
-  > .toolbar
-  :is(.icon, .add-main, .today-btn, .view-button, .zone-short, .planner-trigger):hover:not(:disabled),
+.calendar-main > .toolbar :is(.icon, .today-btn, .view-button, .planner-trigger):hover:not(:disabled),
 .calendar-main > .toolbar button[aria-expanded='true'],
 .calendar-main > .toolbar button[aria-pressed='true'],
 .calendar-main > .toolbar > .icon.accent {
   background: var(--hover);
   color: #fff;
 }
-.calendar-main > .toolbar > .planner-trigger:hover:not(:disabled),
 .calendar-main > .toolbar > .planner-trigger[aria-pressed='true'] {
-  background: var(--action);
-  color: white;
+  background: var(--menu-active);
+  color: var(--menu-selected);
+}
+.calendar-main > .toolbar > .add-main {
+  background: var(--accent);
+  color: var(--soft);
+  font-size: 13px;
+  font-weight: 550;
+  gap: 4px;
+  flex: none;
+  border-radius: 6px;
+}
+.calendar-main > .toolbar > .add-main:hover {
+  background: color-mix(in srgb, var(--accent) 80%, white);
+}
+@container calendar (min-width: 920px) {
+  .calendar-main > .toolbar > .add-main {
+    width: auto;
+    padding: 0 11px 0 8px;
+  }
+  .calendar-main > .toolbar .add-main span {
+    display: inline;
+  }
 }
 .calendar-main > .toolbar .pop {
   top: calc(100% + 5px);
@@ -363,11 +380,8 @@ dialog footer {
   .calendar-main > .toolbar > h1 {
     font-size: 20px;
   }
-  .calendar-main > .toolbar > .reminder-settings {
-    display: none;
-  }
-  .calendar-main > .toolbar .mobile-options {
-    display: block;
+  .calendar-main > .toolbar > .date-nav {
+    margin-left: 5px;
   }
 }
 @container calendar (min-width:610px) {
@@ -379,9 +393,22 @@ dialog footer {
   .calendar-main > .toolbar > .extras {
     display: none;
   }
+  .calendar-main > .toolbar .compact-history {
+    display: block;
+  }
 }
 @container calendar (max-width:710px) {
-  .calendar-main > .toolbar > .zone-short,
+  .calendar-main > .toolbar .date-nav .today-btn {
+    padding: 0;
+    width: 30px;
+  }
+  .calendar-main > .toolbar .date-nav .today-btn svg {
+    display: block;
+  }
+  .calendar-main > .toolbar .compact-layers {
+    display: block;
+  }
+  .calendar-main > .toolbar .date-nav .today-btn span,
   .calendar-main > .toolbar > .layer-picker:not(:has(.pop)) {
     display: none;
   }
@@ -434,6 +461,7 @@ dialog footer {
   .calendar-main > .toolbar > .date-nav {
     grid-area: 2/1/3/3;
     width: max-content;
+    margin-left: 0;
   }
   .calendar-main > .toolbar > .view-control {
     grid-area: 2/3/3/6;
@@ -446,10 +474,10 @@ dialog footer {
     right: -71px;
   }
   .calendar-main > .toolbar > .add-main {
-    grid-area: 1/4;
+    grid-area: 1/5;
   }
   .calendar-main > .toolbar > .planner-trigger {
-    grid-area: 1/5;
+    grid-area: 1/4;
     margin: 0;
   }
   .calendar-main > .toolbar > .layer-picker {

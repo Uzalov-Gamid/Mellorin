@@ -1,0 +1,51 @@
+.choice-popup.choice-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  width: min(390px, calc(100vw - 16px));
+  max-width: calc(100vw - 16px);
+  overflow: hidden;
+}
+.choice-columns > strong {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--muted);
+  padding: 5px 10px 6px;
+}
+.choice-columns > [role='group'] {
+  position: relative;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  padding-inline: 3px;
+}
+.choice-columns > [role='group'] + [role='group'] {
+  border-left: 1px solid var(--line);
+}
+.choice-columns [role='option'][data-parent]:not([data-current='true']) {
+  background: var(--faint);
+}
+.choice-popup.choice-columns [role='option'] {
+  gap: 5px;
+  padding-inline: 7px;
+}
+.choice-popup.choice-columns [role='option'] > span {
+  padding-right: 0;
+}
+.choice-popup.choice-columns [role='option'] .choice-next {
+  color: currentColor;
+}
+.app-select > .choice-suffix {
+  min-width: 0;
+  max-width: 55%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+}
+.app-select:has(.choice-suffix) > .choice-label {
+  flex: 0 1 auto;
+}
+.app-select > .choice-suffix + .choice-arrow {
+  margin-left: auto;
+}

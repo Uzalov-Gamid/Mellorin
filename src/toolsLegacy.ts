@@ -567,8 +567,8 @@ export function previewLegacy(
     const sectionId = section(list, column, raw.columnName ?? record.columnName)
     if (column && !sectionId)
       warn(
-        'Missing sections were left unassigned.',
-        'Задачи без доступной секции перенесены в список без секции.',
+        'Tasks from missing sections appear in the first column of their list.',
+        'Задачи из отсутствующих секций показаны в первой колонке списка.',
       )
     const priority = record.priority ?? raw.priority
     const order = record.sortOrder ?? raw.sortOrder

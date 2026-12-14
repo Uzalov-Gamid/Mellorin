@@ -616,10 +616,9 @@ function ListPicker({
           <span>{t('Section', 'Секция')}</span>
           <AppSelect
             aria-label={t('Section', 'Секция')}
-            value={action.section || ''}
+            value={action.section || list.sections[0].id}
             onValueChange={(next) => change({ ...action, section: next || undefined })}
           >
-            <option value="">{t('Unsectioned', 'Без секции')}</option>
             {list.sections.map((s) => (
               <option key={s.id} value={s.id}>
                 {s.title}

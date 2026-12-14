@@ -1,0 +1,52 @@
+/* The interval belongs to the open editor. Leave underlying appointments
+   visible, with the selected list's stripe and the task's own tint. */
+.grid-wrap .ghost[data-draft],
+.grid-wrap .all-ghost[data-draft] {
+  --stripe: var(--list-edge);
+  color: #fff;
+  background: color-mix(in srgb, var(--tone) 30%, #1d1d25d9);
+  border: 0;
+  border-radius: 5px;
+  box-shadow: inset 0 0 0 1.5px var(--card-fill);
+  outline: 0;
+  padding: 4px 6px 4px 10px;
+  pointer-events: none;
+}
+.grid-wrap .ghost[data-draft]::before,
+.grid-wrap .all-ghost[data-draft]::before {
+  content: '';
+  position: absolute;
+  inset: 4px auto 4px 4px;
+  width: 3px;
+  border-radius: 1.5px;
+  background: var(--list-edge);
+}
+.grid-wrap .ghost[data-draft] strong {
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  font-weight: 550;
+  line-height: 16px;
+}
+.grid-wrap .ghost[data-draft] span {
+  margin-top: 1px;
+  color: var(--card-fill);
+  font-weight: 550;
+}
+.grid-wrap .ghost[data-draft='brief'] {
+  display: flex;
+  align-items: center;
+  padding-block: 0;
+  container-type: size;
+}
+.grid-wrap .ghost[data-draft='brief'] :is(span, small) {
+  display: none;
+}
+@container (height < 13px) {
+  .ghost[data-draft='brief'] strong {
+    display: none;
+  }
+}
+.grid-wrap .all-ghost[data-draft] {
+  top: 3px;
+  line-height: 16px;
+}

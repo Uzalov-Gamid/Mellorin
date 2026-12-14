@@ -3,7 +3,12 @@ import { AppSelect, choiceOpen } from './AppSelect'
 import { TIME_BLOCKS_ENABLED } from './features'
 import { useEffect, useMemo, useRef, useState, lazy, Suspense } from 'react'
 import {
+  Bell,
+  CalendarDays,
   CalendarPlus,
+  Ellipsis,
+  Globe2,
+  ListChecks,
   Check,
   ChevronDown,
   ChevronLeft,
@@ -69,11 +74,10 @@ import './layerPicker.css'
 import { applyBulk, BulkError, setSeriesAbandoned } from './toolsBulk'
 import { Sidebar } from './Panels'
 import { Preferences, type PreferenceSection } from './Preferences'
-import { UiPreferences, PopupOrigin } from './ui'
+import { UiPreferences, PopupOrigin, type PopupPoint } from './ui'
 import { macWindow, windowDragRegion } from './windowChrome'
 import { plannerDefaults, plannerPreview, moveProposal, skipProposal } from './plannerPreview'
 import { PlannerPanel } from './PlannerPanel'
-import { Bell, Circle, SquareTerminal } from 'lucide-react'
 
 import {
   position,
@@ -90,7 +94,14 @@ import { usePeriodItems } from './usePeriodItems'
 import { observeTaskLinks } from './links'
 import { applyEdits, closed, completion, normaliseTree, reorder, resolveRef } from './lists'
 import type { TaskActions } from './taskActions'
-import { TaskEditor, ScopeEditor, ListEditor, BlockEditor, type EditorState } from './Editors'
+import {
+  TaskEditor,
+  ScopeEditor,
+  ListEditor,
+  BlockEditor,
+  type EditorState,
+  type DraftSlot,
+} from './Editors'
 import { removeList } from './listRemoval'
 import { backup, download } from './backup'
 import Grid from './Grid'
@@ -112,7 +123,7 @@ type Dialog =
   | { type: 'bulk'; items: Occurrence[]; drag?: { minutes: number; days: number } }
   | { type: 'actions'; item: Occurrence; x: number; y: number; original: Task }
   | { type: 'list'; item: List }
-  | { type: 'task'; item: EditorState }
+  | { type: 'task'; item: EditorState; slot?: DraftSlot }
   | { type: 'scope'; edit: Edit; original: Task }
   | { type: 'block'; zone: Zone | null; initial: Block }
   | null
@@ -481,7 +492,7 @@ function Calendar({
   const [suggestions, setSuggestions] = useState(plannerDefaults)
   const [minute, setMinute] = useState(0)
   const [settingsSection, setSettingsSection] = useState<PreferenceSection>('general')
-  const origin = useRef<{ x: number; y: number } | null>(null)
+  const origin = useRef<PopupPoint | null>(null)
   useEffect(() => {
     if (!plannerOpen) return
     const handle = setInterval(() => setMinute((n) => n + 1), 60000)
@@ -500,12 +511,13 @@ function Calendar({
     [anchor, mode, prefs.count, prefs.weekStartsOn, prefs.showWeekends, plannerOpen],
   )
   const timeZone = useMemo(() => {
+    if (menu !== 'more') return null
     const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
     const short = new Intl.DateTimeFormat('en-GB', { timeZoneName: 'short' })
       .formatToParts(new Date(anchor + 'T12:00:00'))
       .find((v) => v.type === 'timeZoneName')?.value
     return { zone, short: zone === 'Europe/Moscow' ? 'MSK' : short || zone }
-  }, [anchor])
+  }, [anchor, menu])
   function openSettings(section: PreferenceSection) {
     setSettingsSection(section)
     dismissPanels()
@@ -519,7 +531,7 @@ function Calendar({
     }
     setPlannerOpen(!plannerOpen)
   }
-  const shown = usePeriodItems(data, days, mode, area === 'calendar')
+  const { shown, trackItems, trackDays } = usePeriodItems(data, days, mode, area === 'calendar')
   const selectable = useMemo(
     () => shown.filter((o) => !prefs.layer || o.layer === prefs.layer),
     [shown, prefs.layer],
@@ -800,7 +812,17 @@ function Calendar({
     const task = newTask(defaultList.id, date, start, '', prefs.layer || 1)
     task.duration = start === null ? 60 : minutes
     if (date && start !== null) Object.assign(task, newReminder(prefs))
-    dialog({ type: 'task', item: { task } })
+    dialog({ type: 'task', item: { task }, slot: task })
+  }
+  function previewSlot(slot: DraftSlot) {
+    if (!sheet || typeof sheet !== 'object' || sheet.type !== 'task' || !sheet.slot) return
+    if (origin.current && slot.date && slot.date !== sheet.slot.date) {
+      const column = document.querySelector(
+        '.grid-wrap .day-cell[data-day="' + CSS.escape(slot.date) + '"]',
+      )
+      if (column) origin.current = { ...origin.current, column }
+    }
+    setSheet({ ...sheet, slot })
   }
   function open(o: Occurrence) {
     const task = data.tasks.find((v) => v.id === o.id)
@@ -1214,11 +1236,14 @@ function Calendar({
       className={'app-shell' + (macWindow ? ' mac-window' : '') + (plan ? ' planning' : '')}
       data-demo={demo}
       onPointerDownCapture={(e) => {
-        if (!(e.target as Element).closest('dialog'))
-          origin.current = (e.target as Element).closest(
-            '.grid-wrap,.month,.sidebar,.drawer,.list-workspace',
-          )
-            ? { x: e.clientX, y: e.clientY }
+        const target = e.target as Element
+        if (!target.closest('dialog'))
+          origin.current = target.closest('.grid-wrap,.month,.sidebar,.drawer,.list-workspace')
+            ? {
+                x: e.clientX,
+                y: e.clientY,
+                column: target.matches('.day-cell,.all-cell') ? target : undefined,
+              }
             : null
       }}
       onKeyDownCapture={(e) => {
@@ -1350,22 +1375,6 @@ function Calendar({
             >
               <PanelLeft />
             </IconButton>
-            <div className="date-nav">
-              <IconButton
-                tabIndex={0}
-                onClick={reset}
-                className="today-btn"
-                label={t('Today', 'Сегодня')}
-              >
-                <Circle />
-              </IconButton>
-              <IconButton tabIndex={0} label={t('Previous period', 'Назад')} onClick={() => step(-1)}>
-                <ChevronLeft />
-              </IconButton>
-              <IconButton tabIndex={0} label={t('Next period', 'Вперёд')} onClick={() => step(1)}>
-                <ChevronRight />
-              </IconButton>
-            </div>
             <h1 title={title}>
               <button
                 className="jump-date"
@@ -1382,36 +1391,45 @@ function Calendar({
                 </span>
               </button>
             </h1>
-            <span className="spacer" />
-            <div className="extras">
-              <IconButton
-                tabIndex={0}
-                label={t('Undo', 'Отменить действие')}
-                disabled={!history.length}
-                onClick={undo}
-              >
-                <Undo2 />
+            <div className="date-nav">
+              <IconButton tabIndex={0} label={t('Previous period', 'Назад')} onClick={() => step(-1)}>
+                <ChevronLeft />
               </IconButton>
               <IconButton
                 tabIndex={0}
-                label={t('Redo', 'Повторить действие')}
-                disabled={!future.length}
-                onClick={redo}
+                onClick={reset}
+                className="today-btn"
+                aria-keyshortcuts="T"
+                label={t('Today', 'Сегодня')}
               >
-                <Redo2 />
+                <CalendarDays aria-hidden />
+                <span>{t('Today', 'Сегодня')}</span>
+              </IconButton>
+              <IconButton tabIndex={0} label={t('Next period', 'Вперёд')} onClick={() => step(1)}>
+                <ChevronRight />
               </IconButton>
             </div>
-            <IconButton
-              tabIndex={0}
-              className="search-top"
-              label={t('Search', 'Поиск')}
-              onClick={() => dialog('search')}
-            >
-              <Search />
-            </IconButton>
-            <button className="zone-short" title={timeZone.zone} onClick={() => openSettings('general')}>
-              {timeZone.short}
-            </button>
+            <span className="spacer" />
+            {(history.length > 0 || future.length > 0) && (
+              <div className="extras">
+                <IconButton
+                  tabIndex={0}
+                  label={t('Undo', 'Отменить действие')}
+                  disabled={!history.length}
+                  onClick={undo}
+                >
+                  <Undo2 />
+                </IconButton>
+                <IconButton
+                  tabIndex={0}
+                  label={t('Redo', 'Повторить действие')}
+                  disabled={!future.length}
+                  onClick={redo}
+                >
+                  <Redo2 />
+                </IconButton>
+              </div>
+            )}
             <div className="popup-root view-control">
               <button
                 tabIndex={0}
@@ -1500,6 +1518,15 @@ function Calendar({
                 </div>
               )}
             </div>
+            <IconButton
+              tabIndex={0}
+              className="search-top"
+              aria-keyshortcuts="F"
+              label={t('Search', 'Поиск')}
+              onClick={() => dialog('search')}
+            >
+              <Search />
+            </IconButton>
             <div className="popup-root more-control">
               <IconButton
                 tabIndex={0}
@@ -1507,7 +1534,7 @@ function Calendar({
                 onClick={() => toggle('more')}
                 aria-expanded={menu === 'more'}
               >
-                <SquareTerminal />
+                <Ellipsis />
               </IconButton>
               {menu === 'more' && (
                 <div className="pop options">
@@ -1592,34 +1619,48 @@ function Calendar({
                       <Plus />
                     </IconButton>
                   </div>
-                  <div className="mobile-options">
-                    <button
-                      tabIndex={0}
-                      disabled={!history.length}
-                      onClick={() => {
-                        undo()
-                        close()
-                      }}
-                    >
-                      <Undo2 />
-                      {t('Undo', 'Отменить действие')}
-                    </button>
-                    <button
-                      tabIndex={0}
-                      disabled={!future.length}
-                      onClick={() => {
-                        redo()
-                        close()
-                      }}
-                    >
-                      <Redo2 />
-                      {t('Redo', 'Повторить действие')}
-                    </button>
+                  {(history.length > 0 || future.length > 0) && (
+                    <div className="mobile-options compact-history">
+                      <button
+                        tabIndex={0}
+                        disabled={!history.length}
+                        onClick={() => {
+                          undo()
+                          close()
+                        }}
+                      >
+                        <Undo2 />
+                        {t('Undo', 'Отменить действие')}
+                      </button>
+                      <button
+                        tabIndex={0}
+                        disabled={!future.length}
+                        onClick={() => {
+                          redo()
+                          close()
+                        }}
+                      >
+                        <Redo2 />
+                        {t('Redo', 'Повторить действие')}
+                      </button>
+                    </div>
+                  )}
+                  <div className="mobile-options compact-layers">
                     <button tabIndex={0} onClick={() => toggle('layers')}>
                       <Layers3 />
                       {t('Layers', 'Слои')}
                     </button>
                   </div>
+                  <hr />
+                  <button tabIndex={0} onClick={() => openSettings('reminders')}>
+                    <Bell />
+                    {t('Reminder settings', 'Настройки напоминаний')}
+                  </button>
+                  <button tabIndex={0} title={timeZone?.zone} onClick={() => openSettings('general')}>
+                    <Globe2 />
+                    {t('Time zone', 'Часовой пояс')}
+                    <span className="zone-short">{timeZone?.short}</span>
+                  </button>
                   <hr />
                   <button tabIndex={0} onClick={() => void fullscreen()}>
                     {expanded ? <Minimize /> : <Maximize />}
@@ -1649,33 +1690,29 @@ function Calendar({
               )}
             </div>
             <button
-              tabIndex={0}
-              onClick={() => quickCreate()}
-              className="primary add-main"
-              aria-label={t('Create', 'Создать')}
-            >
-              <Plus />
-              <span>{t('Create', 'Создать')}</span>
-            </button>
-            <IconButton
-              className="reminder-settings"
-              label={t('Reminder settings', 'Настройки напоминаний')}
-              onClick={() => openSettings('reminders')}
-            >
-              <Bell />
-            </IconButton>
-            <button
               type="button"
               className="planner-trigger"
               aria-pressed={plannerOpen}
+              title={t('Planner', 'Планировщик')}
               aria-label={t('Planner', 'Планировщик')}
               onClick={(e) => {
                 e.currentTarget.focus()
                 togglePlanner()
               }}
             >
-              <i aria-hidden="true" />
+              <ListChecks aria-hidden />
               <span>{t('Planner', 'Планировщик')}</span>
+            </button>
+            <button
+              tabIndex={0}
+              onClick={() => quickCreate()}
+              className="primary add-main"
+              aria-keyshortcuts="N"
+              title={t('Create', 'Создать') + ' (N)'}
+              aria-label={t('Create', 'Создать')}
+            >
+              <Plus />
+              <span>{t('Create', 'Создать')}</span>
             </button>
           </div>
           {(editing || picked.length > 0) && (
@@ -1717,6 +1754,10 @@ function Calendar({
               chooseMany={setSelected}
               editMode={editing}
               groupMove={groupMove}
+              creationList={defaultList}
+              pendingCreation={
+                sheet && typeof sheet === 'object' && sheet.type === 'task' ? sheet.slot : undefined
+              }
               pendingEdit={
                 sheet && typeof sheet === 'object' && sheet.type === 'scope' ? sheet.edit : undefined
               }
@@ -1730,6 +1771,8 @@ function Calendar({
               layer={prefs.layer}
               zoom={prefs.zoom}
               items={shown}
+              trackItems={trackItems}
+              trackDays={trackDays}
               suggestions={plan?.slots}
               shiftSuggestion={(key, day, start) =>
                 setSuggestions((d) => moveProposal(d, key, day, start))
@@ -1882,6 +1925,7 @@ function Calendar({
               key={sheet.item.instance?.key ?? sheet.item.task.id}
               {...common}
               state={sheet.item}
+              previewSlot={sheet.slot ? previewSlot : undefined}
               change={edit}
               add={add}
               clone={(v, sourceDraft) => dialog({ type: 'task', item: { task: v, sourceDraft } })}

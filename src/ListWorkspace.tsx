@@ -65,6 +65,8 @@ import {
   reorder,
   replaceList,
   saveSection,
+  sectionsForList,
+  setSections,
   searchKey,
   searchable,
   smartLabels,
@@ -677,9 +679,10 @@ export default function Lists({ data, actions: a, initialQuery, reset }: Props) 
   )
   const groupLimit = pageSize + extra('groups')
   const listLimit = pageSize + extra('list')
+  const orderedSections = useMemo(() => (list ? sectionsForList(list, ru) : []), [list, ru])
   const sectionIndex = useMemo(
-    () => new Map(list?.sections?.map((section) => [section.id, section])),
-    [list?.sections],
+    () => new Map(orderedSections.map((section) => [section.id, section])),
+    [orderedSections],
   )
   const { groups, total, boardLimit } = useMemo(() => {
     let total = 0
@@ -736,7 +739,7 @@ export default function Lists({ data, actions: a, initialQuery, reset }: Props) 
   function foldKey(c: Column, task?: string) {
     return JSON.stringify([view.group || 'section', c.id, task])
   }
-  function draftKey(c?: Column) {
+  function draftKey(c?: Pick<Column, 'id'>) {
     return JSON.stringify([key, view.group || 'section', c?.id])
   }
   useEffect(() => {
@@ -817,12 +820,15 @@ export default function Lists({ data, actions: a, initialQuery, reset }: Props) 
     setName(opts.edit?.title || '')
     setSection(opts)
   }
-  const staleSection = section?.edit && sectionIndex.get(section.edit.id)?.title !== section.edit.title
+  const staleSection = section?.edit
+    ? sectionIndex.get(section.edit.id)?.title !== section.edit.title
+    : section?.before !== undefined && !sectionIndex.has(section.before)
+  const remaining = section?.edit && orderedSections.find((s) => s.id !== section.edit?.id)
   function save() {
     if (!name.trim() || !section || !list || staleSection) return
     const changed = saveSection(
-      list,
-      { id: section.edit?.id || id(), title: name.trim() },
+      { ...list, sections: orderedSections },
+      { id: section.edit?.id ?? id(), title: name.trim() },
       section.before,
     )
     if (section.edit && section.position !== undefined) {
@@ -832,7 +838,17 @@ export default function Lists({ data, actions: a, initialQuery, reset }: Props) 
       sections.splice(section.position, 0, item)
       changed.sections = sections
     }
-    a.commit(replaceList(data, changed), t('Section saved', 'Секция сохранена'))
+    const updated = setSections(data, list, changed.sections)
+    const implicit = changed.sections.findIndex((s) => !s.id)
+    if (implicit >= 0) {
+      // The first edit gave the temporary column a persistent ID.
+      const saved = updated.lists.find((l) => l.id === list.id)!.sections![implicit]
+      const oldKey = draftKey({ id: '' })
+      const newKey = draftKey(saved)
+      if (drafts[oldKey]) setDrafts({ ...drafts, [newKey]: drafts[oldKey] })
+      if (input === oldKey) setInput(newKey)
+    }
+    a.commit(updated, t('Section saved', 'Секция сохранена'))
     setSection(null)
   }
   const editingSections = list && sections
@@ -1028,20 +1044,21 @@ export default function Lists({ data, actions: a, initialQuery, reset }: Props) 
       )
         return
       const sections = reorder(list.sections || [], section, target.before)
-      a.commit(
-        replaceList(data, { ...list, sections }),
-        t('Sections reordered', 'Порядок секций изменён'),
-      )
+      a.commit(setSections(data, list, sections), t('Sections reordered', 'Порядок секций изменён'))
       return
     }
     if (!c.list || e.dataTransfer.getData(cardsMime) !== source.id) return
     const entries = selected.some((x) => x.id === source.id) ? selected : [source]
     const items = [...new Set(entries.map((o) => o.id))]
-    const moving = branchIds(data.tasks, items, c.list)
+    const owner = titleIndex.get(c.list)
+    if (!owner) return
+    const moving = branchIds(data.tasks, items, owner)
     // An individually moved occurrence may be returning to its master's
     // column. Compare the visible source as well as the stored master.
     const relocated = new Set(
-      entries.filter((o) => o.list !== c.list || o.section !== c.section).map((o) => o.id),
+      entries
+        .filter((o) => o.list !== c.list || (o.section || owner.sections?.[0]?.id) !== c.section)
+        .map((o) => o.id),
     )
     const next = transfer(data, items, c.list, c.section, target.before, !custom, { moving, relocated })
     if (next === data) return
@@ -1113,7 +1130,7 @@ export default function Lists({ data, actions: a, initialQuery, reset }: Props) 
               id: o.id,
               nested: depth > 0,
               list: o.list,
-              section: o.section,
+              section: o.section || l?.sections?.[0]?.id,
             }
             e.dataTransfer.setData(cardsMime, o.id)
           }
@@ -1258,7 +1275,7 @@ export default function Lists({ data, actions: a, initialQuery, reset }: Props) 
   function column({ c, token, collapsed, count, visible, offset }: (typeof groups)[number], n: number) {
     const limit = board ? boardLimit + extra('column:' + c.id) : Math.max(0, listLimit - offset)
     if (!limit && visible.length) return null
-    const section = c.section ? sectionIndex.get(c.section) : undefined
+    const section = editingSections ? sectionIndex.get(c.id) : undefined
     const cards = visible
       .slice(0, limit)
       .map(({ o, depth, hasChildren }) => card(o, depth, hasChildren, foldKey(c, o.key), c.list))
@@ -1266,7 +1283,6 @@ export default function Lists({ data, actions: a, initialQuery, reset }: Props) 
     // unmounted root, even if the page boundary splits a subtree.
     let next = limit
     while (next < visible.length && visible[next].depth > 0) next++
-    const showHeading = board || !list || !sections || !!list.sections?.length
     const acceptsInput =
       sections ||
       view.group === 'none' ||
@@ -1295,85 +1311,83 @@ export default function Lists({ data, actions: a, initialQuery, reset }: Props) 
             setDrop('')
         }}
       >
-        {showHeading && (
-          <header
-            className="column-heading"
-            onContextMenu={(e) => {
-              if (!editingSections || !section) return
+        <header
+          className="column-heading"
+          onContextMenu={(e) => {
+            if (!editingSections || !section) return
+            e.preventDefault()
+            e.stopPropagation()
+            showSection({ edit: section })
+          }}
+          onKeyDown={(e) => {
+            if (
+              !editingSections ||
+              !section ||
+              (e.key !== 'ContextMenu' && !(e.shiftKey && e.key === 'F10'))
+            )
+              return
+            e.preventDefault()
+            showSection({ edit: section })
+          }}
+          draggable={!!section && orderedSections.length > 1}
+          onDragStart={(e) => {
+            if (!section || e.altKey || (e.target as HTMLElement).closest('button,input,textarea')) {
               e.preventDefault()
-              e.stopPropagation()
-              showSection({ edit: section })
+              return
+            }
+            drag.current = { type: 'section', id: section.id }
+            e.dataTransfer.setData(columnsMime, section.id)
+            e.dataTransfer.effectAllowed = 'move'
+          }}
+          onDragEnd={stopDrag}
+        >
+          {section && orderedSections.length > 1 ? (
+            <GripVertical aria-hidden="true" className="section-grip" size={13} />
+          ) : !section && c.list ? (
+            <ListDot list={titleIndex.get(c.list)} />
+          ) : null}
+          <strong
+            className="ellipsis"
+            title={c.title}
+            onDoubleClick={() => {
+              if (section) showSection({ edit: section })
             }}
-            onKeyDown={(e) => {
-              if (
-                !editingSections ||
-                !section ||
-                (e.key !== 'ContextMenu' && !(e.shiftKey && e.key === 'F10'))
-              )
-                return
-              e.preventDefault()
-              showSection({ edit: section })
-            }}
-            draggable={!!(editingSections && section)}
-            onDragStart={(e) => {
-              if (!section || e.altKey || (e.target as HTMLElement).closest('button,input,textarea')) {
-                e.preventDefault()
-                return
-              }
-              drag.current = { type: 'section', id: section.id }
-              e.dataTransfer.setData(columnsMime, section.id)
-              e.dataTransfer.effectAllowed = 'move'
-            }}
-            onDragEnd={stopDrag}
           >
-            {editingSections && !!section ? (
-              <GripVertical aria-hidden="true" className="section-grip" size={13} />
-            ) : c.list ? (
-              <ListDot list={titleIndex.get(c.list)} />
-            ) : null}
-            <strong
-              className="ellipsis"
-              title={c.title}
-              onDoubleClick={() => {
-                if (section) showSection({ edit: section })
+            {c.title}
+          </strong>
+          <small>{count}</small>
+          <span className="spacer" />
+          {acceptsInput && (
+            <IconButton
+              className="section-action add-to-section"
+              label={t('New task in ', 'Новая задача · ') + c.title}
+              onClick={() => {
+                if (collapsed) toggleFold(token)
+                makeInput(c)
               }}
             >
-              {c.title}
-            </strong>
-            <small>{count}</small>
-            <span className="spacer" />
-            {acceptsInput && (
-              <IconButton
-                className="section-action add-to-section"
-                label={t('New task in ', 'Новая задача · ') + c.title}
-                onClick={() => {
-                  if (collapsed) toggleFold(token)
-                  makeInput(c)
-                }}
-              >
-                <Plus />
-              </IconButton>
-            )}
-            {editingSections && section && (
-              <IconButton
-                className="section-action"
-                aria-haspopup="dialog"
-                label={t('Edit section ', 'Изменить секцию ') + c.title}
-                onClick={() => showSection({ edit: section })}
-              >
-                <Ellipsis />
-              </IconButton>
-            )}
-            <IconButton
-              className="collapse-section"
-              label={t('Collapse or expand ', 'Свернуть или раскрыть ') + c.title}
-              aria-expanded={!collapsed}
-              onClick={() => toggleFold(token)}
-            >
-              {collapsed ? <ChevronRight /> : <ChevronDown />}
+              <Plus />
             </IconButton>
-          </header>
-        )}
+          )}
+          {editingSections && section && (
+            <IconButton
+              className="section-action"
+              aria-haspopup="dialog"
+              label={t('Edit section ', 'Изменить секцию ') + c.title}
+              onClick={() => showSection({ edit: section })}
+            >
+              <Ellipsis />
+            </IconButton>
+          )}
+          <IconButton
+            className="collapse-section"
+            label={t('Collapse or expand ', 'Свернуть или раскрыть ') + c.title}
+            aria-expanded={!collapsed}
+            onClick={() => toggleFold(token)}
+          >
+            {collapsed ? <ChevronRight /> : <ChevronDown />}
+          </IconButton>
+        </header>
         {board && editingSections && n > 0 && (
           <IconButton
             className="insert-section"
@@ -1507,7 +1521,7 @@ export default function Lists({ data, actions: a, initialQuery, reset }: Props) 
           <IconButton
             label={t('Add section', 'Добавить секцию')}
             aria-haspopup="dialog"
-            onClick={() => showSection({ before: list.sections?.[0]?.id })}
+            onClick={() => showSection({ before: orderedSections[0].id })}
           >
             <ListPlus />
           </IconButton>
@@ -1652,7 +1666,7 @@ export default function Lists({ data, actions: a, initialQuery, reset }: Props) 
       )}
       {section && list && (
         <Sheet
-          key={section.edit?.id || 'new'}
+          key={section.edit?.id ?? 'new'}
           title={section.edit ? t('Edit section', 'Изменить секцию') : t('New section', 'Новая секция')}
           close={() => setSection(null)}
           small
@@ -1683,7 +1697,7 @@ export default function Lists({ data, actions: a, initialQuery, reset }: Props) 
                   )}
                 </p>
               )}
-              {section.edit && !staleSection && (
+              {section.edit && !staleSection && orderedSections.length > 1 && (
                 <label>
                   {t('Position', 'Позиция')}
                   <AppSelect
@@ -1730,14 +1744,19 @@ export default function Lists({ data, actions: a, initialQuery, reset }: Props) 
                     </button>
                   </div>
                 )}
-              {section.edit && !staleSection && (
+              {!!section.edit?.id && !staleSection && (
                 <details>
                   <summary>{t('Remove section', 'Убрать секцию')}</summary>
                   <p className="hint">
-                    {t(
-                      'Tasks will stay in this list without a section.',
-                      'Задачи останутся в этом списке без секции.',
-                    )}
+                    {remaining
+                      ? t(
+                          'Tasks will move to “' + remaining.title + '”.',
+                          'Задачи перейдут в «' + remaining.title + '».',
+                        )
+                      : t(
+                          'Tasks will stay in this list under “Tasks”.',
+                          'Задачи останутся в этом списке в разделе «Задачи».',
+                        )}
                   </p>
                   <button
                     type="button"

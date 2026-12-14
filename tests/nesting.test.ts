@@ -84,6 +84,27 @@ describe('brief entries within a longer interval', () => {
       '--caption-width': '100%',
     })
   })
+  it('protects only edges occupied by a rendered inset, independently of caption placement', () => {
+    const host = event('Main', 840, 360)
+    const style = (...insets: Segment[]) => {
+      const { cards } = schedulePositions([host, ...insets], [], 26)
+      return nestingStyle(cards.find((card) => card.item === host)!.nesting, 1, 0)
+    }
+    const middle = event('Break', 1065, 15)
+    expect(style(middle)).toMatchObject({ '--reserve-start': '0%', '--reserve-end': '0%' })
+    expect(style(event('Brief', 855, 5))).toMatchObject({
+      '--reserve-start': '0%',
+      '--reserve-end': '0%',
+    })
+    expect(style(event('First', 840, 5))).toMatchObject({
+      '--reserve-start': '85%',
+      '--reserve-end': '0%',
+    })
+    expect(style(middle, event('Tiny', 1170, 1))).toMatchObject({ '--reserve-end': '85%' })
+    expect(style(middle, event('Earlier', 1164, 30), event('Later', 1165, 2))).toMatchObject({
+      '--reserve-end': '85%',
+    })
+  })
   it('moves an early caption below an inset and reserves a side strip when all minutes are full', () => {
     const main = event('Main', 540, 60)
     const a = event('One', 540, 20),

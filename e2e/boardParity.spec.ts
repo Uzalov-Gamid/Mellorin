@@ -238,13 +238,7 @@ test('section context menu inserts on either side using pointer and keyboard', a
   await insert('left', 'Start')
   await button(p, 'Edit section Draft').press('Shift+F10')
   await insert('right', 'Verify')
-  await expect(p.locator('.column-heading strong')).toHaveText([
-    'Unsectioned',
-    'Start',
-    'Draft',
-    'Verify',
-    'Review',
-  ])
+  await expect(p.locator('.column-heading strong')).toHaveText(['Start', 'Draft', 'Verify', 'Review'])
 })
 
 test('smart, folder and tag views count all active entries and persist their own settings', async ({

@@ -517,7 +517,10 @@
   color: var(--muted);
   flex: none;
 }
-.column-heading :is(.section-action, .section-grip),
+.column-heading .section-action {
+  opacity: 0.72;
+}
+.column-heading .section-grip,
 .list-card .card-more {
   opacity: 0;
 }

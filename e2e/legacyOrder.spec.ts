@@ -136,8 +136,8 @@ test('keeps the name and section entered locally, adding only missing sections',
   await p.reload()
   await expect(button(sidebar(p), 'My music')).toBeVisible()
   await expect(p.locator('.column-heading strong')).toHaveText([
-    'Unsectioned',
     'Locally added',
+    'Tasks',
     'Practice',
     'Performances',
   ])
