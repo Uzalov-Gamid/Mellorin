@@ -20,7 +20,6 @@ import {
   today,
   sumDays,
   range,
-  nextHour,
   mins,
   monthAt,
   weekStart,
@@ -38,6 +37,7 @@ import {
   reminderSteps,
   repeated,
   spanDuration,
+  timedFields,
   toggleWeekday,
   units,
   WEEKDAYS,
@@ -453,7 +453,7 @@ export function EditorSchedule({
   basis: Fields['repeatFrom']
   canNotify: boolean
 }) {
-  const { t, when, prefs } = useText()
+  const { t, when, prefs, time } = useText()
   const [expanded, setExpanded] = useState(false)
   const panel = useRef<HTMLDivElement>(null)
   const toggle = useRef<HTMLButtonElement>(null)
@@ -539,15 +539,7 @@ export function EditorSchedule({
       setRule('')
     } else if (mode === 'day') {
       patch({ date: date || today(), start: null, duration: Math.min(fields.duration || 60, 1440) })
-    } else
-      patch({
-        date: date || today(),
-        start: start ?? nextHour(),
-        duration:
-          !fields.duration || fields.duration === 60 || fields.duration >= 1440
-            ? (prefs.defaultDuration ?? 60)
-            : fields.duration,
-      })
+    } else patch(timedFields(fields, prefs))
   }
   function chooseDay(d: Day, ending = false, fromPicker = false) {
     if (ending) {
@@ -580,9 +572,7 @@ export function EditorSchedule({
   const compactToggle = !date && !expanded ? t('Pick date', 'Выбрать дату') : schedule
   const summary = date
     ? when(date) +
-      (timed
-        ? ' · ' + clock(start) + (fields.duration ? '–' + clock(start + fields.duration) : '')
-        : '') +
+      (timed ? ' · ' + time(start) + (fields.duration ? '–' + time(start + fields.duration) : '') : '') +
       (span && last ? ' · ' + when(last) : '')
     : t('No date', 'Без даты')
   const dateField = date && (

@@ -39,11 +39,18 @@ async function week(page: Page, numbers: number[]) {
     )
     .toEqual(expected)
 }
-async function clickDay(page: Page, day: number) {
+async function selectSlot(page: Page, day: number, minutes?: number) {
   const lane = page.locator('.day-cell[data-day="2030-04-' + day + '"]')
   await expect(lane).toBeVisible()
   const box = (await lane.boundingBox())!
-  await page.mouse.click(box.x + box.width / 2, box.y + (box.height * 11.25) / 24)
+  const x = box.x + box.width / 2
+  const y = box.y + (box.height * 11.25) / 24
+  if (minutes) {
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    await page.mouse.move(x, y + (box.height * minutes) / 1440, { steps: 8 })
+    await page.mouse.up()
+  } else await page.mouse.click(x, y)
   const d = popup(page)
   await expect(field(d, 'Title')).toBeFocused()
   return d
@@ -84,7 +91,7 @@ test('the first weekday is shared by the week, mini calendar, month and task dat
 test('hiding weekends affects only the week and preserves Saturday entries across navigation', async ({
   page,
 }) => {
-  const d = await clickDay(page, 20)
+  const d = await selectSlot(page, 20)
   await field(d, 'Title').fill('Saturday practice')
   await button(d, 'Create').click()
   await closed(page)
@@ -122,7 +129,7 @@ test('12 and 24 hour modes change the ruler, now marker, card and schedule capti
   await expect(tick(720)).toHaveText('12 PM')
   await expect(tick(780)).toHaveText('1 PM')
   await expect(page.locator('.hour-labels b')).toHaveText('10:27 AM')
-  await clickDay(page, 16)
+  await selectSlot(page, 16)
   await field(d, 'Title').fill('Lunch')
   await field(d, 'End').fill('13:30')
   await button(d, 'Schedule').click()
@@ -148,7 +155,7 @@ test('grid clicks inherit task defaults and explicit list creation takes precede
 }) => {
   await defaults(page, 135, 15)
   await page.reload()
-  const d = await clickDay(page, 16)
+  const d = await selectSlot(page, 16)
   await expect(field(d, 'List')).toHaveValue('work')
   await expect(field(d, 'Start')).toHaveValue('11:15')
   await expect(field(d, 'End')).toHaveValue('13:30')
@@ -164,6 +171,27 @@ test('grid clicks inherit task defaults and explicit list creation takes precede
   await expect(field(d, 'Start')).toHaveValue('10:30')
   await expect(field(d, 'End')).toHaveValue('12:45')
   await expect(field(d, 'Reminder')).toHaveValue('15')
+})
+
+test('a dragged interval overrides the duration and falls back to Inbox after archiving the default list', async ({
+  page,
+}) => {
+  await defaults(page, 105, 1440)
+  const d = await preferences(page)
+  await button(d, 'Lists & layers').click()
+  await button(d, 'Edit list Work').click()
+  await field(d, 'Archive this list').check()
+  await button(d, 'Save').click()
+  await closed(page)
+  await selectSlot(page, 17, 45)
+  await expect(field(d, 'List')).toHaveValue('inbox')
+  await expect(field(d, 'Start')).toHaveValue('11:15')
+  await expect(field(d, 'End')).toHaveValue('12:00')
+  await expect(field(d, 'Reminder')).toHaveValue('1440')
+  await field(d, 'Title').fill('Review')
+  await button(d, 'Create').click()
+  await closed(page)
+  await expect(card(page, 'Review')).toHaveAccessibleName('Review · 11:15–12:00')
 })
 
 test('the quick editor honors the configured duration and at-start reminder for an event', async ({
@@ -200,7 +228,7 @@ test('turning off new reminders leaves previous choices intact and all-day tasks
   await card(page, 'Proofread').click()
   await expect(field(d, 'Reminder')).toHaveValue('0')
   await button(d, 'Cancel').click()
-  await clickDay(page, 16)
+  await selectSlot(page, 16)
   await expect(field(d, 'Reminder')).toHaveValue('none')
 })
 

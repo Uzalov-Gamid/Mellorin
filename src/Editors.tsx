@@ -15,7 +15,6 @@ import {
   Trash2,
 } from 'lucide-react'
 import {
-  newReminder,
   type Block,
   type Occurrence,
   type Task,
@@ -30,14 +29,12 @@ import {
   clock,
   timeLabel,
   mins,
-  nextHour,
   difference,
   distance,
   sumDays,
   iso,
   validDay,
   parseRule,
-  today,
 } from './model'
 import { type Zone } from './layout'
 import { completion, closed } from './lists'
@@ -52,6 +49,7 @@ import {
   childTasks,
   initialFields,
   applyTemplate,
+  timedFields,
   cleanFields,
   duplicateTask,
   validLocation,
@@ -99,11 +97,7 @@ export function TaskEditor({
   const { task, instance, draft } = state
   const prefs = data.settings[0]
   const [fields, set] = useState<Fields>(() => draft?.fields ?? initialFields(task, instance))
-  const patch = (p: Partial<Fields>) =>
-    set((old) => {
-      const timed = p.start != null && old.start == null && old.kind !== 'note' && !old.reminder
-      return { ...old, ...(timed ? newReminder(prefs) : {}), ...p }
-    })
+  const patch = (p: Partial<Fields>) => set((old) => ({ ...old, ...p }))
   const childrenExist = !!instance && data.tasks.some((t) => t.parent === task.id)
   const [more, setMore] = useState(
     state.expanded ?? (!!fields.checks.length || !!fields.parent || childrenExist),
@@ -269,11 +263,7 @@ export function TaskEditor({
       return
     }
     const value = applyTemplate(fields, template)
-    if (value.kind === 'event' && !value.date) {
-      value.date = today()
-      value.start = nextHour()
-      if (!value.reminder) Object.assign(value, newReminder(prefs))
-    }
+    if (value.kind === 'event' && !value.date) Object.assign(value, timedFields(value, prefs, template))
     set(value)
     setTags(value.tags.join(', '))
     setStep('')
@@ -415,8 +405,10 @@ export function TaskEditor({
                         disabled={v !== 'task' && hasChildren}
                         title={v !== 'task' && hasChildren ? childrenHint : name}
                         onClick={() => {
-                          if (v === 'event' && !fields.date) patch({ date: today(), start: nextHour() })
-                          patch({ kind: v })
+                          const next = { ...fields, kind: v }
+                          if (v === 'event' && !fields.date)
+                            Object.assign(next, timedFields(next, prefs))
+                          set(next)
                           ref.current?.focus()
                         }}
                       >

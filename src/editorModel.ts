@@ -2,6 +2,7 @@ import {
   type Day,
   type Task,
   type Fields,
+  type Prefs,
   type Check,
   type Occurrence,
   type List,
@@ -10,6 +11,9 @@ import {
   sumDays,
   distance,
   newTask,
+  newReminder,
+  nextHour,
+  today,
   occurrence,
   id,
   duration,
@@ -149,6 +153,21 @@ export function applyTemplate(fields: Fields, template: Task): Fields {
     kind: template.kind,
     tags: [...template.tags],
     checks: copyChecks(template.checks),
+  }
+}
+export function timedFields(fields: Fields, prefs: Prefs, template?: Task) {
+  // Content-only templates and undated tasks store newTask's placeholder of 60 minutes.
+  const saved =
+    template && (template.start != null || template.duration !== 60) ? template.duration : undefined
+  const minutes =
+    fields.duration > 0 && fields.duration !== 60 && fields.duration < 1440
+      ? fields.duration
+      : (prefs.defaultDuration ?? 60)
+  return {
+    date: fields.date || today(),
+    start: fields.start ?? nextHour(),
+    duration: saved ?? minutes,
+    ...(fields.kind !== 'note' && !fields.reminder ? newReminder(prefs) : {}),
   }
 }
 export function duplicateTask(fields: Fields): Task {
