@@ -60,11 +60,11 @@
 .calendar-desk .segmented button:hover:not(.on) {
   color: var(--ink);
 }
-.calendar-desk :is(.desk-controls, .desk-heading) :is(select, input:not([type='checkbox'])) {
+.calendar-desk :is(.desk-controls, .desk-heading) :is(.app-select, input:not([type='checkbox'])) {
   min-height: 30px;
   padding-block: 4px;
 }
-.calendar-desk :is(button, input, select):focus-visible {
+.calendar-desk :is(button, input):focus-visible {
   outline: 2px solid var(--desk-highlight);
   outline-offset: 2px;
 }
@@ -85,8 +85,8 @@
 .desk-controls {
   flex-wrap: wrap;
 }
-.desk-controls select,
-.desk-heading select {
+.desk-controls .app-select,
+.desk-heading .app-select {
   flex: 0 1 auto;
   max-width: min(100%, 285px);
   font-size: 13px;

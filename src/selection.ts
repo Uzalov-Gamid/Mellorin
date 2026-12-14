@@ -1,3 +1,4 @@
+import { choiceOpen } from './AppSelect'
 import { useEffect, useRef, type RefObject } from 'react'
 import { clamp } from './model'
 import './selection.css'
@@ -157,7 +158,7 @@ export function useSelection(ref: RefObject<HTMLDivElement | null>, options: Opt
       document.addEventListener(
         'keydown',
         (e) => {
-          if (e.key === 'Escape') {
+          if (e.key === 'Escape' && !e.defaultPrevented && !choiceOpen()) {
             e.preventDefault()
             e.stopImmediatePropagation()
             end(false)

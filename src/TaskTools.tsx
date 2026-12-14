@@ -1,3 +1,5 @@
+import { AppSelect } from './AppSelect'
+import { listColor } from './colors'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import {
   ArrowLeft,
@@ -81,7 +83,7 @@ export function Arrange({
   const [selected, setSelected] = useState<Set<string> | null>(null)
   const [folded, setFolded] = useState(new Set<string>())
   const filter = useRef<HTMLInputElement>(null)
-  const picker = useRef<HTMLSelectElement>(null)
+  const picker = useRef<HTMLButtonElement>(null)
   const list = useRef<HTMLDivElement>(null)
   const lastFocus = useRef('')
   const lookup = useMemo(() => new Map(data.lists.map((l) => [l.id, l])), [data.lists])
@@ -187,22 +189,25 @@ export function Arrange({
           </button>
         ))}
       </div>
-      <select
+      <AppSelect
         value={fieldValue}
         ref={picker}
         aria-label={t(...chooseNames[by])}
-        onChange={(e) => {
-          const v = e.target.value
+        onValueChange={(v) => {
           adjust({ [by]: v === '*' ? undefined : v.slice(2) })
         }}
       >
         <option value="*">{t(...allNames[by])}</option>
         {choices.map((c) => (
-          <option key={c.key} value={'g:' + c.key}>
+          <option
+            key={c.key}
+            value={'g:' + c.key}
+            data-color={by === 'list' ? listColor(lookup.get(c.key)) : undefined}
+          >
             {c.label}
           </option>
         ))}
-      </select>
+      </AppSelect>
       {showFilters && (
         <div className="tools-filters">
           <div className="field-search">

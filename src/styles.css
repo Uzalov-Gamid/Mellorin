@@ -40,15 +40,13 @@ body.dragging * {
 }
 button,
 input,
-textarea,
-select {
+textarea {
   font: inherit;
   color: inherit;
   letter-spacing: inherit;
 }
 input,
-textarea,
-select {
+textarea {
   border: 1px solid var(--border);
   border-radius: 8px;
   min-width: 0;
@@ -65,7 +63,7 @@ input[type='checkbox'] {
   margin: 0;
   accent-color: var(--action);
 }
-input[type='date'],
+input.date-input,
 input[type='time'],
 input.time-input {
   font-variant-numeric: tabular-nums;
@@ -76,7 +74,7 @@ input[type='time'],
 input.time-input {
   width: 99px;
 }
-input[type='date'] {
+input.date-input {
   width: 140px;
 }
 input::placeholder,
@@ -86,10 +84,6 @@ textarea::placeholder {
 textarea {
   resize: vertical;
   min-height: 78px;
-}
-select {
-  cursor: pointer;
-  padding-right: 24px;
 }
 button {
   border: 0;
@@ -146,7 +140,7 @@ summary:focus-visible {
 }
 input:focus,
 textarea:focus,
-select:focus,
+.app-select:focus,
 .field-search:focus-within,
 .capture:focus-within {
   outline: 0;
@@ -865,7 +859,7 @@ kbd {
 .filters {
   gap: 6px;
 }
-.filters select {
+.filters .app-select {
   font-size: 12px;
   padding: 4px 7px;
   min-height: 31px;
@@ -1116,14 +1110,14 @@ dialog footer {
   flex-wrap: wrap;
   font-size: 13px;
 }
-.control-row > select {
+.control-row > .app-select {
   flex: 1;
 }
 .control-row .number {
   width: 55px;
 }
 .control-row input,
-.control-row select {
+.control-row .app-select {
   font-size: 13px;
 }
 .control-row .text-button {
@@ -1211,7 +1205,7 @@ details[open] > *:not(summary) {
   margin-top: 10px;
 }
 details input,
-details select {
+details .app-select {
   width: 100%;
 }
 .shortcuts > div {

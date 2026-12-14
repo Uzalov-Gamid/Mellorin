@@ -1,3 +1,5 @@
+import { DateField } from './DateField'
+import { AppSelect, choiceOpen } from './AppSelect'
 import { TIME_BLOCKS_ENABLED } from './features'
 import { useEffect, useMemo, useRef, useState, lazy, Suspense } from 'react'
 import {
@@ -128,10 +130,11 @@ function DateJump({ anchor, go, close }: { anchor: Day; go: (day: Day) => void; 
         }}
       >
         <div className="dialog-content">
-          <label>
-            {t('Date', 'Дата')}
-            <input
-              type="date"
+          <div className="date-label">
+            <label htmlFor="jump-day">{t('Date', 'Дата')}</label>
+            <DateField
+              id="jump-day"
+              aria-label={t('Date', 'Дата')}
               name="date"
               data-focus
               required
@@ -139,7 +142,7 @@ function DateJump({ anchor, go, close }: { anchor: Day; go: (day: Day) => void; 
               max="2200-12-31"
               defaultValue={anchor}
             />
-          </label>
+          </div>
         </div>
         <footer>
           <button type="button" className="plain" onClick={close}>
@@ -967,7 +970,7 @@ function Calendar({
   useEffect(() => {
     const resize = () => setSmall(window.innerWidth < 980)
     const clicked = (e: PointerEvent) => {
-      if (!(e.target as Element).closest('.popup-root')) setMenu('')
+      if (!(e.target as Element).closest('.popup-root,.choice-popup')) setMenu('')
     }
     window.addEventListener('resize', resize)
     document.addEventListener('pointerdown', clicked)
@@ -984,7 +987,8 @@ function Calendar({
         e.defaultPrevented ||
         e.isComposing ||
         e.altKey ||
-        document.querySelector('dialog[open]')
+        document.querySelector('dialog[open]') ||
+        choiceOpen()
       )
         return
       // A narrow sidebar covers the workspace. Return to its visible toggle
@@ -1009,9 +1013,9 @@ function Calendar({
       }
       const input =
         e.target instanceof Element
-          ? e.target.closest<HTMLElement>('input,textarea,select,[contenteditable]')
+          ? e.target.closest<HTMLElement>('input,textarea,.app-select,.choice-popup,[contenteditable]')
           : null
-      if (input) {
+      if (input && !(e.key === 'Escape' && input.matches('.app-select'))) {
         if (e.key === 'Escape') {
           e.preventDefault()
           input.blur()
@@ -1468,11 +1472,11 @@ function Calendar({
                   </button>
                   <label className="gap-control">
                     {t('Free time', 'Свободно')}
-                    <select
+                    <AppSelect
                       aria-label={t('Show free time', 'Свободное время')}
                       value={prefs.minGap ?? 0}
-                      onChange={(e) => {
-                        setPrefs({ minGap: +e.target.value })
+                      onValueChange={(next) => {
+                        setPrefs({ minGap: +next })
                         close()
                       }}
                     >
@@ -1481,7 +1485,7 @@ function Calendar({
                           {minutes ? minutes + t(' min or more', ' мин и более') : t('Off', 'Скрыть')}
                         </option>
                       ))}
-                    </select>
+                    </AppSelect>
                   </label>
                   <button
                     tabIndex={0}

@@ -1,0 +1,50 @@
+/* Closed fields. Density and width follow the surrounding form. */
+.app-select {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 36px;
+  padding: 7px 6px 7px 10px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--paper);
+  text-align: left;
+  cursor: pointer;
+}
+.app-select > .choice-label {
+  display: block;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: inherit;
+  pointer-events: none;
+}
+.app-select > svg.choice-arrow {
+  flex: none;
+  width: var(--choice-arrow-size, 15px);
+  height: var(--choice-arrow-size, 15px);
+  color: var(--choice-arrow-ink, var(--muted));
+  stroke-width: 1.8;
+  pointer-events: none;
+}
+.app-select[aria-expanded='true'] > .choice-arrow {
+  transform: rotate(180deg);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .app-select > .choice-arrow {
+    transition: transform 120ms ease-out;
+  }
+}
+@media (forced-colors: active) {
+  .app-select > svg.choice-arrow {
+    color: ButtonText;
+  }
+  .app-select:disabled > svg.choice-arrow {
+    color: GrayText;
+  }
+}

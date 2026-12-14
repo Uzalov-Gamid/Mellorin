@@ -1,3 +1,6 @@
+import { DateField } from './DateField'
+import { SuggestInput, AppSelect } from './AppSelect'
+import { listColor } from './colors'
 import { TimeInput } from './TimeInput'
 import { useMemo, useReducer, useRef, useState, useLayoutEffect } from 'react'
 import {
@@ -281,11 +284,11 @@ function TaskPlan({
           </label>
           {current && (
             <>
-              <select
+              <AppSelect
                 aria-label={t('Free time', 'Свободное время')}
                 value={gaps.indexOf(current)}
-                onChange={(e) => {
-                  const gap = gaps[+e.target.value]
+                onValueChange={(next) => {
+                  const gap = gaps[+next]
                   setPicked({ at: gap.end - 1, parent: gap.parent })
                   choose('')
                   setError('')
@@ -297,7 +300,7 @@ function TaskPlan({
                     {gap.parent ? ' · ' + taskNames.get(gap.parent) : ''}
                   </option>
                 ))}
-              </select>
+              </AppSelect>
               <small>
                 {asDuration(current.end - current.start, ru)} {t('available', 'свободно')}
               </small>
@@ -421,7 +424,7 @@ function TaskPlan({
                       <strong>{selection.title}</strong>
                       <label>
                         {t('Duration in minutes', 'Длительность в минутах')}
-                        <input
+                        <SuggestInput
                           data-focus
                           name="duration"
                           type="number"
@@ -429,14 +432,9 @@ function TaskPlan({
                           min={1}
                           max={1440}
                           required
-                          list="desk-durations"
+                          items={[15, 30, 60, 90, 120]}
                           defaultValue={estimate(pref, selection) || target?.duration || 30}
                         />
-                        <datalist id="desk-durations">
-                          {[15, 30, 60, 90, 120].map((v) => (
-                            <option key={v} value={v} />
-                          ))}
-                        </datalist>
                       </label>
                       <small>
                         {t(
@@ -528,18 +526,18 @@ function Activity({ data, actions, day }: Base & { day: Day }) {
           <ChartNoAxesCombined />
           {t('Activity map', 'Карта активности')}
         </h2>
-        <select
+        <AppSelect
           aria-label={t('Activity list', 'Список для карты')}
           value={filter}
-          onChange={(e) => {
-            setFilter(e.target.value)
+          onValueChange={(next) => {
+            setFilter(next)
             select(undefined)
             setCursor(undefined)
           }}
         >
           <option value="">{t('All lists', 'Все списки')}</option>
           {data.lists.map((l) => (
-            <option key={l.id} value={'list:' + l.id}>
+            <option key={l.id} value={'list:' + l.id} data-color={listColor(l)}>
               {l.title}
             </option>
           ))}
@@ -552,7 +550,7 @@ function Activity({ data, actions, day }: Base & { day: Day }) {
               ))}
             </optgroup>
           )}
-        </select>
+        </AppSelect>
       </div>
       <small>
         {t('Active days', 'Активных дней')} · {records.size} · {format(start, { dateStyle: 'medium' })} –{' '}
@@ -670,15 +668,13 @@ export function DayPlanner({ data, actions, anchor, slot }: Base & { anchor: Day
         >
           <ChevronLeft />
         </IconButton>
-        <input
-          type="date"
+        <DateField
           aria-label={t('Planner date', 'Дата плана')}
           value={day}
           min="1900-01-01"
           max="2200-12-31"
-          onChange={(e) => {
-            if (validDay(e.target.value)) setChosen(e.target.value)
-          }}
+          required
+          onDateChange={setChosen}
         />
         <IconButton
           label={t('Next day', 'Следующий день')}

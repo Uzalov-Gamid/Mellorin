@@ -1,3 +1,4 @@
+import { choiceOpen } from './AppSelect'
 import type { PlannerSlot } from './plannerPreview'
 import { eventColors } from './colors'
 import {
@@ -379,7 +380,7 @@ export default function Grid(props: Props) {
       setGhost(null)
     }
     function escape(ev: KeyboardEvent) {
-      if (ev.key === 'Escape') {
+      if (ev.key === 'Escape' && !ev.defaultPrevented && !choiceOpen()) {
         ev.preventDefault()
         ev.stopPropagation()
         reset()

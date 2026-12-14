@@ -1,0 +1,113 @@
+.date-label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+}
+.date-field {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: 140px;
+  max-width: 100%;
+  min-width: 0;
+}
+.date-field > input.date-input {
+  width: 100%;
+  padding-right: 29px;
+}
+.date-input {
+  font-variant-numeric: tabular-nums;
+}
+.date-field .date-open.icon {
+  position: absolute;
+  right: 2px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--muted);
+  padding: 0;
+  width: 25px;
+  height: 25px;
+  min-height: 0;
+}
+.date-field .date-open.icon svg {
+  width: 15px;
+  height: 15px;
+}
+.date-field .date-open:is(:hover, [aria-expanded='true']) {
+  color: var(--ink);
+  background: var(--hover);
+}
+input.date-input[aria-invalid='true']:not(:focus) {
+  box-shadow: inset 0 0 0 1px var(--danger);
+}
+.date-popup {
+  position: fixed;
+  z-index: 1100;
+  inset: auto;
+  width: min(280px, calc(100vw - 16px));
+  max-height: calc(100dvh - 56px);
+  height: auto;
+  box-sizing: border-box;
+  overflow: auto;
+  overscroll-behavior: contain;
+  margin: 0;
+  padding: 9px;
+  border: 1px solid var(--menu-border);
+  border-radius: var(--menu-radius);
+  background: var(--menu-surface);
+  color: var(--ink);
+  box-shadow: var(--shadow);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.3;
+}
+.date-popup .date-calendar {
+  border: 0;
+  width: 100%;
+  padding: 0;
+  background: transparent;
+}
+.date-popup .editor-month {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 5px;
+}
+.date-popup .editor-month b {
+  font-weight: 550;
+}
+.date-popup .editor-days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  text-align: center;
+  gap: 2px;
+}
+.date-popup .editor-days > span {
+  color: var(--muted);
+  font-size: 11px;
+  padding: 5px 0;
+}
+.date-popup .editor-days > button {
+  min-height: 28px;
+  padding: 3px;
+  border-radius: 6px;
+  font-variant-numeric: tabular-nums;
+}
+.date-popup .editor-days > .outside {
+  color: var(--muted);
+}
+.date-popup .editor-days > button:hover:not(:disabled) {
+  background: var(--hover);
+}
+.date-popup .editor-days > button[aria-pressed='true'] {
+  background: var(--action);
+  color: var(--accent-label);
+}
+.date-calendar .editor-days > button[aria-current='date']:not([aria-pressed='true']) {
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.date-popup .text-button {
+  display: block;
+  margin: 6px 0 0 auto;
+}

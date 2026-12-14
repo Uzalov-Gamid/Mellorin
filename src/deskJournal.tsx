@@ -1,3 +1,4 @@
+import { DateField } from './DateField'
 import { TimeInput } from './TimeInput'
 import { useMemo, useState } from 'react'
 import { ChevronLeft, ChevronRight, Moon, Plus, SlidersHorizontal, Utensils } from 'lucide-react'
@@ -269,10 +270,17 @@ function Energy({ data, day, actions, close }: Part & { close: () => void }) {
           </label>
           {profile ? (
             <>
-              <label>
-                {t('Date of birth', 'Дата рождения')}
-                <input type="date" name="birth" defaultValue={v?.birth} max={day} required />
-              </label>
+              <div className="date-label">
+                <label htmlFor="energy-birth">{t('Date of birth', 'Дата рождения')}</label>
+                <DateField
+                  id="energy-birth"
+                  aria-label={t('Date of birth', 'Дата рождения')}
+                  name="birth"
+                  defaultValue={v?.birth}
+                  max={day}
+                  required
+                />
+              </div>
               <label>
                 {t('Weight, kg', 'Вес, кг')}
                 <input

@@ -1,4 +1,5 @@
 import { test, expect, type Locator, type Page } from '@playwright/test'
+import { choose } from './choose'
 
 const button = (p: Page | Locator, name: string) => p.getByRole('button', { name, exact: true })
 const handle = (p: Page) => p.getByRole('separator', { name: 'All-day row height' })
@@ -172,7 +173,7 @@ test('keyboard and viewport limits keep the first and last cards reachable in a 
   await expect.poll(() => preference(p)).toBeNull()
   await button(p, 'Settings').click()
   const dialog = p.getByRole('dialog')
-  await dialog.getByLabel('Language', { exact: true }).selectOption('ru')
+  await choose(dialog.getByLabel('Language', { exact: true }), 'ru')
   await button(dialog, 'Готово').click()
   const ru = p.getByRole('separator', { name: 'Высота строки «Весь день»' })
   await expect(ru).toHaveAttribute('aria-valuetext', /Автоматически/)

@@ -3,7 +3,6 @@
   --accent-hover: #605ae1;
 }
 button,
-select,
 input,
 textarea,
 .icon {
@@ -69,21 +68,27 @@ dialog footer {
     0 1px 5px #0004;
 }
 .pop {
-  padding: 5px;
-  background: #2b2b2d;
-  border: 1px solid #444447;
+  padding: 4px;
+  background: var(--menu-surface);
+  border: 1px solid var(--menu-border);
+  border-radius: var(--menu-radius);
+  box-shadow: var(--shadow);
 }
 .pop button {
-  border-radius: 4px;
+  border-radius: 5px;
   padding-block: 5px;
-  min-height: 28px;
-}
-.pop button:hover:not(:disabled) {
-  background: #414144;
+  min-height: 31px;
 }
 .pop button.picked {
+  color: var(--menu-selected);
+  background: transparent;
+}
+.pop button.picked svg:last-child {
+  color: var(--accent);
+}
+.pop button:is(:hover, :focus-visible):not(:disabled, .app-select) {
   color: var(--ink);
-  background: #414147;
+  background: var(--menu-active);
 }
 .toast,
 .demo-strip {

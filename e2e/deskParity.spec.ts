@@ -1,4 +1,5 @@
 import { test, expect, type Locator, type Page } from '@playwright/test'
+import { choose, inspectChoices } from './choose'
 
 const button = (e: Page | Locator, name: string) => e.getByRole('button', { name, exact: true })
 const field = (e: Page | Locator, name: string) => e.getByLabel(name, { exact: true })
@@ -27,7 +28,7 @@ async function task(p: Page, repeating = true) {
   await field(d, 'Title').fill(title)
   if (repeating) {
     await button(d, 'All day').click()
-    await field(d, 'Repeat').selectOption({ label: 'Daily' })
+    await choose(field(d, 'Repeat'), { label: 'Daily' })
     await field(d, 'Repeat until').fill('2030-04-18')
   }
   await button(d, 'Create').click()
@@ -39,7 +40,7 @@ async function visit(p: Page, area = 'Day planner') {
   await expect(header(p).locator('h1')).toHaveText(area)
 }
 
-async function choose(p: Page) {
+async function chooseTask(p: Page) {
   await p.locator('.desk-candidates button').filter({ hasText: title }).press('Enter')
 }
 
@@ -49,7 +50,7 @@ test('planning a later all-day occurrence changes only the chosen tail and can b
   await task(p)
   await visit(p)
   await button(p, 'Next day').click()
-  await choose(p)
+  await chooseTask(p)
   const schedule = button(p, 'Schedule here')
   await schedule.press('Enter')
   const d = dialog(p)
@@ -79,7 +80,7 @@ test('the first open date has two scopes and an elapsed interval is never silent
 }) => {
   await task(p)
   await visit(p)
-  await choose(p)
+  await chooseTask(p)
   await button(p, 'Schedule here').click()
   const d = dialog(p)
   await expect(d).toContainText('10:28–10:58')
@@ -88,7 +89,7 @@ test('the first open date has two scopes and an elapsed interval is never silent
   await p.clock.setFixedTime(new Date(date + 'T10:40:00+03:00'))
   await button(d, 'Only this occurrence').click()
   await expect(p.getByRole('alert')).toContainText('slot has changed')
-  await choose(p)
+  await chooseTask(p)
   await expect(p.locator('.desk-booking')).toContainText('10:41–11:11')
   await button(p, 'Schedule here').click()
   await button(d, 'Only this occurrence').click()
@@ -108,7 +109,7 @@ test('a series edited in another window cannot be overwritten by a pending booki
   const other = await ready
   await expect(allDay(other)).toHaveCount(4)
   await visit(p)
-  await choose(p)
+  await chooseTask(p)
   await button(p, 'Schedule here').click()
   await expect(dialog(p)).toContainText('10:28–10:58')
   await allDay(other).first().click()
@@ -144,8 +145,10 @@ test('tasks with a start only leave a continuous gap and show a single time in t
     await saved(p)
   }
   await visit(p)
-  await expect(field(p, 'Free time').locator('option')).toHaveText(['10:28–24:00'])
-  await choose(p)
+  await inspectChoices(field(p, 'Free time'), async (popup) => {
+    await expect(popup.getByRole('option')).toHaveText(['10:28–24:00'])
+  })
+  await chooseTask(p)
   const rows = p.getByRole('list', { name: 'Schedule preview' }).getByRole('listitem')
   await expect(rows).toHaveCount(3)
   await expect(rows.nth(0)).toContainText('10:28–10:58')
@@ -154,7 +157,9 @@ test('tasks with a start only leave a continuous gap and show a single time in t
   await button(p, 'Schedule here').click()
   await saved(p)
   await p.reload()
-  await expect(field(p, 'Free time').locator('option')).toHaveText(['10:58–24:00'])
+  await inspectChoices(field(p, 'Free time'), async (popup) => {
+    await expect(popup.getByRole('option')).toHaveText(['10:58–24:00'])
+  })
   await button(p, 'Back to calendar').click()
   await expect(timed(p)).toHaveAccessibleName(title + ' · 10:28–10:58')
   await p.locator('.event-body').filter({ hasText: 'Bell' }).click()
@@ -173,9 +178,9 @@ test('a current 15-minute gap opens its remaining minutes instead of a later win
   await button(d, 'Create').click()
   await saved(p)
   await button(p, 'More options').click()
-  await field(p, 'Show free time').selectOption('15')
+  await choose(field(p, 'Show free time'), '15')
   await button(p, 'Free time 10:27–10:42').click()
-  await expect(field(p, 'Free time').locator('option:checked')).toHaveText('10:28–10:42')
+  await expect(field(p, 'Free time')).toHaveText('10:28–10:42')
   await expect(p.locator('.desk-planning')).toContainText('14 min available')
 })
 
@@ -198,7 +203,7 @@ test('a preview places the proposal between real adjacent bookings before commit
   }
   await task(p, false)
   await visit(p)
-  await choose(p)
+  await chooseTask(p)
   const rows = p.getByRole('list', { name: 'Schedule preview' }).getByRole('listitem')
   await expect(rows).toHaveCount(3)
   await expect(rows.nth(0)).toContainText('Long task')
@@ -213,13 +218,13 @@ test('a preview places the proposal between real adjacent bookings before commit
   await button(p, 'Back to calendar').click()
   await expect(p.locator('.drawer')).toHaveCount(0)
   await timed(p).click()
-  await expect(field(dialog(p), 'Reminder')).toHaveValue('0')
+  await expect(field(dialog(p), 'Reminder')).toHaveAttribute('value', '0')
 })
 
 test('start reminders are visible and can be disabled before booking', async ({ page: p }) => {
   await task(p, false)
   await visit(p)
-  await choose(p)
+  await chooseTask(p)
   const remind = p.getByRole('checkbox', { name: 'Remind at the start while Mellorin is open' })
   await expect(remind).toBeChecked()
   await remind.uncheck()
@@ -228,7 +233,7 @@ test('start reminders are visible and can be disabled before booking', async ({ 
   await button(p, 'Back to calendar').click()
   await expect(p.locator('.drawer')).toBeVisible()
   await timed(p).click()
-  await expect(field(dialog(p), 'Reminder')).toHaveValue('none')
+  await expect(field(dialog(p), 'Reminder')).toHaveAttribute('value', 'none')
 })
 
 test('the focus task picker reaches later results without changing the search', async ({ page: p }) => {

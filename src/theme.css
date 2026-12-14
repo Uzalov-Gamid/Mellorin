@@ -2,6 +2,11 @@
   color-scheme: dark;
   --paper: #1e1e1e;
   --panel: #282828;
+  --menu-surface: #27272b;
+  --menu-border: #49494f;
+  --menu-active: #464064;
+  --menu-selected: #e0ddff;
+  --menu-radius: 9px;
   --soft: #1a1a1a;
   --faint: #262628;
   --hover: #343437;

@@ -1,4 +1,5 @@
 import { test, expect, type Locator, type Page } from '@playwright/test'
+import { choose } from './choose'
 
 const day = '2030-04-15'
 const btn = (p: Page | Locator, name: string) => p.getByRole('button', { name, exact: true })
@@ -55,10 +56,10 @@ test('opens a list by name, creates inside the selected list and hides only its 
   await capture(p, 'Write a first draft')
   await btn(p, 'Create').click()
   const d = dlg(p)
-  await expect(field(d, 'List')).toHaveValue('work')
+  await expect(field(d, 'List')).toHaveAttribute('value', 'work')
   await btn(d, 'Cancel').click()
   await btn(board(p), 'Write a first draft').click()
-  await expect(field(d, 'List')).toHaveValue('work')
+  await expect(field(d, 'List')).toHaveAttribute('value', 'work')
   await btn(d, 'Set time').click()
   await field(d, 'Start').fill('10:00')
   await field(d, 'End').fill('11:00')
@@ -113,7 +114,7 @@ test('retains the folder, board layout, empty sections, custom order, input and 
   ])
   await expect(field(p, 'Add to Review')).toHaveValue('Unsaved text')
   await btn(p, 'Group and sort').click()
-  await dlg(p).getByRole('combobox', { name: 'Column width' }).selectOption({ label: 'Wide' })
+  await choose(dlg(p).getByRole('combobox', { name: 'Column width' }), { label: 'Wide' })
   await field(dlg(p), 'Show input box').uncheck()
   await btn(dlg(p), 'Done').click()
   await btn(side(p), 'Study').click()
@@ -223,7 +224,7 @@ test('new calendar and task windows share changes but preserve the owner’s wor
 test('reveals free intervals, opens day planner and keeps the selected day', async ({ page: p }) => {
   await plan(p, 'Design')
   await btn(p, 'More options').click()
-  await field(p, 'Show free time').selectOption('45')
+  await choose(field(p, 'Show free time'), '45')
   const gap = p
     .locator('.day-cell')
     .first()
@@ -238,7 +239,7 @@ test('Russian narrow layout has a single calendar and navigable lists with long 
   page: p,
 }) => {
   await btn(p, 'Settings').click()
-  await field(dlg(p), 'Language').selectOption('ru')
+  await choose(field(dlg(p), 'Language'), 'ru')
   await btn(dlg(p), 'Готово').click()
   await p.setViewportSize({ width: 360, height: 720 })
   await btn(p, 'Боковая панель').click()
@@ -265,7 +266,7 @@ test('the list toolbar and N reopen the same unfinished draft', async ({ page: p
   await expect(dlg(p)).toHaveCount(0)
   await btn(p, 'Create').click()
   await expect(field(dlg(p), 'Title')).toHaveValue('Proposal')
-  await expect(field(dlg(p), 'List')).toHaveValue('work')
+  await expect(field(dlg(p), 'List')).toHaveAttribute('value', 'work')
   await p.mouse.click(10, 10)
   await p.keyboard.press('n')
   await expect(field(dlg(p), 'Title')).toHaveValue('Proposal')

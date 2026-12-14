@@ -1,32 +1,10 @@
+import { DateField, MonthPicker } from './DateField'
+import { AppSelect, choiceOpen } from './AppSelect'
 import { TimeInput } from './TimeInput'
-import { useState, useRef, useEffect, type KeyboardEvent, type ReactNode } from 'react'
-import {
-  Bell,
-  CalendarDays,
-  ChevronLeft,
-  ChevronRight,
-  Clock3,
-  Flag,
-  Plus,
-  Repeat2,
-  Sun,
-  X,
-} from 'lucide-react'
-import {
-  type Fields,
-  type Day,
-  clock,
-  weekday,
-  validDay,
-  today,
-  sumDays,
-  range,
-  mins,
-  monthAt,
-  weekStart,
-  pad,
-} from './model'
-import { IconButton, capital, useText } from './ui'
+import { useState, useRef, useEffect, type ReactNode } from 'react'
+import { Bell, CalendarDays, Clock3, Flag, Plus, Repeat2, Sun, X } from 'lucide-react'
+import { type Fields, type Day, clock, weekday, validDay, today, sumDays, mins, pad } from './model'
+import { IconButton, useText } from './ui'
 import {
   asReminder,
   changeRule,
@@ -46,78 +24,8 @@ import {
 
 type Change = (p: Partial<Fields>) => void
 type Picker = 'date' | 'endDate' | 'start' | 'end'
-type DateInput = { value: Day; min?: Day; max?: Day; choose: (d: Day) => void; close: () => void }
 const minDay = '1900-01-01',
   maxDay = '2200-12-31'
-function MonthPicker({ value, min = minDay, max = maxDay, choose, close }: DateInput) {
-  const { t, format } = useText()
-  const [cursor, setCursor] = useState(value)
-  const dayRef = useRef<HTMLButtonElement>(null)
-  const month = monthAt(cursor, 0)
-  const dates = range(weekStart(month, useText().prefs.weekStartsOn), 42)
-  function move(delta: number) {
-    const target = monthAt(month, delta)
-    setCursor(target < min ? min : target > max ? max : target)
-  }
-  useEffect(() => {
-    dayRef.current?.focus()
-  }, [cursor])
-  function moveByKey(e: KeyboardEvent) {
-    const offset = (
-      { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 } as Record<string, number>
-    )[e.key]
-    if (!offset) return
-    e.preventDefault()
-    const candidate = sumDays(cursor, offset)
-    if (candidate >= min && candidate <= max) setCursor(candidate)
-  }
-  return (
-    <section className="editor-picker" aria-label={t('Choose date', 'Выбор даты')}>
-      <div className="editor-month">
-        <IconButton
-          label={t('Previous month', 'Предыдущий месяц')}
-          disabled={month <= min}
-          onClick={() => move(-1)}
-        >
-          <ChevronLeft />
-        </IconButton>
-        <b>{capital(format(month, { month: 'long', year: 'numeric' }).replace(' г.', ''))}</b>
-        <IconButton
-          label={t('Next month', 'Следующий месяц')}
-          disabled={monthAt(month, 1) > max}
-          onClick={() => move(1)}
-        >
-          <ChevronRight />
-        </IconButton>
-      </div>
-      <div className="editor-days" role="group" aria-label={t('Days', 'Дни')}>
-        {dates.slice(0, 7).map((d) => (
-          <span key={d}>{format(d, { weekday: 'short' }).slice(0, 2)}</span>
-        ))}
-        {dates.map((d) => (
-          <button
-            type="button"
-            key={d}
-            ref={d === cursor ? dayRef : undefined}
-            tabIndex={d === cursor ? 0 : -1}
-            aria-pressed={d === value}
-            aria-label={d}
-            className={d.slice(0, 7) !== month.slice(0, 7) ? 'outside' : ''}
-            disabled={d < min || d > max}
-            onClick={() => choose(d)}
-            onKeyDown={moveByKey}
-          >
-            {Number(d.slice(8))}
-          </button>
-        ))}
-      </div>
-      <button className="text-button" type="button" onClick={close}>
-        {t('Cancel', 'Отмена')}
-      </button>
-    </section>
-  )
-}
-
 function TimePicker({
   value,
   choose,
@@ -132,7 +40,7 @@ function TimePicker({
   const twelve = prefs.hourFormat === '12'
   const hour = Math.floor(minute / 60)
   const period = hour >= 12 ? 12 : 0
-  const field = useRef<HTMLSelectElement>(null)
+  const field = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     field.current?.focus()
   }, [])
@@ -142,12 +50,12 @@ function TimePicker({
       role="group"
       aria-label={t('Choose time', 'Выбор времени')}
     >
-      <select
+      <AppSelect
         ref={field}
         aria-label={t('Hours', 'Часы')}
         value={twelve ? hour % 12 || 12 : hour}
-        onChange={(e) => {
-          const n = +e.target.value
+        onValueChange={(next) => {
+          const n = +next
           set((twelve ? (n % 12) + period : n) * 60 + (minute % 60))
         }}
       >
@@ -156,28 +64,28 @@ function TimePicker({
             {twelve ? n || 12 : pad(n)}
           </option>
         ))}
-      </select>
+      </AppSelect>
       <span>:</span>
-      <select
+      <AppSelect
         aria-label={t('Minutes', 'Минуты')}
         value={minute % 60}
-        onChange={(e) => set(Math.floor(minute / 60) * 60 + +e.target.value)}
+        onValueChange={(next) => set(Math.floor(minute / 60) * 60 + +next)}
       >
         {Array.from({ length: 60 }, (_, n) => (
           <option value={n} key={n}>
             {pad(n)}
           </option>
         ))}
-      </select>
+      </AppSelect>
       {twelve && (
-        <select
+        <AppSelect
           aria-label={t('AM or PM', 'До или после полудня')}
           value={period}
-          onChange={(e) => set((minute % 720) + +e.target.value * 60)}
+          onValueChange={(next) => set((minute % 720) + +next * 60)}
         >
           <option value={0}>AM</option>
           <option value={12}>PM</option>
-        </select>
+        </AppSelect>
       )}
       <button type="button" className="primary" onClick={() => choose(minute)}>
         {t('Apply', 'Применить')}
@@ -235,12 +143,7 @@ function Recurrence({
           <Repeat2 aria-hidden="true" />
           <span>{t('Repeat', 'Повтор')}</span>
         </label>
-        <select
-          id="repeat"
-          aria-label={t('Repeat', 'Повтор')}
-          value={choice}
-          onChange={(e) => setRule(e.target.value)}
-        >
+        <AppSelect id="repeat" aria-label={t('Repeat', 'Повтор')} value={choice} onValueChange={setRule}>
           {presets.map((v, i) => (
             <option key={v} value={v}>
               {repeatChoices[i]}
@@ -249,7 +152,7 @@ function Recurrence({
           {choice === 'source' && (
             <option value="source">{t('Imported rule', 'Правило из файла')}</option>
           )}
-        </select>
+        </AppSelect>
       </div>
       {!!rule && (
         <>
@@ -297,30 +200,28 @@ function Recurrence({
                   })}
                 </div>
               )}
-              <label className="control-row">
-                {t('Until', 'До')}
-                <input
-                  type="date"
+              <div className="control-row">
+                <label htmlFor="task-until">{t('Until', 'До')}</label>
+                <DateField
+                  id="task-until"
                   min={minDay}
                   max={maxDay}
                   aria-label={t('Repeat until', 'Повторять до')}
                   value={until}
-                  onChange={(e) =>
-                    setRule(changeRule(rule, 'UNTIL', e.target.value.replaceAll('-', '')))
-                  }
+                  onDateChange={(day) => setRule(changeRule(rule, 'UNTIL', day.replaceAll('-', '')))}
                 />
-              </label>
+              </div>
             </div>
           ) : (
             <p className="hint editor-indent">{rule}</p>
           )}
           <label className="field-pair">
             <span>{t('Repeat from', 'Отсчёт')}</span>
-            <select
+            <AppSelect
               aria-label={t('Repeat from', 'Отсчёт')}
               value={fields.repeatFrom || ''}
-              onChange={(e) =>
-                patch({ repeatFrom: (e.target.value || undefined) as Fields['repeatFrom'] })
+              onValueChange={(next) =>
+                patch({ repeatFrom: (next || undefined) as Fields['repeatFrom'] })
               }
             >
               <option value="">
@@ -329,7 +230,7 @@ function Recurrence({
               </option>
               <option value="due">{t('Due date', 'По сроку')}</option>
               <option value="completion">{t('Completion date', 'По выполнению')}</option>
-            </select>
+            </AppSelect>
           </label>
         </>
       )}
@@ -374,11 +275,10 @@ function Alert({ fields, patch, canNotify }: { fields: Fields; patch: Change; ca
         <span aria-hidden="true">
           <Bell />
         </span>
-        <select
+        <AppSelect
           aria-label={t('Reminder', 'Напоминание')}
           value={!fields.reminder ? 'none' : custom ? 'custom' : String(minutes)}
-          onChange={(e) => {
-            const raw = e.target.value
+          onValueChange={(raw) => {
             setCustom(raw === 'custom')
             if (raw === 'custom') adjust(value, unit)
             else patch({ reminder: raw !== 'none', remindBefore: raw === 'none' ? undefined : +raw })
@@ -391,7 +291,7 @@ function Alert({ fields, patch, canNotify }: { fields: Fields; patch: Change; ca
             </option>
           ))}
           <option value="custom">{t('Custom…', 'Другое время…')}</option>
-        </select>
+        </AppSelect>
       </label>
       {fields.reminder && (
         <div className="editor-indent editor-stack">
@@ -408,17 +308,17 @@ function Alert({ fields, patch, canNotify }: { fields: Fields; patch: Change; ca
                 onChange={(e) => adjust(e.target.value, unit)}
                 required
               />
-              <select
+              <AppSelect
                 aria-label={t('Reminder unit', 'Единица времени')}
                 value={unit}
-                onChange={(e) => adjust(value, +e.target.value)}
+                onValueChange={(next) => adjust(value, +next)}
               >
                 {units.map((v, i) => (
                   <option key={v} value={v}>
                     {[t('Minutes', 'мин.'), t('Hours', 'ч.'), t('Days', 'дн.'), t('Weeks', 'нед.')][i]}
                   </option>
                 ))}
-              </select>
+              </AppSelect>
             </div>
           )}
           {fields.start === null && (
@@ -478,16 +378,12 @@ export function EditorSchedule({
   const span = daySpan(fields)
   const [rangeEnd, showEnd] = useState(!!span)
   const [invalidEnd, setInvalidEnd] = useState<Day | null>(null)
-  const endInput = useRef<HTMLInputElement>(null)
   const problem = invalidEnd
     ? t(
         'The end must be later than the start, within 366 days.',
         'Конец должен быть позже начала, в пределах 366 дней.',
       )
     : ''
-  useEffect(() => {
-    endInput.current?.setCustomValidity(problem)
-  }, [problem])
   const origin = useRef<HTMLElement | null>(null)
   const { date, start } = fields
   const timed = date !== null && start !== null
@@ -516,7 +412,7 @@ export function EditorSchedule({
     }
   }
   function collapse() {
-    const invalid = panel.current?.querySelector<HTMLInputElement>('input:invalid, select:invalid')
+    const invalid = panel.current?.querySelector<HTMLInputElement>('input:invalid')
     if (invalid) {
       invalid.reportValidity()
       return
@@ -570,6 +466,10 @@ export function EditorSchedule({
     setInvalidEnd(null)
     if (fromPicker || picker) close()
   }
+  function updatePlan(next: Partial<Fields>) {
+    patch(next)
+    setExpanded(true)
+  }
   function setPoint(point: boolean) {
     setInvalidEnd(null)
     setPicker(null)
@@ -592,21 +492,22 @@ export function EditorSchedule({
       (timed ? ' · ' + time(start) + (fields.duration ? '–' + time(start + fields.duration) : '') : '') +
       (span && last ? ' · ' + when(last) : '')
     : t('No date', 'Без даты')
+  function openDatePicker(end = false) {
+    origin.current =
+      expanded && document.activeElement instanceof HTMLElement ? document.activeElement : toggle.current
+    setExpanded(true)
+    setPicker(end ? 'endDate' : 'date')
+  }
   const dateField = date && (
-    <input
+    <DateField
       id="task-date"
-      type="date"
+      openCalendar={() => openDatePicker()}
       aria-label={t('Date', 'Дата')}
       min={minDay}
       max={maxDay}
       required
       value={date}
-      onChange={(e) => {
-        if (validDay(e.target.value)) {
-          patch({ date: e.target.value })
-          setInvalidEnd(null)
-        }
-      }}
+      onDateChange={(day) => chooseDay(day)}
     />
   )
   const startField = timed && (
@@ -644,7 +545,13 @@ export function EditorSchedule({
           aria-expanded={expanded}
           aria-controls="entry-schedule"
           onKeyDown={(e) => {
-            if (e.key === 'Escape' && expanded && !e.nativeEvent.isComposing) {
+            if (
+              e.key === 'Escape' &&
+              expanded &&
+              !e.nativeEvent.isComposing &&
+              !e.defaultPrevented &&
+              !choiceOpen()
+            ) {
               e.preventDefault()
               e.stopPropagation()
               collapse()
@@ -733,17 +640,17 @@ export function EditorSchedule({
             title={t('Priority', 'Приоритет') + ' · ' + priorities[fields.priority]}
           >
             <Flag aria-hidden="true" fill={fields.priority ? 'currentColor' : 'none'} />
-            <select
+            <AppSelect
               aria-label={t('Priority', 'Приоритет')}
               value={fields.priority}
-              onChange={(e) => patch({ priority: Number(e.target.value) })}
+              onValueChange={(next) => patch({ priority: Number(next) })}
             >
               {priorities.map((text, i) => (
                 <option key={i} value={i}>
                   {text}
                 </option>
               ))}
-            </select>
+            </AppSelect>
           </label>
         )}
       </div>
@@ -755,7 +662,14 @@ export function EditorSchedule({
           ref={panel}
           onInvalidCapture={() => setExpanded(true)}
           onKeyDown={(e) => {
-            if (e.key !== 'Escape' || !expanded || e.nativeEvent.isComposing) return
+            if (
+              e.key !== 'Escape' ||
+              !expanded ||
+              e.nativeEvent.isComposing ||
+              e.defaultPrevented ||
+              choiceOpen()
+            )
+              return
             e.preventDefault()
             e.stopPropagation()
             if (picker) close()
@@ -912,17 +826,17 @@ export function EditorSchedule({
                   <label htmlFor="task-end-date">{t('End date', 'Дата окончания')}</label>
                   <div className="control-row">
                     <div className="editor-field">
-                      <input
+                      <DateField
                         id="task-end-date"
-                        type="date"
+                        openCalendar={() => openDatePicker(true)}
                         required
                         min={date}
                         max={maxDay}
                         value={invalidEnd ?? last}
-                        ref={endInput}
+                        problem={problem}
                         aria-invalid={invalidEnd !== null}
                         aria-describedby={invalidEnd !== null ? 'end-date-problem' : undefined}
-                        onChange={(e) => chooseDay(e.target.value, true)}
+                        onDateChange={(day) => chooseDay(day, true)}
                       />
                       {trigger('endDate', t('Choose end date', 'Выбрать дату окончания'))}
                     </div>
@@ -973,7 +887,7 @@ export function EditorSchedule({
               <>
                 <Recurrence
                   fields={fields}
-                  patch={patch}
+                  patch={updatePlan}
                   rule={rule}
                   setRule={(value) => {
                     setRule(value)
@@ -981,7 +895,7 @@ export function EditorSchedule({
                   }}
                   basis={basis}
                 />
-                <Alert fields={fields} patch={patch} canNotify={canNotify} />
+                <Alert fields={fields} patch={updatePlan} canNotify={canNotify} />
               </>
             )}
           </div>

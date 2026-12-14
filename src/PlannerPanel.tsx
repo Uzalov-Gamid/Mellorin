@@ -1,3 +1,4 @@
+import { AppSelect, choiceOpen } from './AppSelect'
 import { TimeInput } from './TimeInput'
 import { useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
 import { CalendarDays, Clock3, Info, RotateCcw, X } from 'lucide-react'
@@ -125,13 +126,18 @@ function AdjustTime({ item, props, close }: { item: Row; props: Props; close: ()
           <h3>{occ.title}</h3>
           <label>
             {t('Day', 'День')}
-            <select value={date} disabled={!!occ.date} onChange={(e) => setDate(e.currentTarget.value)}>
+            <AppSelect
+              aria-label={t('Day', 'День')}
+              value={date}
+              disabled={!!occ.date}
+              onValueChange={setDate}
+            >
               {dates.map((d) => (
                 <option key={d} value={d} disabled={!allowed.includes(d)}>
                   {format(d, { weekday: 'long', day: 'numeric', month: 'long' })}
                 </option>
               ))}
-            </select>
+            </AppSelect>
           </label>
           <label>
             {t('Start time', 'Время начала')}
@@ -312,14 +318,12 @@ export function PlannerPanel(props: Props) {
   }, [])
   function keys(e: KeyboardEvent<HTMLElement>) {
     if (e.defaultPrevented || e.nativeEvent.isComposing || document.querySelector('dialog[open]')) return
-    if (e.key === 'Escape') {
+    if (e.key === 'Escape' && !choiceOpen()) {
       e.preventDefault()
       if (!e.repeat) close()
     }
     if (e.key !== 'Tab' || !matchMedia('(max-width: 979px)').matches) return
-    const buttons = e.currentTarget.querySelectorAll<HTMLElement>(
-      'button:enabled,input:enabled,select:enabled',
-    )
+    const buttons = e.currentTarget.querySelectorAll<HTMLElement>('button:enabled,input:enabled')
     const first = buttons[0],
       last = buttons[buttons.length - 1]
     if (e.shiftKey ? e.target === first || e.target === root.current : e.target === last) {
@@ -418,17 +422,17 @@ export function PlannerPanel(props: Props) {
               >
                 <Info />
               </IconButton>
-              <select
+              <AppSelect
                 aria-label={t('Default duration', 'Длительность по умолчанию')}
                 value={duration}
-                onChange={(e) => change({ defaultMinutes: +e.currentTarget.value })}
+                onValueChange={(next) => change({ defaultMinutes: +next })}
               >
                 {durations.map((v) => (
                   <option key={v} value={v}>
                     {asDuration(v, ru)}
                   </option>
                 ))}
-              </select>
+              </AppSelect>
             </div>
             {info && (
               <p>
@@ -460,10 +464,10 @@ export function PlannerPanel(props: Props) {
             {t('Proposed', 'В плане')} · {slots.length} /{' '}
             {slots.length + unplaced.length + skipped.length}
           </span>
-          <select
+          <AppSelect
             aria-label={t('Task list', 'Список задач')}
             value={draft.list || ''}
-            onChange={(e) => change({ list: e.currentTarget.value || undefined })}
+            onValueChange={(next) => change({ list: next || undefined })}
           >
             <option value="">{t('All lists', 'Все списки')}</option>
             {!!draft.list && !lists.has(draft.list) && (
@@ -472,11 +476,11 @@ export function PlannerPanel(props: Props) {
               </option>
             )}
             {Array.from(lists.values(), (l) => (
-              <option key={l.id} value={l.id}>
+              <option key={l.id} value={l.id} data-color={listColor(l)}>
                 {l.title}
               </option>
             ))}
-          </select>
+          </AppSelect>
         </div>
         {!slots.length && !skipped.length && !unplaced.length && (
           <p className="planner-hint">

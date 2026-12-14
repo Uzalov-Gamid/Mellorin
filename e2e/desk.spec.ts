@@ -1,4 +1,5 @@
 import { test, expect, type Locator, type Page } from '@playwright/test'
+import { choose } from './choose'
 
 const day = '2030-04-15'
 const start = new Date(day + 'T10:27:00+03:00')
@@ -181,7 +182,7 @@ test('sleep and nutrition stay on the selected day and remain usable in a small 
   await button(p, 'Toggle sidebar').click()
   await button(p, 'Settings').click()
   const d = sheet(p)
-  await field(d, 'Language').selectOption('ru')
+  await choose(field(d, 'Language'), 'ru')
   await button(d, 'Готово').click()
   await button(p, 'Боковая панель').click()
   await button(p, 'План дня').click()
@@ -275,7 +276,7 @@ test('legacy dates, history and meals are previewed locally, merged once and rem
   await expect(p.locator('.desk-day')).toContainText('8 h 45 min')
   await expect(button(p, 'Dinner')).toContainText('Recorded')
   await button(p, 'Next day').click()
-  await expect(field(p, 'Free time')).toHaveValue('0')
+  await expect(field(p, 'Free time')).toHaveAttribute('value', '0')
   await expect(field(p, 'Free time')).toContainText('08:00–24:00')
   await field(p, 'Look for time from').fill('06:20')
   await expect(field(p, 'Free time')).toContainText('06:20–24:00')

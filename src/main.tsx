@@ -6,6 +6,8 @@ import './styles.css'
 import './calendar.css'
 import './lists.css'
 import './desktop.css'
+import './selectFields.css'
+import './choices.css'
 const root = createRoot(document.getElementById('root')!)
 const russian = navigator.language.toLowerCase().startsWith('ru')
 async function start() {

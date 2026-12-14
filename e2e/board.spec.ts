@@ -1,4 +1,5 @@
 import { test, expect, type Locator, type Page } from '@playwright/test'
+import { choose } from './choose'
 const button = (s: Page | Locator, name: string) => s.getByRole('button', { name, exact: true })
 const field = (s: Page | Locator, name: string) => s.getByLabel(name, { exact: true })
 const sidebar = (p: Page) => p.locator('.sidebar')
@@ -25,7 +26,7 @@ async function capture(p: Page, name: string, column?: string) {
 }
 async function sort(p: Page, label: string) {
   await button(p, 'Group and sort').click()
-  await field(dialog(p), 'Sort by').selectOption({ label })
+  await choose(field(dialog(p), 'Sort by'), { label })
   await button(dialog(p), 'Done').click()
   await ready(p)
 }
@@ -66,7 +67,7 @@ test('board drafts preserve multiline descriptions across views and support canc
   await p.reload()
   await button(group(p, 'Active'), 'Read a paper').click()
   await expect(field(dialog(p), 'Notes')).toHaveValue('Look up the source\nCompare findings')
-  await expect(field(dialog(p), 'Section').locator('option:checked')).toHaveText('Active')
+  await expect(field(dialog(p), 'Section')).toHaveText('Active')
 })
 
 test('manual drag accepts both edges, title sort blocks reordering and allows section changes', async ({
@@ -116,7 +117,7 @@ test('folder views keep sections, collapsible subtrees and preferences separate 
   await button(p, 'Create').click()
   const d = dialog(p)
   await field(d, 'Title').fill('Survey')
-  await field(d, 'Section').selectOption({ label: 'Briefing' })
+  await choose(field(d, 'Section'), { label: 'Briefing' })
   await button(d, 'Notes, checklist and more').click()
   await button(d, 'Add subtask').click()
   await field(d, 'Subtask title').fill('Call')
@@ -313,8 +314,8 @@ test('narrow workspace keeps the toolbar on one line and supports a single ungro
   await capture(p, 'One', 'Active')
   await capture(p, 'Two', 'Unsectioned')
   await button(p, 'Group and sort').click()
-  await field(dialog(p), 'Group by').selectOption('none')
-  await field(dialog(p), 'Sort by').selectOption('modified')
+  await choose(field(dialog(p), 'Group by'), 'none')
+  await choose(field(dialog(p), 'Sort by'), 'modified')
   await button(dialog(p), 'Done').click()
   await ready(p)
   await expect(p.locator('.list-group')).toHaveCount(1)
@@ -342,11 +343,11 @@ test('cancel keeps a section in place and save commits the new name and position
   const titles = p.locator('.column-heading strong')
   const d = dialog(p)
   await button(p, 'Edit section Active').click()
-  await field(d, 'Position').selectOption('0')
+  await choose(field(d, 'Position'), '0')
   await button(d, 'Cancel').click()
   await expect(titles).toHaveText(['Unsectioned', 'Review', 'Active'])
   await button(p, 'Edit section Active').click()
-  await field(d, 'Position').selectOption('0')
+  await choose(field(d, 'Position'), '0')
   await field(d, 'Section name').fill('Current')
   await button(d, 'Save').click()
   await ready(p)

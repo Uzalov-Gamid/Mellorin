@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### 1.0.0-alpha.9
+
+- Open dropdowns inside Mellorin. The list picker shows each list’s color and marks the current selection. Use the arrow keys or type the first letters, then press Enter. Escape closes only the open menu.
+- Use matching suggestions for folders, time zones and durations. Keep the ability to type a new value.
+- Use the in-app month picker for date fields, including deadlines, planning and bulk edits.
+
 ### 1.0.0-alpha.8
 
 - Show individual tasks without automatic or manual time blocks. Scheduling ignores old frames, and full backups preserve them.
