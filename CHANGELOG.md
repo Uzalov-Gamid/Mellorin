@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Group each workout with its adjoining preparations, trips and shower in a Gym block. Dinner stays separate. A manual Gym block covering the workout takes precedence. The underlying tasks keep their own times and reminders.
+
 - Retry interrupted TickTick reads once. If rechecking past study activity fails, the calendar can still refresh using the same intervals verified earlier that day. Current data and permission errors still require a successful response.
 - Stop retrying creates in a missing TickTick list. A confirmed rejection can follow an explicit move to another list. Unconfirmed creates keep their original receipts for verification. Incoming changes still refresh if delivery fails.
 
@@ -19,6 +21,7 @@
 
 - Apply lesson completion, study bookings, college reminders and board changes in the local calendar immediately. The calendar delivers queued changes to TickTick after reconnection.
 - Share the automatic snapshot interval across window focus, reconnect and calendar writes to reduce TickTick rate limits.
+- Hide archived TickTick lists from active tasks and list choices while preserving completed calendar history.
 - Sync calendar task edits automatically across Obsidian and TickTick. Pending local edits take precedence in the fields they change. Phone edits to other fields flow back into open calendar views.
 - Recover creates and confirmed deletions after a lost response. Calendar sync shows the current delivery state while retries run in the background.
 - Rotate the ten active Test and Spelling words. Three independent correct answers free a place for another word. After two saved rounds, returning words share up to two places when the dictionary has enough alternatives.

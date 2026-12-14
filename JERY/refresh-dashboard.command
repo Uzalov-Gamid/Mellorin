@@ -139,12 +139,19 @@ def catalogue_labels(rows, key):
             and isinstance(r.get("label") or r.get("name"), str)}
 
 
-def calendar(now, list_colors=None, pickers=None, *, day_count=7):
+def calendar(now, list_colors=None, pickers=None, *, day_count=7, archived=None):
     today = now.date()
     last_day = today + timedelta(days=day_count-1)
     start, end = midnight(today), midnight(last_day + DAY)
     project_list = read_cli("project", "list")
     colors = {p['id']:p['color'] for p in project_list if re.fullmatch(r'#[0-9a-fA-F]{6}', p.get('color') or '')}
+    # TickTick includes closed lists even in the current project directory.
+    closed = {p["id"]: p["name"] for p in project_list if p.get("closed")}
+    project_list = [p for p in project_list if p["id"] not in closed]
+    if archived is not None:
+        archived.update(closed)
+    if pickers is not None:
+        pickers["archivedProjects"] = closed
     if list_colors is not None:
         list_colors.update(colors)
     projects = {p["id"]: p["name"] for p in project_list}
@@ -185,6 +192,8 @@ def calendar(now, list_colors=None, pickers=None, *, day_count=7):
             pickers["tags"] = catalogue_labels(tags.result(), "name")
     dated = read_cli("task", "filter", "--start-date", (today-DAY).isoformat(),
                      "--end-date", (last_day+2*DAY).isoformat(), "--status", "0,2")
+    # The date index can return open rows from lists omitted above.
+    dated = [row for row in dated if row.get("projectId") not in closed or row.get("status") == 2]
     tasks = current_task_rows({pid: result["tasks"] for pid, result in data.items()}, dated)
     for task in tasks.values():
         task["listColor"] = colors.get(task["projectId"], "")
@@ -244,13 +253,21 @@ def week_grid(first, now, projects, events, colors, day_count=7):
     return dict(days=days, colors=colors, projects=projects, updated=now.isoformat())
 
 
+def calendar_catalogue(tasks, projects, events, model, archived):
+    records = catalogue(tasks, {**archived, **projects}, events, model)
+    for record in records.values():
+        if record.get("pid") in archived:
+            record["historyOnly"] = True
+    return records
+
+
 def read_week(start, day_count=7):
     first = datetime.strptime(start, "%Y-%m-%d").date()
-    colors = {}
-    projects, tasks, events, _ = calendar(midnight(first), colors, day_count=day_count)
+    colors, archived = {}, {}
+    projects, tasks, events, _ = calendar(midnight(first), colors, day_count=day_count, archived=archived)
     week = week_grid(first, datetime.now(MOSCOW), projects, events, colors, day_count)
     scheduled = {row["id"]: row for _,_,row in events}
-    week["tasks"] = catalogue(scheduled, projects, events, {"sections": {}})
+    week["tasks"] = calendar_catalogue(scheduled, projects, events, {"sections": {}}, archived)
     return week
 
 
@@ -313,14 +330,18 @@ def historical_preview(start, day_count=7):
     begin, end = midnight(first), midnight(first+day_count*DAY)
     source = model["week"]
     projects, colors = source["projects"], source["colors"]
+    archived = model.get("calendarPickers", {}).get("archivedProjects", {})
+    known_projects = {**archived, **projects}
     cache = local_path("paths.completedCache", "JERY/dashboard/.local/completed-history.json")
     events, verified, records = {}, set(), {}
     # Reconstruct only explicitly dated rows. Today's recurrence rule does not
     # prove that a historic occurrence was still scheduled on the same day.
-    for rows, confirmed in ((completed_rows(projects, cache), False),
-                            (desktop_rows(projects, begin, end), False),
+    for rows, confirmed in ((completed_rows(known_projects, cache), False),
+                            (desktop_rows(known_projects, begin, end), False),
                             (snapshot_rows(model), True)):
         for row in rows:
+            if row.get("projectId") in archived and row.get("status") != 2:
+                continue
             try:
                 for left, right, _ in occurrences({**row, "repeatFlag": None}, begin, end):
                     key = (row["id"], str(int(left.timestamp())))
@@ -332,7 +353,7 @@ def historical_preview(start, day_count=7):
                         records[row["id"]] = dict(id=row["id"], pid=row["projectId"], title=row["title"],
                             start=row.get("startDate") or row.get("dueDate"), end=row.get("dueDate"),
                             status=row["status"], priority=row.get("priority") or 0, body=row.get("content") or "",
-                            project=projects.get(row["projectId"], "Inbox"), historyOnly=True,
+                            project=known_projects.get(row["projectId"], "Inbox"), historyOnly=True,
                             schedule=schedule(row), allDay=bool(row.get("isAllDay")), occurrences={})
             except (TypeError, ValueError, KeyError):
                 continue
@@ -378,6 +399,8 @@ def report(now):
     list_colors = {}
     pickers = {}
     projects, tasks, events, last_day = calendar(now, list_colors, pickers)
+    archived = pickers.get("archivedProjects", {})
+    known_projects = {**archived, **projects}
     summaries, agenda = [], []
     gaps_by_day = {}
     dates_by_subject = {}
@@ -447,7 +470,7 @@ def report(now):
         ("English", "English study days", lambda t: True),
         ("Islam", "Tajweed lessons", lambda t: t.lower().startswith(("tajweed lesson","урок таджвида")))
     ]
-    project_ids={name:setting("ticktick.lists."+{"Sport":"sport","English":"english","Islam":"arabic"}[name]) or next((pid for pid,title in projects.items() if name in title),None) for name,_,_ in subjects}
+    project_ids={name:setting("ticktick.lists."+{"Sport":"sport","English":"english","Islam":"arabic"}[name]) or next((pid for pid,title in known_projects.items() if name in title),None) for name,_,_ in subjects}
     ledger_start=datetime.fromisoformat(setting("study.ledgerStart",year_start.isoformat())).date()
     until=now+timedelta(minutes=1)
     cursor=midnight(min(year_start,ledger_start))
@@ -491,7 +514,7 @@ def report(now):
                 dt=local(v)
                 if year_start<=dt.date()<=today:
                     row=dict(date=dt.date().isoformat(),title=t["title"],id=t["id"],pid=pid,
-                        project=projects[pid],schedule=dt.strftime("%d.%m · %H:%M"),status=2,body=t.get("content") or "")
+                        project=known_projects[pid],schedule=dt.strftime("%d.%m · %H:%M"),status=2,body=t.get("content") or "")
                     if name=="English" and not t.get("isAllDay") and t.get("startDate") and t.get("dueDate"):
                         end=local(t["dueDate"])
                         if end>dt:
@@ -518,7 +541,7 @@ def report(now):
             continue
         dt=local(t.get("startDate") or t["completedTime"])
         target.append(dict(date=dt.date().isoformat(),id=t["id"],pid=t["projectId"],title=title,
-                           schedule=dt.strftime("%d.%m · %H:%M"),status=2,project=projects[t["projectId"]]))
+                           schedule=dt.strftime("%d.%m · %H:%M"),status=2,project=known_projects[t["projectId"]]))
     def english_lesson(title):
         return (any(re.search(pattern,title,re.I) for pattern in study.ENGLISH_PATTERNS.values())
                 or re.search(r"^(?:English$|Английский язык$|Lesson: English|English[ |]+Homework|Выучить (?:новые )?слова|Письмо с |Review the week|Повторить слова|Разобрать разговорную)",title,re.I))
@@ -528,7 +551,7 @@ def report(now):
     model["goalHistory"]=dict(worship=worship,homework=homework,
         englishLessons=[r for r in history_rows["English"] if english_lesson(r["title"])])
     model["collegeSchedule"] = college_schedule.saved()
-    model["tasks"] = catalogue(tasks, projects, events, model)
+    model["tasks"] = calendar_catalogue(tasks, projects, events, model, archived)
     model["calendarSchema"] = 1
     model["calendarPickers"] = pickers
     model.update(read_calendar_extras(pickers.get("inbox"), cache_dir=ROOT / "dashboard/.local/calendar-extras"))

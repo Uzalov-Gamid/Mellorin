@@ -48,15 +48,53 @@ function englishSessions(entries, tasks, pid) {
   return sessions;
 }
 
-function project(week, blocks, tasks = {}, englishList) {
+// Walk outwards from each workout. Only neighbouring Routine entries of the
+// expected kind can join a session. A gap (or an ambiguous trip) ends the chain.
+function gymSessions(entries, tasks, sport, routine, manual, claimed) {
+  if (!sport) return [];
+  const key = e => e.id + "/" + e.at;
+  const title = e => (tasks[e.id]?.title || "").trim();
+  const timed = entries.filter(e => !e.allDay && e.end > e.start && !claimed.has(key(e)));
+  const workouts = timed.filter(e => tasks[e.id]?.pid === sport && /^(Gym|Зал)(?:\s*[:：]|$)/i.test(title(e)))
+    .sort((a,b) => a.start - b.start);
+  const available = routine ? timed.filter(e => tasks[e.id]?.pid === routine) : [];
+  const trip = /^(Driveway|Commute|Дорога)$/i;
+  const sessions = [];
+  for (const workout of workouts) {
+    if (manual.some(b => /^gym$/i.test(b.label.trim()) &&
+      b.start <= workout.start && b.end >= workout.end)) continue;
+    const chain = [workout];
+    function extend(before, patterns) {
+      for (const match of patterns) {
+        const adjacent = available.filter(e => !claimed.has(key(e)) && match.test(title(e)) &&
+          (before ? e.end === chain[0].start : e.start === chain.at(-1).end));
+        if (adjacent.length !== 1) break;
+        const entry = adjacent[0];
+        claimed.add(key(entry));
+        if (before) chain.unshift(entry);
+        else chain.push(entry);
+      }
+    }
+    extend(true, [trip, /^Get ready to leave$/i]);
+    extend(false, [trip, /^Take a shower$/i]);
+    claimed.add(key(workout));
+    sessions.push({label:"Gym", pid:sport, start:chain[0].start, end:chain.at(-1).end,
+      members:chain.map(e => [e.id, e.at])});
+  }
+  return sessions;
+}
+
+function project(week, blocks, tasks = {}, englishList, sportList, routineList) {
   return {...week, days: week.days.map(day => {
     const today = blocks.filter(block => block.date === day.date);
     const sessions = englishSessions(day.entries, tasks, englishList);
-    if (!today.length && !sessions.length) return day;
     const automatic = sessions.filter(session => !today.some(block =>
       block.label.trim().toLowerCase() === "english" && block.start <= session.start && block.end >= session.end));
     const zones = [...(day.zones || []), ...automatic];
     const claimed = new Set(zones.flatMap(zone => zone.members.map(([id, at]) => id + "/" + at)));
+    const workouts = gymSessions(day.entries, tasks, sportList, routineList, today, claimed);
+    if (!today.length && !automatic.length && !workouts.length) return day;
+    zones.push(...workouts);
     let gaps = day.gaps || [];
     // A task appears once. Automatic college zones take precedence, then the tightest fitting block.
     today.sort((a, b) => (a.end - a.start) - (b.end - b.start) || a.start - b.start || a.id.localeCompare(b.id));
@@ -177,7 +215,11 @@ async function moveBlock(calendar, zone, date, {days, minutes}) {
     String(Math.floor(offset / 60)).padStart(2, "0") + ":" + String(Math.floor(offset) % 60).padStart(2, "0"));
   const elapsed = (atMinute(targetDate, zone.start + minutes) - atMinute(date, zone.start)) / 60000;
   if (!Number.isSafeInteger(elapsed)) throw Error("Choose an existing time on that day.");
-  const contents = blockContents(zone);
+  // An unrelated lesson or manual block can fall inside the workout's time
+  // range. Only the direct task children belong to the automatic Gym route.
+  const contents = !zone.blockId && zone.label === "Gym"
+    ? {zones:[zone], entries:zone.children.filter(child => !child.children)}
+    : blockContents(zone);
   const manual = new Map(contents.zones.filter(row => row.blockId).map(row => [row.blockId,row]));
   const stale = () => Error("The block changed. Pick it up again.");
   // A refresh may replace the projection while the user is holding the caption.

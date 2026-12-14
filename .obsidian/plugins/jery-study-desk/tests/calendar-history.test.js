@@ -12,6 +12,30 @@ function fixture(t) {
     entries:i?[]:[{id:"a",at:String(Date.parse(task.start)/1000),start:600,end:630,allDay:false}],gaps:[],zones:[]}));
   return {folder,first,checked,tasks:{a:task},week:{days,updated:new Date(checked).toISOString(),projects:{p:"P"},colors:{p:"#ffffff"}}};
 }
+test("archiving a list keeps completed days without restoring the list in navigation or choices",t=>{
+  const {viewData}=require("../calendar-navigation"),{groupChoices,taskGroups}=require("../calendar-arrange");
+  const {folder,first,checked,week,tasks}=fixture(t),history=new CalendarHistory("",folder);
+  tasks.a.status=2;
+  history.remember(week,tasks);
+  const model={week:{...week,projects:{w:"Work"}},calendarPickers:{archivedProjects:{p:"P"}}};
+  const result=history.range(first,model.week,checked+100,7,model);
+  assert.deepEqual(result.week.days,week.days);
+  assert.deepEqual(result.week.projects,{w:"Work"});
+  assert.deepEqual(result.tasks.a,{...tasks.a,historyOnly:true});
+  const recent=new Map([["a",{record:{...tasks.a,status:0}}]]);
+  assert.deepEqual(groupChoices(result.tasks,"List",result.week.projects,model.calendarPickers,[],"p",recent),[["w","Work"]]);
+  const state={mode:"List",recentCompletions:recent,archivedProjects:model.calendarPickers.archivedProjects};
+  assert.deepEqual(taskGroups(result.tasks,state,result.week.projects),[]);
+  for(const completed of [false,true]){
+    const data=viewData(result.tasks,result.week,model.calendarPickers,first,"p/p","",[],recent,completed);
+    assert.equal(data.selected,"all");
+    assert.deepEqual(data.lists,["w"]);
+    assert.deepEqual(data.results,[]);
+  }
+  const restored=history.range(first,week,checked+100,7,{week});
+  assert.deepEqual(restored.tasks.a,tasks.a);
+  assert.deepEqual(restored.week.projects,week.projects);
+});
 test("a full historical week survives restart and overlapping ranges reuse their known days",t=>{
   const {folder,first,checked,week,tasks}=fixture(t);
   const c=new CalendarHistory("",folder);c.remember(week,tasks);

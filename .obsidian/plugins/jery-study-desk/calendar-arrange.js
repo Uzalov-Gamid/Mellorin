@@ -25,13 +25,14 @@ function groupChoices(tasks,mode,projects,directory={},listOrder=[],selected=nul
   const tag=mode==="Tag", choices=new Map(tag?Object.keys(directory.tags||{}).map(key=>[key,key]):Object.entries(projects));
   const records=Object.values(tasks);
   for(const record of records){
-    if(record.deleted||record.historyOnly)continue;
+    if(record.deleted||record.historyOnly||Object.hasOwn(directory.archivedProjects||{},record.pid))continue;
     if(tag){for(const key of taskTags(record))choices.set(key,key);}
     else if(record.pid&&!choices.has(record.pid))choices.set(record.pid,record.project||"Unknown list");
   }
   if(tag)choices.set("","No tag");
   // A partial snapshot can omit a previously chosen list or tag.
-  if(selected!==null&&!choices.has(selected))choices.set(selected,tag?selected:"Unavailable list");
+  if(selected!==null&&!choices.has(selected)&&(tag||!Object.hasOwn(directory.archivedProjects||{},selected)))
+    choices.set(selected,tag?selected:"Unavailable list");
   if(tag)return [...choices].sort(([a],[b])=>(a==="")-(b==="")||a.localeCompare(b));
   const order=[...new Set([...listOrder,...(directory.projectOrder||[]),...Object.keys(projects)])];
   const rank=new Map(order.map((key,index)=>[key,index]));
@@ -41,6 +42,7 @@ function groupChoices(tasks,mode,projects,directory={},listOrder=[],selected=nul
 function taskGroups(tasks, state, projects, listOrder = []) {
   const groups = new Map(), query = searchText(state.query);
   const add = (key, label, record) => {
+    if (record.historyOnly || Object.hasOwn(state.archivedProjects||{}, record.pid)) return;
     if (!groups.has(key)) groups.set(key, {key,label,rows:[]});
     groups.get(key).rows.push(record);
   };
@@ -175,6 +177,8 @@ function mount(calendar, pane, viewport, {setIcon, Notice, day, projectName}) {
     const inputs=sources(),[,projects={},colors={},directory,order]=inputs;
     drawn=inputs;
     const active=doc.activeElement,focusKey=list.contains(active)?active.dataset.arrangeFocus:null;
+    state.archivedProjects=directory?.archivedProjects||{};
+    if(state.mode==="List"&&Object.hasOwn(state.archivedProjects,state.choice))state.choice=null;
     const oldScroll=list.childElementCount?list.scrollTop:state.scroll;
     for (const tab of modes.children) tab.setAttribute("aria-pressed",String(tab.textContent === state.mode));
     const groups=taskGroups(tasks,state,projects,order);

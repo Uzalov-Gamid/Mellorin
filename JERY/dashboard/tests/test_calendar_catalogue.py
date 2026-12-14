@@ -12,6 +12,55 @@ class CatalogueTests(unittest.TestCase):
         script = Path(__file__).resolve().parents[2] / "refresh-dashboard.command"
         cls.calendar = staticmethod(runpy.run_path(str(script))["calendar"])
 
+    def test_archived_lists_keep_only_completed_history(self):
+        old = dict(id="old", name="Former", closed=True, viewMode="kanban", groupId="g")
+        dated = dict(id="open", projectId="old", status=0, title="Hidden", startDate="2026-12-01T10:00:00Z")
+        done = dict(dated, id="done", status=2, title="Completed")
+        def read(*args, optional=False):
+            if args == ("project", "list"):
+                return [dict(id="work", name="Work"), old]
+            if args == ("project", "data", "work"):
+                return {"tasks":[dict(id="current", projectId="work", status=0, title="Current")]}
+            if args[:3] == ("task", "filter", "--start-date"):
+                return [dated.copy(), done.copy()]
+            if args in (("tag", "list"), ("project", "group", "list")):
+                return []
+            self.fail(args)
+        pickers = {}
+        ctx = self.calendar.__globals__
+        with patch.dict(ctx, {"read_cli": read, "read_inbox": lambda _: (None, None)}):
+            projects, tasks, _, _ = self.calendar(datetime(2026, 12, 1, tzinfo=ctx["MOSCOW"]), pickers=pickers)
+            week = ctx["read_week"]("2026-12-01")
+        self.assertEqual(projects, {"work": "Work"})
+        self.assertEqual(pickers["projectOrder"], ["work"])
+        for key in ("sections", "listViews", "projectFolders"):
+            self.assertNotIn("old", pickers[key])
+        self.assertEqual(pickers["archivedProjects"], {"old": "Former"})
+        self.assertEqual(set(tasks), {"current", "done"})
+        self.assertEqual(week["projects"], projects)
+        self.assertEqual(set(week["tasks"]), {"done"})
+        record = week["tasks"]["done"]
+        self.assertEqual((record["status"], record["project"], record["historyOnly"]), (2, "Former", True))
+        self.assertEqual(record["ticktickSnapshot"], done)
+        self.assertEqual([e["id"] for e in week["days"][0]["entries"]], ["done"])
+
+    def test_partial_history_uses_archived_labels_but_excludes_archived_open_tasks(self):
+        import json
+        ctx = self.calendar.__globals__
+        saved = {"week":{"projects":{"work":"Work"}, "colors":{}}, "tasks":{},
+                 "calendarPickers":{"archivedProjects":{"old":"Former"}}}
+        done = dict(id="done", projectId="old", title="Historic", status=2, startDate="2026-12-01T10:00:00Z")
+        with patch.object(ctx["study"], "MODEL") as model, \
+                patch("dashboard.calendar_history.completed_rows", return_value=[done]) as completed, \
+                patch("dashboard.calendar_history.desktop_rows", return_value=[dict(done, id="open", status=0)]):
+            model.read_text.return_value = json.dumps(saved)
+            week = ctx["historical_preview"]("2026-12-01")
+        self.assertIn("old", completed.call_args.args[0])
+        self.assertEqual(week["projects"], {"work":"Work"})
+        self.assertEqual(set(week["tasks"]), {"done"})
+        self.assertEqual(week["tasks"]["done"]["project"], "Former")
+        self.assertTrue(week["tasks"]["done"]["historyOnly"])
+
     def snapshot(self, projects, inbox, fail_inbox=False):
         requests = []
         def read(*args, optional=False):

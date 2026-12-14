@@ -1182,7 +1182,10 @@ class WeekCalendar extends MarkdownRenderChild {
     expire();
   }
   manualBlocks(week=this.week){return this.plugin.calendarOutbox.state.blocks ?? this.plugin.calendarBlocks.read(this.app,week?.projects);}
-  withCalendarBlocks(week,tasks){return this.plugin.calendarBlocks.project(week,this.manualBlocks(week),tasks,this.plugin.settings.ticktick?.lists?.english);}
+  withCalendarBlocks(week,tasks){
+    const lists=this.plugin.settings.ticktick?.lists || {};
+    return this.plugin.calendarBlocks.project(week,this.manualBlocks(week),tasks,lists.english,lists.sport,lists.routine);
+  }
   openBlock(date,id){new this.plugin.CalendarBlockEditor(this,date,id).open();}
   setWeek(week,tasks){
     this.rawWeek=week;this.rawTasks=tasks;
