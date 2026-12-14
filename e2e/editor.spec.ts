@@ -398,6 +398,26 @@ test('all-day reminders explain midnight and that the app must remain open', asy
   await expect(d).toContainText('00:00')
 })
 
+test('expanding an overnight event respects the next focus change before paint', async ({ page }) => {
+  const d = await draft(page, 'Night train')
+  await button(d, 'Event').click()
+  // Move straight to the new end-time field as soon as the expanded controls mount.
+  await d.evaluate((dialog) => {
+    const observer = new MutationObserver(() => {
+      if (!dialog.querySelector('#task-end-date')) return
+      observer.disconnect()
+      dialog.querySelector<HTMLInputElement>('input[aria-label="End"]')!.focus()
+    })
+    observer.observe(dialog, { childList: true, subtree: true })
+  })
+  await field(d, 'Start').fill('23:30')
+  await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => done())))
+  await expect(field(d, 'End')).toBeFocused()
+  await page.keyboard.insertText('02:00')
+  await expect(field(d, 'End')).toHaveValue('02:00')
+  await expect(field(d, 'End date')).toHaveValue('2030-04-16')
+})
+
 test('invalid end dates block saving and the one-day button removes the overnight range', async ({
   page: p,
 }) => {

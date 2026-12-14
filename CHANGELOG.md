@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### 1.0.0-alpha.10
+
+- Keep the cursor in the field you choose when an event crosses midnight. Entering an end time immediately after the start no longer overwrites the end date.
+
 ### 1.0.0-alpha.9
 
 - Open dropdowns inside Mellorin. The list picker shows each list’s color and marks the current selection. Use the arrow keys or type the first letters, then press Enter. Escape closes only the open menu.
