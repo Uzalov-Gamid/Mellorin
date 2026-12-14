@@ -19,7 +19,7 @@
 .planner-panel:focus {
   outline: 0;
 }
-.planner-panel :is(button, input, select):focus-visible {
+.planner-panel :is(button, input):focus-visible {
   outline: 2px solid #aba7ff;
   outline-offset: 2px;
   box-shadow: none;
@@ -152,17 +152,19 @@
   color: var(--planner-muted);
   white-space: nowrap;
 }
-.planner-setting button:not(.icon) {
+.planner-setting button:not(.icon, .app-select) {
   min-height: 26px;
   font-size: 12.5px;
   text-align: left;
   color: #d4d4dc;
 }
-.planner-setting button:not(.icon):hover {
+.planner-setting button:not(.icon, .app-select):hover {
   color: white;
   text-decoration: underline;
 }
-.planner-scroll select {
+.planner-scroll .app-select {
+  --choice-arrow-size: 13px;
+  gap: 3px;
   min-height: 23px;
   max-width: 46%;
   margin-left: auto;

@@ -43,9 +43,6 @@
   position: relative;
   gap: 0;
 }
-.editor-field input::-webkit-calendar-picker-indicator {
-  display: none;
-}
 .editor-schedule .number {
   width: 57px;
 }
@@ -63,6 +60,13 @@
 .editor-picker > .text-button {
   display: block;
   margin-left: auto;
+}
+/* The clock's values must fit even next to longer translated action labels. */
+.editor-picker.control-row > .app-select {
+  flex-basis: auto;
+  min-width: max-content;
+  scroll-margin-block: 14px;
+  font-variant-numeric: tabular-nums;
 }
 .editor-days {
   display: grid;
@@ -152,7 +156,7 @@
   color: var(--muted);
   font-size: 12px;
 }
-.editor-parent select {
+.editor-parent .app-select {
   flex: 1;
 }
 .editor-parent .icon {
@@ -253,27 +257,6 @@
   width: 100%;
   font-size: 13px;
 }
-.editor-form select,
-.editor-controls select {
-  min-width: 0;
-  -webkit-appearance: none;
-  appearance: none;
-  background-image:
-    linear-gradient(45deg, transparent 49%, var(--muted) 50% 68%, transparent 69%),
-    linear-gradient(-45deg, transparent 49%, var(--muted) 50% 68%, transparent 69%);
-  background-repeat: no-repeat;
-  background-size: 5px 5px;
-  background-position:
-    right 15px center,
-    right 10px center;
-}
-@media (forced-colors: active) {
-  .editor-form select,
-  .editor-controls select {
-    appearance: auto;
-    background-image: none;
-  }
-}
 .editor-templates .hint:empty {
   display: none;
 }
@@ -332,31 +315,32 @@ dialog .editor-scope {
   gap: 8px;
   overscroll-behavior: contain;
 }
-dialog .editor-sheet :is(select, input:not([type='checkbox']), textarea) {
+dialog .editor-sheet :is(.app-select, input:not([type='checkbox']), textarea) {
   color: var(--ink);
   padding-block: 4px;
   min-height: 28px;
   border-radius: 5px;
 }
-dialog .editor-sheet :is(select, input:not([type='checkbox'])) {
+dialog .editor-sheet :is(.app-select, input:not([type='checkbox'])) {
   border: 1px solid transparent;
   background-color: transparent;
   padding-left: 5px;
 }
-dialog .editor-sheet select {
-  padding-right: 22px;
-  text-overflow: ellipsis;
+dialog .editor-sheet .app-select {
+  padding-right: 4px;
+  --choice-arrow-size: 14px;
 }
-dialog .editor-sheet input[type='date'] {
+dialog .editor-sheet .date-field,
+dialog .editor-sheet .editor-field input.date-input {
   width: 129px;
 }
-dialog .editor-form .editor-field :is(input[type='date'], input.time-input) {
+dialog .editor-form .editor-field :is(input.date-input, input.time-input) {
   font-size: 13px;
   padding-inline: 5px 25px;
 }
 /* TimeInput sets its intrinsic width from the selected clock format. */
 dialog .editor-form .editor-field input.time-input,
-dialog .editor-form .editor-quick-date input[type='date'],
+dialog .editor-form .editor-quick-date input.date-input,
 dialog .editor-form .editor-quick-time input.time-input {
   width: auto;
 }
@@ -370,10 +354,10 @@ dialog .editor-form .editor-field .icon svg {
   width: 14px;
   height: 14px;
 }
-dialog .editor-sheet :is(select, input:not([type='checkbox'])):hover {
+dialog .editor-sheet :is(.app-select, input:not([type='checkbox'])):hover {
   background-color: var(--hover);
 }
-dialog .editor-sheet :is(select, input:not([type='checkbox']), textarea):focus-visible {
+dialog .editor-sheet :is(.app-select, input:not([type='checkbox']), textarea):focus-visible {
   border: 1px solid var(--accent);
   box-shadow: 0 0 0 2px var(--focus-ring);
 }
@@ -485,7 +469,7 @@ dialog:has(> .editor-form) > .dialog-head {
   overflow: hidden;
 }
 .editor-task-head .editor-open-schedule[aria-expanded='true'] svg,
-.editor-form .editor-task-head:has(input[type='date']) .editor-open-schedule svg {
+.editor-form .editor-task-head:has(input.date-input) .editor-open-schedule svg {
   color: color-mix(in srgb, var(--accent) 56%, var(--ink));
 }
 .editor-task-head button:hover:not(:disabled) {
@@ -522,9 +506,6 @@ dialog .editor-form .editor-quick-date input {
   line-height: 1.25;
   border-radius: 4px;
 }
-.editor-quick-date input::-webkit-calendar-picker-indicator {
-  display: none;
-}
 dialog .editor-form .editor-priority,
 dialog .editor-form .editor-quick-actions .editor-option {
   position: relative;
@@ -537,13 +518,13 @@ dialog .editor-form .editor-quick-actions .editor-option {
   border-radius: 5px;
   color: var(--muted);
 }
-dialog .editor-form .editor-priority select,
-dialog .editor-form .editor-quick-actions .editor-option select {
+dialog .editor-form .editor-priority .app-select,
+dialog .editor-form .editor-quick-actions .editor-option .app-select {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
-  cursor: pointer;
+  min-height: 0;
   opacity: 0;
   padding: 0;
 }
@@ -562,8 +543,11 @@ dialog .editor-form .kinds button:hover:not(:disabled) {
   color: var(--ink);
   background: var(--hover);
 }
-dialog .editor-form .editor-priority:focus-within,
-dialog .editor-form .editor-quick-actions .editor-option:focus-within {
+dialog .editor-form .editor-priority:is(:focus-within, :has(.app-select[aria-expanded='true'])),
+dialog
+  .editor-form
+  .editor-quick-actions
+  .editor-option:is(:focus-within, :has(.app-select[aria-expanded='true'])) {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
@@ -894,7 +878,7 @@ dialog .editor-form .editor-schedule .editor-reminder.field-pair > span {
   color: var(--muted);
   cursor: pointer;
 }
-.editor-list details select {
+.editor-list details .app-select {
   width: 100%;
 }
 .editor-block .editor-block-time {
@@ -959,7 +943,7 @@ dialog:has(> :is(.editor-form, .editor-block)) footer .remove {
     grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
     gap: 6px;
   }
-  dialog .editor-block .editor-block-time input[type='date'] {
+  dialog .editor-block .editor-block-time .date-field {
     grid-column: 1/-1;
     width: 100%;
   }
@@ -968,6 +952,18 @@ dialog:has(> :is(.editor-form, .editor-block)) footer .remove {
   }
 }
 @media (max-width: 380px) {
+  dialog .editor-form .editor-picker.control-row {
+    gap: 2px;
+    padding-inline: 6px;
+  }
+  dialog .editor-form .editor-picker.control-row > .app-select {
+    --choice-arrow-size: 12px;
+    gap: 2px;
+    padding-inline: 3px 2px;
+  }
+  .editor-form .editor-picker.control-row > .primary {
+    padding-inline: 5px;
+  }
   dialog:has(> .editor-sheet) {
     --editor-caption: 67px;
   }

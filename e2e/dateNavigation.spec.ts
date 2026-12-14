@@ -1,4 +1,5 @@
 import { test, expect, type Locator, type Page } from '@playwright/test'
+import { choose } from './choose'
 
 const button = (scope: Page | Locator, name: string) => scope.getByRole('button', { name, exact: true })
 const mini = (p: Page) => p.getByRole('group', { name: 'Mini calendar' })
@@ -159,9 +160,9 @@ test('the activity map skips inactive weeks and resets its tab stop after filter
   await date(grid, 8).click()
   await expect(button(p.locator('.desk-activity'), 'Review 2030-04-08')).toBeVisible()
   const filter = p.getByLabel('Activity list', { exact: true })
-  await filter.selectOption({ label: 'Work' })
+  await choose(filter, { label: 'Work' })
   await expect(tabStop(grid)).toHaveCount(0)
-  await filter.selectOption({ label: 'Sessions' })
+  await choose(filter, { label: 'Sessions' })
   await expect(tabStop(grid)).toHaveCount(1)
   await expect(tabStop(grid)).toHaveAccessibleName(/15 April 2030/)
   await expect(grid.locator('[aria-pressed=true]')).toHaveCount(0)

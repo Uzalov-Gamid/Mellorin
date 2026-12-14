@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
+import { choose } from './choose'
 
 const button = (where: Page | Locator, name: string) => where.getByRole('button', { name, exact: true })
 const field = (where: Locator, name: string) => where.getByLabel(name, { exact: true })
@@ -43,10 +44,10 @@ test('12-hour time is independent of language, fits the ruler and supports typin
 }) => {
   const d = popup(page)
   await button(page.locator('.sidebar'), 'Settings').click()
-  await field(d, 'Time format').selectOption('12')
-  await field(d, 'Language').selectOption('ru')
-  await expect(field(d, 'Формат времени')).toHaveValue('12')
-  await field(d, 'Язык').selectOption('en')
+  await choose(field(d, 'Time format'), '12')
+  await choose(field(d, 'Language'), 'ru')
+  await expect(field(d, 'Формат времени')).toHaveAttribute('value', '12')
+  await choose(field(d, 'Язык'), 'en')
   await button(d, 'Done').click()
   await expect(d).toHaveCount(0)
   for (const width of [1380, 360]) {
@@ -69,9 +70,9 @@ test('12-hour time is independent of language, fits the ruler and supports typin
   await field(d, 'Title').fill('Afternoon')
   await button(d, 'Set time').click()
   await button(d, 'Choose start time').click()
-  await field(d, 'Hours').selectOption('5')
-  await field(d, 'Minutes').selectOption('45')
-  await field(d, 'AM or PM').selectOption({ label: 'PM' })
+  await choose(field(d, 'Hours'), '5')
+  await choose(field(d, 'Minutes'), '45')
+  await choose(field(d, 'AM or PM'), { label: 'PM' })
   await button(d, 'Apply').click()
   await expect(field(d, 'Start')).toHaveValue('5:45 PM')
   await button(d, 'Schedule').click()

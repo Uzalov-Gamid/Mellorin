@@ -1,4 +1,5 @@
 import { test, expect, type Page, type Locator } from '@playwright/test'
+import { choose } from './choose'
 import { TIME_BLOCKS_ENABLED } from '../src/features'
 import { readFile } from 'node:fs/promises'
 
@@ -131,7 +132,7 @@ test('a task without a date can be scheduled, completed and found again', async 
 })
 test('edit one repeat and duplicate an occurrence as a fresh entry', async ({ page: p }) => {
   const d = await draft(p, 'Lesson')
-  await field(d, 'Repeat').selectOption({ label: 'Daily' })
+  await choose(field(d, 'Repeat'), { label: 'Daily' })
   await field(d, 'Repeat until').fill('2030-04-18')
   await button(d, 'Create').click()
   await expect(cards(p, 'Lesson')).toHaveCount(4)
@@ -143,7 +144,7 @@ test('edit one repeat and duplicate an occurrence as a fresh entry', async ({ pa
   await expect(cards(p, 'Lesson')).toHaveCount(3)
   await cards(p, 'Coaching').click()
   await button(d, 'Duplicate').click()
-  await expect(field(d, 'Repeat')).toHaveValue('')
+  await expect(field(d, 'Repeat')).toHaveAttribute('value', '')
   await field(d, 'Title').fill('Extra')
   await button(d, 'Create').click()
   await expect(cards(p, 'Extra')).toHaveCount(1)
@@ -159,7 +160,7 @@ test('calendar view switching and language survive a reload', async ({ page: p }
   await p.keyboard.press('Escape')
   await expect(p.locator('.day-cell')).toHaveCount(4)
   await button(p, 'Settings').click()
-  await field(dialog(p), 'Language').selectOption('ru')
+  await choose(field(dialog(p), 'Language'), 'ru')
   await button(dialog(p), 'Готово').click()
   await saved(p)
   await p.reload()

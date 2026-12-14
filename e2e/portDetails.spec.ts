@@ -1,4 +1,5 @@
 import { test, expect, type Locator, type Page } from '@playwright/test'
+import { choose } from './choose'
 
 const button = (root: Locator | Page, name: string) => root.getByRole('button', { name, exact: true })
 const field = (root: Locator, name: string) => root.getByLabel(name, { exact: true })
@@ -96,7 +97,7 @@ test('cancelling the scope question keeps the selected occurrence draft private'
   page: p,
 }) => {
   const d = await entry(p, 'Report')
-  await field(d, 'Repeat').selectOption({ label: 'Daily' })
+  await choose(field(d, 'Repeat'), { label: 'Daily' })
   await field(d, 'Repeat until').fill('2030-04-17')
   await button(d, 'Create').click()
   const rows = cards(p, 'Report')

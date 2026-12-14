@@ -1,4 +1,5 @@
 import { test, expect, type Locator, type Page } from '@playwright/test'
+import { choose } from './choose'
 import type { Task } from '../src/model'
 
 const day = '2030-04-15'
@@ -74,7 +75,7 @@ test('planning, skipping and adjusting times remain a preview until one undoable
   await button(modal, 'Apply to preview').click()
   await expect(button(pane, 'Open task Write')).toContainText('12:45–13:15')
   await button(pane, 'Adjust time Research').click()
-  await modal.getByRole('combobox').selectOption(tomorrow)
+  await choose(modal.getByRole('combobox'), tomorrow)
   await modal.getByLabel('Start time').fill('09:15')
   await button(modal, 'Apply to preview').click()
   expect(await savedTasks(p)).toEqual(before)
@@ -103,9 +104,9 @@ test('filters and pauses reflow proposals, conflicts block saving, Escape discar
   await seed(p)
   const pane = panel(p)
   const before = await savedTasks(p)
-  await pane.getByLabel('Task list', { exact: true }).selectOption('work')
+  await choose(pane.getByLabel('Task list', { exact: true }), 'work')
   await expect(button(pane, 'Skip Research')).toHaveCount(0)
-  await pane.getByLabel('Default duration', { exact: true }).selectOption('30')
+  await choose(pane.getByLabel('Default duration', { exact: true }), '30')
   await expect(button(pane, 'Open task Invoices')).toContainText('12:20–12:50')
   await button(pane, 'Adjust time Invoices').click()
   await dialog(p).getByLabel('Start time').fill('12:20')

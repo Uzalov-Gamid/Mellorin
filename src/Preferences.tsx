@@ -1,3 +1,5 @@
+import { AppSelect, choiceOpen } from './AppSelect'
+import { listColor } from './colors'
 import { TimeInput } from './TimeInput'
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import {
@@ -5,7 +7,6 @@ import {
   Bell,
   CalendarDays,
   Check,
-  ChevronDown,
   ChevronRight,
   Database,
   Keyboard,
@@ -24,7 +25,7 @@ import { IconButton, MarkSample, Sheet, useText } from './ui'
 import './preferences.css'
 
 type Label = [string, string]
-type Option<T> = [T, Label]
+type Option<T> = [T, Label, string?]
 type Item = {
   key: string
   title: Label
@@ -201,23 +202,22 @@ export function Preferences({
       aliases: aliases + ' ' + options.map(([, labels]) => labels.join(' ')).join(' '),
       control: (
         <div className="pref-select">
-          <select
+          <AppSelect
             {...inputProps(key, t(...title), help)}
             disabled={disabled}
             value={element?.[0] ?? ''}
             title={element ? t(...element[1]) : undefined}
-            onChange={(e) => {
-              const selected = options.find(([v]) => String(v ?? '') === e.target.value)
+            onValueChange={(next) => {
+              const selected = options.find(([v]) => String(v ?? '') === next)
               if (selected) update(selected[0])
             }}
           >
-            {options.map(([id, label]) => (
-              <option key={String(id ?? '')} value={id ?? ''}>
+            {options.map(([id, label, color]) => (
+              <option key={String(id ?? '')} value={id ?? ''} data-color={color}>
                 {t(...label)}
               </option>
             ))}
-          </select>
-          <ChevronDown aria-hidden="true" />
+          </AppSelect>
         </div>
       ),
     }
@@ -582,6 +582,7 @@ export function Preferences({
                 ...active.map((l): Option<string> => [
                   l.id,
                   same(l.folder ? l.folder + ' / ' + l.title : l.title),
+                  listColor(l),
                 ]),
               ],
               (defaultListId) => change({ defaultListId }),
@@ -920,7 +921,7 @@ export function Preferences({
     if (invalidName !== -1) setDraftNames(null)
   }
   function keys(e: KeyboardEvent) {
-    if (e.nativeEvent.isComposing || e.defaultPrevented) return
+    if (e.nativeEvent.isComposing || e.defaultPrevented || choiceOpen()) return
     if ((e.ctrlKey || e.metaKey) && e.code === 'KeyF') {
       e.preventDefault()
       search.current?.focus()
@@ -989,7 +990,7 @@ export function Preferences({
                 e.preventDefault()
                 const target =
                   panel.current?.querySelector<HTMLElement>(
-                    '.pref-control :is(input, select, button):enabled',
+                    '.pref-control :is(input, button):enabled',
                   ) || panel.current?.querySelector<HTMLElement>('button:enabled')
                 target?.focus()
               }}
@@ -1016,11 +1017,11 @@ export function Preferences({
             {sectionLinks(sections.slice(5))}
           </nav>
           <div className="pref-select pref-jump">
-            <select
+            <AppSelect
               aria-label={t('Settings section', 'Раздел настроек')}
               data-focus={compactAtOpen ? true : undefined}
               value={text ? '' : selected}
-              onChange={(e) => navigate(e.target.value as PreferenceSection)}
+              onValueChange={(next) => navigate(next as PreferenceSection)}
             >
               {text && (
                 <option value="" disabled>
@@ -1032,8 +1033,7 @@ export function Preferences({
                   {t(...title)}
                 </option>
               ))}
-            </select>
-            <ChevronDown aria-hidden="true" />
+            </AppSelect>
           </div>
         </div>
 

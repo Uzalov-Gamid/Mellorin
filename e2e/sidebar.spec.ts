@@ -55,7 +55,7 @@ test('list disclosure leaves calendar in place and preserves open tasks and draf
   await expect(p.locator('.calendar-main')).toBeVisible()
   await preview(p, 'First draft').press('Enter')
   const dialog = p.getByRole('dialog').last()
-  await expect(field(dialog, 'List')).toHaveValue('work')
+  await expect(field(dialog, 'List')).toHaveAttribute('value', 'work')
   await expect(field(dialog, 'Title')).toHaveValue('First draft')
   await button(dialog, 'Cancel').click()
   await button(side, 'Complete in sidebar · First draft').press('Enter')

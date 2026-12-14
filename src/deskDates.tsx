@@ -1,3 +1,4 @@
+import { DateField } from './DateField'
 import { useMemo, useRef, useState } from 'react'
 import { Cake, CalendarHeart, Check, Pin, PinOff, Plus, Upload } from 'lucide-react'
 import { id, pad, ymd, type Day } from './model'
@@ -141,10 +142,16 @@ function EventEditor({ data, actions, row, close }: Base & { row: Countdown; clo
               )}
             </>
           ) : (
-            <label>
-              {t('Date', 'Дата')}
-              <input type="date" required value={date} onChange={(e) => setDate(e.target.value)} />
-            </label>
+            <div className="date-label">
+              <label htmlFor="countdown-day">{t('Date', 'Дата')}</label>
+              <DateField
+                id="countdown-day"
+                aria-label={t('Date', 'Дата')}
+                required
+                value={date}
+                onDateChange={setDate}
+              />
+            </div>
           )}
           {error && <p role="alert">{error}</p>}
           {editing &&

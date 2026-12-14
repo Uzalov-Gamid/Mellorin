@@ -1,3 +1,4 @@
+import { AppSelect, choiceOpen } from './AppSelect'
 import { windowDragRegion } from './windowChrome'
 import {
   useState,
@@ -181,11 +182,11 @@ function ViewSettings({
       <div ref={body} className="dialog-content editor-controls list-view-options">
         <label>
           {t('Group by', 'Группировка')}
-          <select
+          <AppSelect
             data-focus
             aria-label={t('Group by', 'Группировка')}
             value={view.group || 'section'}
-            onChange={(e) => change({ group: e.target.value as ListOptions['group'] })}
+            onValueChange={(next) => change({ group: next as ListOptions['group'] })}
           >
             <option value="section">
               {editing ? t('Sections', 'Секции') : t('Lists and sections', 'Списки и секции')}
@@ -195,17 +196,17 @@ function ViewSettings({
             <option value="created">{t('Created', 'Создание')}</option>
             <option value="priority">{t('Priority', 'Приоритет')}</option>
             <option value="tag">{t('Tag', 'Тег')}</option>
-          </select>
+          </AppSelect>
         </label>
         <label>
           {t('Sort by', 'Сортировка')}
-          <select
+          <AppSelect
             aria-label={t('Sort by', 'Сортировка')}
             value={view.sort || (chronological ? '' : 'manual')}
-            onChange={(e) =>
+            onValueChange={(next) =>
               change({
-                sort: (e.target.value || undefined) as ListOptions['sort'],
-                descending: ['priority', 'created', 'modified'].includes(e.target.value),
+                sort: (next || undefined) as ListOptions['sort'],
+                descending: ['priority', 'created', 'modified'].includes(next),
               })
             }
           >
@@ -216,7 +217,7 @@ function ViewSettings({
             <option value="title">{t('Title', 'Название')}</option>
             <option value="created">{t('Created', 'Создание')}</option>
             <option value="modified">{t('Modified', 'Изменение')}</option>
-          </select>
+          </AppSelect>
         </label>
         {view.sort && view.sort !== 'manual' && (
           <label className="toggle">
@@ -255,15 +256,15 @@ function ViewSettings({
         {view.mode === 'board' && (
           <label>
             {t('Column width', 'Ширина колонок')}
-            <select
+            <AppSelect
               aria-label={t('Column width', 'Ширина колонок')}
               value={view.width || 272}
-              onChange={(e) => change({ width: +e.target.value })}
+              onValueChange={(next) => change({ width: +next })}
             >
               <option value={216}>{t('Narrow', 'Узкие')}</option>
               <option value={272}>{t('Standard', 'Обычные')}</option>
               <option value={352}>{t('Wide', 'Широкие')}</option>
-            </select>
+            </AppSelect>
           </label>
         )}
         {editing && (
@@ -528,7 +529,9 @@ function boardScroll(this: HTMLDivElement, e: WheelEvent) {
   if (
     e.target instanceof HTMLElement &&
     (e.target.isContentEditable ||
-      e.target.closest('input,textarea,select,[popover],[role="dialog"],[role="menu"]'))
+      e.target.closest(
+        'input,textarea,.app-select,.choice-popup,[popover],[role="dialog"],[role="menu"]',
+      ))
   )
     return
   if (this.scrollWidth <= this.clientWidth) return
@@ -770,9 +773,11 @@ export default function Lists({ data, actions: a, initialQuery, reset }: Props) 
   useEffect(() => {
     const handle = (e: KeyboardEvent) => {
       if (
+        e.defaultPrevented ||
         e.isComposing ||
         document.querySelector('dialog[open]') ||
-        (e.target instanceof Element && e.target.closest('.sidebar-grip'))
+        choiceOpen() ||
+        (e.target instanceof Element && e.target.closest('.sidebar-grip,.app-select,.choice-popup'))
       )
         return
       if (e.key === 'Escape' && e.target instanceof HTMLElement && e.target.closest('.list-capture'))
@@ -785,7 +790,7 @@ export default function Lists({ data, actions: a, initialQuery, reset }: Props) 
         else return
         e.preventDefault()
       }
-      if (e.target instanceof HTMLElement && e.target.closest('input,textarea,select')) return
+      if (e.target instanceof HTMLElement && e.target.closest('input,textarea')) return
       if (e.code === 'KeyA' && (e.ctrlKey || e.metaKey)) {
         e.preventDefault()
         setEditing(true)
@@ -1681,19 +1686,19 @@ export default function Lists({ data, actions: a, initialQuery, reset }: Props) 
               {section.edit && !staleSection && (
                 <label>
                   {t('Position', 'Позиция')}
-                  <select
+                  <AppSelect
                     aria-label={t('Position', 'Позиция')}
                     value={
-                      section.position ?? list.sections?.findIndex((c) => c.id === section.edit?.id)
+                      section.position ?? list.sections?.findIndex((c) => c.id === section.edit?.id) ?? 0
                     }
-                    onChange={(e) => setSection({ ...section, position: +e.target.value })}
+                    onValueChange={(next) => setSection({ ...section, position: +next })}
                   >
                     {list.sections?.map((s, i) => (
                       <option key={s.id} value={i}>
                         {i + 1}
                       </option>
                     ))}
-                  </select>
+                  </AppSelect>
                 </label>
               )}
               {section.edit &&

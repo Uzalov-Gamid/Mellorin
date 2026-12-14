@@ -309,9 +309,7 @@ if (TIME_BLOCKS_ENABLED) {
     await p.keyboard.press('Escape')
     await expect(panel).toHaveCount(0)
     await gap.click()
-    await expect(p.getByLabel('Free time', { exact: true }).locator('option:checked')).toHaveText(
-      '11:00–12:30',
-    )
+    await expect(p.getByLabel('Free time', { exact: true })).toHaveText('11:00–12:30')
     await p.locator('.desk-candidates button').filter({ hasText: 'Read notes' }).click()
     const preview = p.getByRole('list', { name: 'Schedule preview' })
     await expect(preview.getByRole('listitem').filter({ hasText: 'Read notes' })).toContainText(

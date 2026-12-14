@@ -1,3 +1,4 @@
+import { AppSelect } from './AppSelect'
 import { useMemo, useState } from 'react'
 import { ArrowDown, ArrowUp, ChevronRight, Layers3, ListTree, Plus, X } from 'lucide-react'
 import {
@@ -159,17 +160,17 @@ export function EditorDetails({
           <Layers3 />
           {t('Layer', 'Слой')}
         </span>
-        <select
+        <AppSelect
           aria-label={t('Layer', 'Слой')}
           value={fields.layer}
-          onChange={(e) => patch({ layer: Number(e.target.value) as Layer })}
+          onValueChange={(next) => patch({ layer: Number(next) as Layer })}
         >
           {data.settings[0].names.map((n, i) => (
             <option key={i} value={i + 1}>
               {n}
             </option>
           ))}
-        </select>
+        </AppSelect>
       </label>
       <label className="field-pair">
         <span>{t('Tags', 'Теги')}</span>
@@ -250,11 +251,12 @@ export function EditorDetails({
             <div className="field-pair">
               <label htmlFor="parent-task">{t('Parent task', 'Родительская задача')}</label>
               <div className="editor-parent">
-                <select
+                <AppSelect
                   id="parent-task"
+                  aria-label={t('Parent task', 'Родительская задача')}
                   value={fields.parent || ''}
-                  onChange={(e) => {
-                    const parent = parents.find((p) => p.id === e.target.value)
+                  onValueChange={(next) => {
+                    const parent = parents.find((p) => p.id === next)
                     patch({ parent: parent?.id, ...(parent ? { section: parent.section } : {}) })
                   }}
                 >
@@ -269,7 +271,7 @@ export function EditorDetails({
                       {v.title}
                     </option>
                   ))}
-                </select>
+                </AppSelect>
                 {parent && (
                   <IconButton
                     label={t('Open parent task', 'Открыть родительскую задачу')}

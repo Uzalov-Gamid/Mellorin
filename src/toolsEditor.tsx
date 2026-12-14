@@ -1,3 +1,5 @@
+import { DateField } from './DateField'
+import { SuggestInput, AppSelect, choiceOpen } from './AppSelect'
 import { TimeInput } from './TimeInput'
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import {
@@ -182,16 +184,14 @@ function DateGrid({
       </div>
       <label className="field-pair">
         <span>{t('Date', 'Дата')}</span>
-        <input
-          type="date"
+        <DateField
+          openCalendar={() => grid.current?.querySelector<HTMLButtonElement>('[tabindex="0"]')?.focus()}
           min="1900-01-01"
           max="2200-12-31"
           required
           aria-label={t('Date', 'Дата')}
           value={action.date}
-          onChange={(e) => {
-            if (e.target.value) pick(e.target.value, !!action.evening)
-          }}
+          onDateChange={(date) => pick(date, !!action.evening)}
         />
       </label>
       {action.evening && (
@@ -274,13 +274,12 @@ function TimingFields({
     return (
       <div className="tools-schedule-line">
         <span>{label}</span>
-        <input
+        <DateField
           aria-label={label + t(' date', ' · дата')}
-          type="date"
           min="1900-01-01"
           max="2200-12-31"
           value={date}
-          onChange={(e) => update({ [dateKey]: e.target.value || undefined })}
+          onDateChange={(date) => update({ [dateKey]: date || undefined })}
         />
         <TimeInput
           aria-label={label + t(' time', ' · время')}
@@ -334,25 +333,20 @@ function TimingFields({
       </label>
       <label className="field-pair">
         <span>{t('Time zone', 'Часовой пояс')}</span>
-        <input
+        <SuggestInput
           aria-label={t('Time zone', 'Часовой пояс')}
-          list="tools-zones"
+          items={zones}
           placeholder={keep}
           value={changes.zone || ''}
-          onChange={(e) => update({ zone: e.target.value || undefined })}
+          onValueChange={(next) => update({ zone: next || undefined })}
         />
-        <datalist id="tools-zones">
-          {zones.map((z) => (
-            <option key={z} value={z} />
-          ))}
-        </datalist>
       </label>
       <label className="field-pair">
         <span>{t('Reminder', 'Напоминание')}</span>
-        <select
+        <AppSelect
           aria-label={t('Reminder', 'Напоминание')}
           value={changes.reminder ?? 'keep'}
-          onChange={(e) => update({ reminder: e.target.value === 'keep' ? undefined : +e.target.value })}
+          onValueChange={(next) => update({ reminder: next === 'keep' ? undefined : +next })}
         >
           <option value="keep">{keep}</option>
           {reminderLabels.map(([n, label]) => (
@@ -360,7 +354,7 @@ function TimingFields({
               {label}
             </option>
           ))}
-        </select>
+        </AppSelect>
       </label>
       {changes.reminder !== undefined && changes.reminder >= 0 && (
         <p className="hint">
@@ -372,10 +366,10 @@ function TimingFields({
       )}
       <label className="field-pair">
         <span>{t('Repeat', 'Повтор')}</span>
-        <select
+        <AppSelect
           aria-label={t('Repeat', 'Повтор')}
           value={changes.repeat ?? 'keep'}
-          onChange={(e) => update({ repeat: e.target.value === 'keep' ? undefined : e.target.value })}
+          onValueChange={(next) => update({ repeat: next === 'keep' ? undefined : next })}
         >
           <option value="keep">{keep}</option>
           {labels.map(([rule, name]) => (
@@ -383,7 +377,7 @@ function TimingFields({
               {name}
             </option>
           ))}
-        </select>
+        </AppSelect>
       </label>
       <button className="plain" type="button" onClick={() => change({})}>
         {t('Reset fields', 'Сбросить поля')}
@@ -438,12 +432,12 @@ function ShiftFields({ minutes, change }: { minutes: number; change: (n: number)
           aria-label={t('Amount', 'Число')}
           onChange={(e) => change(+e.target.value * unit)}
         />
-        <select
+        <AppSelect
           aria-label={t('Time unit', 'Единица времени')}
           value={unit}
-          onChange={(e) => {
-            change((minutes / unit) * +e.target.value)
-            setUnit(+e.target.value)
+          onValueChange={(next) => {
+            change((minutes / unit) * +next)
+            setUnit(+next)
           }}
         >
           {options.map(([n, label]) => (
@@ -451,7 +445,7 @@ function ShiftFields({ minutes, change }: { minutes: number; change: (n: number)
               {label}
             </option>
           ))}
-        </select>
+        </AppSelect>
       </div>
       <p className="hint">
         {t(
@@ -620,10 +614,10 @@ function ListPicker({
       {!!list?.sections?.length && (
         <label className="field-pair">
           <span>{t('Section', 'Секция')}</span>
-          <select
+          <AppSelect
             aria-label={t('Section', 'Секция')}
             value={action.section || ''}
-            onChange={(e) => change({ ...action, section: e.target.value || undefined })}
+            onValueChange={(next) => change({ ...action, section: next || undefined })}
           >
             <option value="">{t('Unsectioned', 'Без секции')}</option>
             {list.sections.map((s) => (
@@ -631,7 +625,7 @@ function ListPicker({
                 {s.title}
               </option>
             ))}
-          </select>
+          </AppSelect>
         </label>
       )}
     </>
@@ -824,19 +818,14 @@ export function BulkEditor({ data, items, actions: a, close, initial, drag }: Ed
     if (current) current.scrollTop = 0
     if (op)
       current
-        ?.querySelector<HTMLElement>('[data-focus],button:not(:disabled),input,select')
+        ?.querySelector<HTMLElement>('[data-focus],button:not(:disabled),input')
         ?.focus({ preventScroll: true })
   }, [op?.kind])
   const scopeKey = op?.kind
   useEffect(() => {
     if (!scopeKey || initial || drag) return
     function escape(e: globalThis.KeyboardEvent) {
-      if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing) return
-      try {
-        if (body.current?.querySelector('select:open')) return
-      } catch {
-        /* Older webviews may lack :open. */
-      }
+      if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing || choiceOpen()) return
       e.preventDefault()
       e.stopPropagation()
       back()
@@ -1060,12 +1049,12 @@ export function BulkEditor({ data, items, actions: a, close, initial, drag }: Ed
                     {o.title} · {when(o.original)}
                     {rest.length ? ' +' + rest.length : ''}
                   </span>
-                  <select
+                  <AppSelect
                     aria-label={t('Scope for ', 'Повторы · ') + o.title}
                     value={scope(o)}
-                    onChange={(e) => {
+                    onValueChange={(next) => {
                       setConfirmed(false)
-                      setScopes({ ...scopes, [o.id]: e.target.value as Scope })
+                      setScopes({ ...scopes, [o.id]: next as Scope })
                     }}
                   >
                     {choices(o).map((s) => (
@@ -1073,7 +1062,7 @@ export function BulkEditor({ data, items, actions: a, close, initial, drag }: Ed
                         {scopeNames[s]}
                       </option>
                     ))}
-                  </select>
+                  </AppSelect>
                 </label>
               ))}
               {op?.kind === 'parent' && (

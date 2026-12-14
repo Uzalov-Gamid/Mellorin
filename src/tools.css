@@ -49,7 +49,7 @@
   padding: 5px 4px;
   font-size: 12px;
 }
-.tools-arrange > select {
+.tools-arrange > .app-select {
   width: 100%;
   min-height: 33px;
   padding: 5px 8px;
@@ -241,10 +241,10 @@
   max-width: min(310px, calc(100vw - 12px));
   max-height: calc(100dvh - 12px);
   overflow: auto;
-  background: var(--paper);
-  border: 1px solid var(--border);
-  padding: 5px;
-  border-radius: 12px;
+  background: var(--menu-surface);
+  border: 1px solid var(--menu-border);
+  padding: 4px;
+  border-radius: var(--menu-radius);
   box-shadow: var(--shadow);
   overscroll-behavior: contain;
 }
@@ -261,16 +261,25 @@
   font-size: 13px;
   flex-shrink: 0;
 }
-.tools-menu button:hover,
-.tools-menu button:focus-visible,
 .tools-choices button:hover,
 .tools-choices button[aria-pressed='true'],
 .tools-actions button:hover,
 .tools-pills button[aria-pressed='true'] {
   background: var(--hover);
 }
+.tools-menu button {
+  border-radius: 5px;
+  padding: 6px 9px;
+  min-height: 31px;
+}
+.tools-menu button:is(:hover, :focus-visible):not(:disabled) {
+  background: var(--menu-active);
+}
+.tools-menu button[aria-checked='true'] svg:last-child {
+  color: var(--accent);
+}
 .tools-menu button:focus-visible {
-  outline: 1px solid var(--border);
+  outline: 1px solid var(--accent);
   outline-offset: 0;
 }
 .tools-menu button > svg,
@@ -404,7 +413,7 @@
   gap: 8px;
   font-size: 13px;
 }
-.tools-schedule-line input[type='date'],
+.tools-schedule-line .date-field,
 .tools-schedule-line input.time-input {
   width: 100%;
 }
@@ -436,7 +445,7 @@
   overflow-wrap: anywhere;
   padding-block: 4px;
 }
-.tools-series select {
+.tools-series .app-select {
   max-width: 52%;
   flex-shrink: 0;
 }
@@ -473,7 +482,7 @@
     align-items: stretch;
     flex-direction: column;
   }
-  .tools-series select {
+  .tools-series .app-select {
     max-width: 100%;
   }
   .tools-bulk footer {

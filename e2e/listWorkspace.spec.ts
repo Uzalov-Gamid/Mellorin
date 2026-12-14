@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
+import { choose } from './choose'
 
 const button = (where: Page | Locator, name: string) => where.getByRole('button', { name, exact: true })
 const field = (where: Page | Locator, name: string) => where.getByLabel(name, { exact: true })
@@ -57,14 +58,14 @@ test('view options stay near their trigger, track resizing and restore focus on 
     })
     .toBeLessThan(2)
   await page.setViewportSize({ width: 360, height: 455 })
-  await field(dialog, 'Sort by').selectOption('priority')
+  await choose(field(dialog, 'Sort by'), 'priority')
   await expect(dialog.getByText('Descending')).toBeVisible()
   await expect(dialog).toBeInViewport({ ratio: 0.99 })
   await page.keyboard.press('Escape')
   await expect(view).toBeFocused()
   await expect(view).toHaveAttribute('aria-expanded', 'false')
   await view.press('Enter')
-  await expect(field(dialog, 'Sort by')).toHaveValue('priority')
+  await expect(field(dialog, 'Sort by')).toHaveAttribute('value', 'priority')
   await button(dialog, 'Done').click()
   await expect(view).toBeFocused()
 })

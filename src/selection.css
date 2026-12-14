@@ -90,7 +90,7 @@
   padding: 6px 9px;
   gap: 10px;
 }
-.pop .gap-control select {
+.pop .gap-control .app-select {
   flex: 1;
   min-width: 0;
   max-width: 125px;

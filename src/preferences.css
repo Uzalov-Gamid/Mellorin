@@ -85,8 +85,7 @@ dialog:has(> .pref-shell) > .dialog-head .icon {
   border: 1px solid var(--pref-line);
 }
 .pref-search > svg,
-.pref-search .icon svg,
-.pref-select > svg {
+.pref-search .icon svg {
   width: 15px;
   height: 15px;
   stroke-width: 1.8;
@@ -247,16 +246,8 @@ dialog:has(> .pref-shell) > .dialog-head .icon:hover {
   min-width: 0;
   position: relative;
 }
-.pref-select > svg {
-  pointer-events: none;
-  color: var(--pref-muted);
-  position: absolute;
-  top: 50%;
-  right: 9px;
-  transform: translateY(-50%);
-}
 .pref-control > input,
-.pref-select select,
+.pref-select .app-select,
 .pref-duration {
   font-size: 13px;
   min-height: 32px;
@@ -272,15 +263,11 @@ dialog:has(> .pref-shell) > .dialog-head .icon:hover {
 .pref-control input.time-input {
   width: 100%;
 }
-.pref-select select {
-  appearance: none;
-  -webkit-appearance: none;
-  padding-right: 28px;
-  text-overflow: ellipsis;
-  overflow: hidden;
-  white-space: nowrap;
+.pref-select .app-select {
+  padding-right: 9px;
+  --choice-arrow-ink: var(--pref-muted);
 }
-.pref-select select:disabled {
+.pref-select .app-select:disabled {
   opacity: 0.6;
   cursor: default;
 }
@@ -457,7 +444,7 @@ dialog:has(> .pref-shell) > .dialog-head .icon:focus-visible,
   outline-offset: 2px;
 }
 .pref-control input:not([type='checkbox']):focus,
-.pref-select select:focus,
+.pref-select .app-select:focus,
 .pref-search:focus-within,
 .pref-duration:focus-within {
   outline: none;
@@ -517,7 +504,7 @@ dialog:has(> .pref-shell) > .dialog-head .icon:focus-visible,
   .pref-jump {
     display: block;
   }
-  .pref-jump select {
+  .pref-jump .app-select {
     height: 34px;
     font-size: 13px;
     background: var(--pref-bg);

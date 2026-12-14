@@ -1,3 +1,5 @@
+import { DateField } from './DateField'
+import { SuggestInput, AppSelect, choiceOpen } from './AppSelect'
 import { TIME_BLOCKS_ENABLED } from './features'
 import { useState, useRef, useMemo, type FormEvent } from 'react'
 import {
@@ -98,7 +100,10 @@ export function TaskEditor({
   const { task, instance, draft } = state
   const prefs = data.settings[0]
   const [fields, set] = useState<Fields>(() => draft?.fields ?? initialFields(task, instance))
-  const patch = (p: Partial<Fields>) => set((old) => ({ ...old, ...p }))
+  function patch(p: Partial<Fields>) {
+    setError('')
+    set((old) => ({ ...old, ...p }))
+  }
   const childrenExist = !!instance && data.tasks.some((t) => t.parent === task.id)
   const [more, setMore] = useState(
     state.expanded ?? (!!fields.checks.length || !!fields.parent || childrenExist),
@@ -284,6 +289,8 @@ export function TaskEditor({
           onKeyDown={(e) => {
             if (
               e.key === 'Enter' &&
+              !e.defaultPrevented &&
+              !choiceOpen() &&
               (e.ctrlKey || e.metaKey) &&
               !e.shiftKey &&
               !e.altKey &&
@@ -299,7 +306,10 @@ export function TaskEditor({
             fields={fields}
             patch={patch}
             rule={repeat}
-            setRule={setRepeat}
+            setRule={(value) => {
+              setError('')
+              setRepeat(value)
+            }}
             basis={prefs.recurrence}
             canNotify={canNotify}
             leading={
@@ -370,10 +380,10 @@ export function TaskEditor({
                 {(!!list?.sections?.length || !!fields.section) && (
                   <label className="field-pair">
                     <span>{t('Section', 'Секция')}</span>
-                    <select
+                    <AppSelect
                       aria-label={t('Section', 'Секция')}
                       value={fields.section || ''}
-                      onChange={(e) => patch({ section: e.target.value || undefined, rank: undefined })}
+                      onValueChange={(next) => patch({ section: next || undefined, rank: undefined })}
                     >
                       <option value="">{t('No section', 'Без секции')}</option>
                       {fields.section && !list?.sections?.some((s) => s.id === fields.section) && (
@@ -386,7 +396,7 @@ export function TaskEditor({
                           {s.title}
                         </option>
                       ))}
-                    </select>
+                    </AppSelect>
                   </label>
                 )}
               </>
@@ -483,22 +493,17 @@ export function TaskEditor({
             {actions && more && (
               <label className="field-pair">
                 <span>{t('Status', 'Статус')}</span>
-                <select
+                <AppSelect
                   aria-label={t('Status', 'Статус')}
                   value={fields.done ? 'done' : fields.abandoned ? 'abandoned' : 'open'}
-                  onChange={(e) =>
-                    patch(
-                      completion(
-                        { ...instance, ...fields },
-                        e.target.value as 'done' | 'open' | 'abandoned',
-                      ),
-                    )
+                  onValueChange={(next) =>
+                    patch(completion({ ...instance, ...fields }, next as 'done' | 'open' | 'abandoned'))
                   }
                 >
                   <option value="open">{t('Open', 'Открыта')}</option>
                   <option value="done">{t('Completed', 'Выполнена')}</option>
                   <option value="abandoned">{t('Won’t do', 'Не буду делать')}</option>
-                </select>
+                </AppSelect>
               </label>
             )}
           </EditorSchedule>
@@ -544,13 +549,13 @@ export function TaskEditor({
               value={fields.color}
               change={(color) => patch({ color })}
             />
-            <select
+            <AppSelect
               className="editor-list-choice"
               aria-label={t('List', 'Список')}
               title={list ? listLabel(list) : t('Choose a list', 'Выберите список')}
               value={fields.list}
-              onChange={(e) =>
-                patch({ list: e.target.value, section: undefined, parent: undefined, rank: undefined })
+              onValueChange={(next) =>
+                patch({ list: next, section: undefined, parent: undefined, rank: undefined })
               }
             >
               {(!list || (list.archived && list.id !== instance?.list)) && (
@@ -561,15 +566,20 @@ export function TaskEditor({
               {data.lists
                 .filter((l) => !l.archived || l.id === instance?.list)
                 .map((l) => (
-                  <option key={l.id} value={l.id}>
+                  <option key={l.id} value={l.id} data-color={listColor(l)}>
                     {listLabel(l)}
                   </option>
                 ))}
-            </select>
-            <button type="button" className="plain editor-cancel" onClick={cancel}>
+            </AppSelect>
+            <button type="button" tabIndex={0} className="plain editor-cancel" onClick={cancel}>
               {t('Cancel', 'Отмена')}
             </button>
-            <button type="submit" className="primary" disabled={stale || !fields.title.trim()}>
+            <button
+              type="submit"
+              tabIndex={0}
+              className="primary"
+              disabled={stale || !fields.title.trim()}
+            >
               {instance ? t('Save', 'Сохранить') : t('Create', 'Создать')}
             </button>
           </footer>
@@ -750,24 +760,19 @@ export function ListEditor({
           </div>
           <label className="field-pair">
             <span>{t('Folder', 'Папка')}</span>
-            <input
-              list="folders"
-              aria-label={t('Folder', 'Папка')}
-              maxLength={120}
-              value={item.folder || ''}
-              placeholder={t('Optional', 'Необязательно')}
-              onChange={(e) => setItem({ ...item, folder: e.target.value })}
-            />
-            <datalist id="folders">
-              {Array.from(
+            <SuggestInput
+              items={Array.from(
                 new Set([
                   ...(data.settings[0].savedFolders || []),
                   ...data.lists.flatMap((l) => (l.folder ? [l.folder] : [])),
                 ]),
-              ).map((f) => (
-                <option key={f} value={f} />
-              ))}
-            </datalist>
+              )}
+              aria-label={t('Folder', 'Папка')}
+              maxLength={120}
+              value={item.folder || ''}
+              placeholder={t('Optional', 'Необязательно')}
+              onValueChange={(next) => setItem({ ...item, folder: next })}
+            />
           </label>
           <div className="field-pair">
             <span>{t('Marker', 'Метка')}</span>
@@ -782,10 +787,10 @@ export function ListEditor({
                   'Группировка по правилу сохраняет время отдельных записей.',
                 )}
               </p>
-              <select
+              <AppSelect
                 aria-label={t('Automatic blocks', 'Автоматические блоки')}
                 value={item.role}
-                onChange={(e) => setItem({ ...item, role: e.target.value as List['role'] })}
+                onValueChange={(next) => setItem({ ...item, role: next as List['role'] })}
               >
                 <option value="regular">{t('No automatic blocks', 'Без группировки')}</option>
                 <option value="english">
@@ -798,7 +803,7 @@ export function ListEditor({
                 <option value="routine">
                   {t('Gym · travel and preparation', 'Зал · дорога и сборы')}
                 </option>
-              </select>
+              </AppSelect>
             </details>
           )}
           {editing && (item.archived || data.lists.some((l) => !l.archived && l.id !== item.id)) && (
@@ -903,33 +908,33 @@ export function BlockEditor({
             fallback={listColor(list)}
             change={(color) => patch({ color })}
           />
-          <select
+          <AppSelect
             className="editor-list-choice"
             aria-label={t('List', 'Список')}
             title={list ? listLabel(list) : t('Choose a list', 'Выберите список')}
             value={block.list}
-            onChange={(e) => patch({ list: e.target.value })}
+            onValueChange={(next) => patch({ list: next })}
           >
             {data.lists
               .filter((l) => !l.archived)
               .map((l) => (
-                <option key={l.id} value={l.id}>
+                <option key={l.id} value={l.id} data-color={listColor(l)}>
                   {listLabel(l)}
                 </option>
               ))}
-          </select>
-          <select
+          </AppSelect>
+          <AppSelect
             className="editor-layer-choice"
             aria-label={t('Layer', 'Слой')}
             value={block.layer}
-            onChange={(e) => patch({ layer: Number(e.target.value) as Layer })}
+            onValueChange={(next) => patch({ layer: Number(next) as Layer })}
           >
             {data.settings[0].names.map((l, i) => (
               <option key={i} value={i + 1}>
                 {l}
               </option>
             ))}
-          </select>
+          </AppSelect>
         </div>
         <div className="dialog-content">
           <input
@@ -958,16 +963,13 @@ export function BlockEditor({
             </details>
           )}
           <div className="control-row editor-block-time">
-            <input
-              type="date"
+            <DateField
               aria-label={t('Block date', 'Дата блока')}
               value={block.date}
               min="1900-01-01"
               max="2200-12-31"
               required
-              onChange={(e) => {
-                if (e.target.value) patch({ date: e.target.value })
-              }}
+              onDateChange={(date) => patch({ date })}
             />
             <input
               type="time"
