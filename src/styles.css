@@ -431,7 +431,7 @@ main {
   border-radius: 5px;
   flex: none;
   background: var(--tone);
-  color: var(--accent-label);
+  color: #fff;
   border: 1px solid var(--tone);
 }
 .list-check.hidden {

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### 1.0.0-alpha.19
+
+- Switch actions, selected dates, menus, focus rings and settings to light blue. Use dark labels on filled controls and keep the preview distinct on the daily planner strip. List colors, task colors and priority flags stay unchanged.
+
 ### 1.0.0-alpha.18
 
 - Keep the all-day separator inside the calendar header. On macOS, collapsing a resized row could leave a line across timed tasks at the old divider position.

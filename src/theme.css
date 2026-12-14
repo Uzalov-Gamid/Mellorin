@@ -4,8 +4,8 @@
   --panel: #282828;
   --menu-surface: #27272b;
   --menu-border: #49494f;
-  --menu-active: #204949;
-  --menu-selected: #c5f5f0;
+  --menu-active: #274262;
+  --menu-selected: #d6eaff;
   --menu-radius: 9px;
   --task-check-radius: 4px;
   --completed-opacity: 0.78;
@@ -17,18 +17,18 @@
   --quiet: #aaaab0;
   --line: #323234;
   --border: #48484b;
-  --accent: #65ccc4;
-  --accent-hover: #0b7876;
-  --accent-label: #fff;
-  --action: #0c716f;
+  --accent: #91c4ff;
+  --accent-hover: #abd3ff;
+  --accent-label: #0c203c;
+  --action: #88bcff;
   --danger: #ff8585;
   --current: #ff6962;
-  --tint: #193b3c;
+  --tint: #233955;
   --urgent: #ff8682;
   --shadow: 0 12px 38px #00000052, 0 2px 6px #00000029;
   --veil: #00000048;
   --veil-solid: #212123fa;
-  --focus-ring: #54c9c261;
+  --focus-ring: #80baff61;
   --tone: #62c5c6;
   --card: #29292c;
   --card-edge: var(--tone);
@@ -38,7 +38,7 @@
   --active-day: #191919;
   --weekend: #232323;
   --hour-half: #2b2b2b;
-  --selected-range: #1b393a;
+  --selected-range: #253c59;
   --stripe: var(--tone);
   accent-color: var(--action);
   scrollbar-color: #525256 transparent;
@@ -74,6 +74,6 @@
   background: repeating-linear-gradient(135deg, var(--tone) 0 1.5px, transparent 1.5px 3.5px);
 }
 ::selection {
-  color: #fff;
+  color: var(--accent-label);
   background: var(--action);
 }

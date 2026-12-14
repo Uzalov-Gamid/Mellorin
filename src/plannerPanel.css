@@ -4,7 +4,7 @@
   --planner-line: #38383c;
   --planner-text: #f2f2f4;
   --planner-muted: #afafb7;
-  --planner-accent: var(--accent-hover);
+  --planner-accent: var(--action);
   color-scheme: dark;
   width: min(300px, 100%);
   flex: none;
@@ -116,7 +116,7 @@
   border-radius: 4px;
   height: 28px;
   font-size: 12.5px;
-  color: white;
+  color: var(--accent-label);
   background: var(--action);
 }
 .planner-apply:hover:not(:disabled) {
@@ -206,7 +206,8 @@
   margin-top: -3px;
   border: none;
   border-radius: 50%;
-  background: #e4e4e9;
+  background: var(--menu-selected);
+  box-shadow: 0 0 0 1.5px var(--accent-label);
 }
 .planner-setting input[type='range']::-moz-range-track {
   height: 4px;
@@ -218,7 +219,8 @@
   height: 10px;
   border: none;
   border-radius: 50%;
-  background: #e4e4e9;
+  background: var(--menu-selected);
+  box-shadow: 0 0 0 1.5px var(--accent-label);
 }
 .planner-setting input[type='checkbox'] {
   width: 20px;
@@ -240,6 +242,7 @@
   background: var(--planner-accent);
 }
 .planner-setting input[type='checkbox']:checked::before {
+  background: var(--accent-label);
   transform: translateX(7px);
 }
 .planner-summary {

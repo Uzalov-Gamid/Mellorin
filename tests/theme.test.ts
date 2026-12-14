@@ -5,11 +5,11 @@ import { MARKS, empty } from '../src/model'
 import { example } from '../src/example'
 import { backup, restore, readSource, importSource } from '../src/imports'
 describe('desktop appearance', () => {
-  it('uses a neutral dark workspace with dark teal primary actions and independent list colors', () => {
+  it('uses a neutral dark workspace with light blue primary actions and independent list colors', () => {
     const css = readFileSync('src/theme.css', 'utf8')
     expect(css).toContain('color-scheme: dark')
     expect(css).toContain('--paper: #1e1e1e')
-    expect(css).toContain('--action: #0c716f')
+    expect(css).toContain('--action: #88bcff')
     const data = empty()
     data.lists[0].color = '#12AC38'
     expect(listColor(restore(backup(data)).lists[0])).toBe('#12AC38')
@@ -33,10 +33,10 @@ describe('desktop appearance', () => {
     }
     const ratio = (light: string, dark: string) => (luminance(light) + 0.05) / (luminance(dark) + 0.05)
     for (const bg of ['action', 'accent-hover'])
-      expect(ratio('accent-label', bg)).toBeGreaterThanOrEqual(4.5)
+      expect(ratio(bg, 'accent-label')).toBeGreaterThanOrEqual(4.5)
     expect(ratio('accent', 'panel')).toBeGreaterThanOrEqual(4.5)
     expect(ratio('menu-selected', 'menu-active')).toBeGreaterThanOrEqual(4.5)
-    expect(ratio('accent-hover', 'pref-bg')).toBeGreaterThanOrEqual(3)
+    expect(ratio('action', 'pref-bg')).toBeGreaterThanOrEqual(3)
   })
   it('keeps identity and fallback colors for lists without a custom accent', () => {
     const s = example('2030-04-15', true)

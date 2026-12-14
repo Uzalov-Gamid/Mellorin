@@ -351,9 +351,10 @@ dialog:has(> .pref-shell) > .dialog-head .icon:hover {
   transition: transform 130ms ease;
 }
 .pref-toggle input:checked + span {
-  background: var(--accent-hover);
+  background: var(--action);
 }
 .pref-toggle input:checked + span::before {
+  background: var(--accent-label);
   transform: translateX(14px);
 }
 .pref-keys {
@@ -404,7 +405,7 @@ dialog:has(> .pref-shell) > .dialog-head .icon:hover {
   min-width: 94px;
   min-height: 35px;
   background: var(--pref-accent);
-  color: #fff;
+  color: var(--accent-label);
   font-weight: 590;
   border: 1px solid var(--pref-accent);
 }
