@@ -809,6 +809,8 @@ export function editTasks(data: Snapshot, edits: Edit[], scope: Scope = 'one'): 
           if (!changeRule) {
             const copy = closedCopy(t, d)
             if (!copy.color && (t.color || patch.color)) copy.color = ''
+            if (!copy.section && (t.section || patch.section)) copy.section = ''
+            if (!copy.parent && (t.parent || patch.parent)) copy.parent = ''
             skip[shifted] = copy
           }
           continue

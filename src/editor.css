@@ -506,7 +506,6 @@ dialog .editor-form .editor-quick-date input {
   line-height: 1.25;
   border-radius: 4px;
 }
-dialog .editor-form .editor-priority,
 dialog .editor-form .editor-quick-actions .editor-option {
   position: relative;
   display: grid;
@@ -518,7 +517,6 @@ dialog .editor-form .editor-quick-actions .editor-option {
   border-radius: 5px;
   color: var(--muted);
 }
-dialog .editor-form .editor-priority .app-select,
 dialog .editor-form .editor-quick-actions .editor-option .app-select {
   position: absolute;
   inset: 0;
@@ -528,22 +526,11 @@ dialog .editor-form .editor-quick-actions .editor-option .app-select {
   opacity: 0;
   padding: 0;
 }
-dialog .editor-form .editor-priority[data-priority='1'] {
-  color: color-mix(in srgb, var(--accent) 55%, var(--ink));
-}
-dialog .editor-form .editor-priority[data-priority='2'] {
-  color: var(--warning, #f5b056);
-}
-dialog .editor-form .editor-priority[data-priority='3'] {
-  color: var(--danger, var(--urgent));
-}
-dialog .editor-form .editor-priority:hover,
 dialog .editor-form .editor-quick-actions .editor-option:hover,
 dialog .editor-form .kinds button:hover:not(:disabled) {
   color: var(--ink);
   background: var(--hover);
 }
-dialog .editor-form .editor-priority:is(:focus-within, :has(.app-select[aria-expanded='true'])),
 dialog
   .editor-form
   .editor-quick-actions
@@ -1047,7 +1034,7 @@ dialog:has(> :is(.editor-form, .editor-block)) footer .remove {
     padding-inline: 5px 31px;
     gap: 0;
   }
-  dialog .editor-form .editor-task-head :is(.icon, .editor-open-schedule, .editor-priority) {
+  dialog .editor-form .editor-task-head :is(.icon, .editor-open-schedule) {
     min-width: 24px;
     width: 24px;
   }

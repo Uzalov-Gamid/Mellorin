@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### 1.0.0-alpha.16
+
+- Right-click a task to pick today, tomorrow or seven days from today, open the date editor or clear the schedule with confirmation. Moving a timed task to a day preserves the displayed hour, duration, reminder and calendar time zone.
+- Set priority with four flags in the menu, editor and bulk actions. The selected flag has a separate check. Use left and right arrows to move along a row.
+- Choose several tags before applying them. Move a task to a list and section together, including another column in the current list. Moving a series preserves the old placement of completed occurrences.
+- Choose the affected occurrences once for a quick date, priority, tags, move or copy. The prompt shows the affected date and only offers valid choices. Escape returns focus to the task.
+
 ### 1.0.0-alpha.15
 
 - Resize a long task across the free part of either edge even when a short task appears inside it. Completed tasks keep the same hit area at the current-time line.

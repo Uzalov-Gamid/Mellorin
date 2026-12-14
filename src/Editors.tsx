@@ -604,50 +604,61 @@ export function TaskEditor({
   )
 }
 
+type ScopeRequest =
+  { edit: Edit; first: boolean } | { item: Occurrence; choices: Scope[]; title: string; detail?: string }
+
 export function ScopeEditor({
   warning,
-  edit,
   apply,
   close,
-  first,
-}: {
+  ...request
+}: ScopeRequest & {
   warning?: string
-  edit: Edit
   apply: (scope: Scope) => void
   close: () => void
-  first: boolean
 }) {
   const { t } = useText()
-  const canOne = edit.patch?.rule === undefined || edit.patch?.date === null
+  const quick = 'choices' in request
+  const item = quick ? request.item : request.edit.occ
+  const choices: [Scope, typeof Circle, string][] = [
+    ['one', Circle, t('Only this occurrence', 'Только этот повтор')],
+    ['following', ListEnd, t('This and following', 'Этот и следующие')],
+    ['all', Repeat2, t('Entire series', 'Вся серия')],
+  ]
+  const available = choices.filter(([scope]) => {
+    if (quick) return request.choices.includes(scope)
+    if (scope === 'following') return !request.first
+    if (scope === 'one')
+      return request.edit.patch?.rule === undefined || request.edit.patch.date === null
+    return true
+  })
   return (
-    <Sheet title={t('Change repeating entry', 'Изменение серии')} close={close} small>
+    <Sheet
+      title={quick ? request.title : t('Change repeating entry', 'Изменение серии')}
+      close={close}
+      small
+    >
       <div className="dialog-content editor-scope editor-sheet">
-        <b className="editor-wrap">{edit.occ.title}</b>
-        <TaskTime item={edit.occ} />
+        <b className="editor-wrap">{item.title}</b>
+        <TaskTime item={item} absoluteDate={quick} />
+        {quick && request.detail && <span className="editor-wrap">{request.detail}</span>}
         {warning && (
           <p role="alert" className="warning">
             {warning}
           </p>
         )}
-        {canOne && (
-          <button className="secondary" onClick={() => apply('one')}>
-            <Circle />
-            {t('Only this occurrence', 'Только этот повтор')}
+        {available.map(([scope, Icon, label], index) => (
+          <button
+            key={scope}
+            className="secondary"
+            data-focus={quick && index === 0 ? '' : undefined}
+            onClick={() => apply(scope)}
+          >
+            <Icon />
+            {label}
             <ChevronRight />
           </button>
-        )}
-        {!first && (
-          <button className="secondary" onClick={() => apply('following')}>
-            <ListEnd />
-            {t('This and following', 'Этот и следующие')}
-            <ChevronRight />
-          </button>
-        )}
-        <button className="secondary" onClick={() => apply('all')}>
-          <Repeat2 />
-          {t('Entire series', 'Вся серия')}
-          <ChevronRight />
-        </button>
+        ))}
       </div>
       <footer>
         <button className="plain" onClick={close}>

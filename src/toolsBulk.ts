@@ -15,6 +15,7 @@ import {
   localOccurrence,
   parseRule,
   inDeviceTime,
+  deviceToZone,
   differs,
 } from './model'
 import {
@@ -25,6 +26,7 @@ import {
   duplicate,
   linkTasks,
   normaliseTree,
+  sectionResolver,
   transfer,
 } from './lists'
 
@@ -411,6 +413,8 @@ function assertSelection(s: Snapshot, selection: Occurrence[], tasks: Map<string
         actual.title === row.title &&
         actual.done === row.done &&
         actual.list === row.list &&
+        actual.section === row.section &&
+        actual.parent === row.parent &&
         actual.abandoned === row.abandoned &&
         actual.duration === row.duration &&
         actual.priority === row.priority &&
@@ -475,6 +479,8 @@ export function applyBulk(
     )
     return result
   }
+  let next = data
+  let movedParents: Map<string, string | undefined> | undefined
   if (action.kind === 'list') {
     const list = data.lists.find((l) => l.id === action.list && !l.archived)
     requireTrue(
@@ -482,19 +488,23 @@ export function applyBulk(
       'Select an existing list and section.',
       'Выберите существующий список и секцию.',
     )
-    if (rows.every((o) => !o.recurring)) return transfer(data, ids, action.list, action.section)
+    // The first column includes older tasks without a section. Choosing the
+    // same destination must not move those tasks to the end of the column.
+    const resolve = sectionResolver(list)
+    const target = resolve(action.section)
+    const roots = groups
+      .filter(([o]) =>
+        o.recurring ? scopes[o.id] === 'all' : o.list !== list.id || resolve(o.section) !== target,
+      )
+      .map(([o]) => o.id)
+    // Transfer the entire selection once, including descendants. A task in
+    // an independent section stays linked when its parent moves within a list.
+    if (roots.length) next = transfer(data, roots, action.list, action.section)
+    if (rows.every((o) => !o.recurring)) return next
+    if (roots.length) movedParents = new Map(next.tasks.map((t) => [t.id, t.parent]))
   }
   const common: Edit[] = []
   const plain = new Map<string, Task | null>()
-  // A single transfer keeps a selected parent and its descendants together even
-  // when the same selection contains exceptions from a repeating series.
-  const roots =
-    action.kind === 'list'
-      ? groups.filter(([o]) => !o.recurring || scopes[o.id] === 'all').map(([o]) => o.id)
-      : []
-  let next =
-    action.kind === 'list' && roots.length ? transfer(data, roots, action.list, action.section) : data
-  const movedParents = roots.length ? new Map(next.tasks.map((t) => [t.id, t.parent])) : null
   for (const group of groups) {
     const source = sources.get(group[0].id)!
     const row: Occurrence = principal(group, action, source)
@@ -556,7 +566,10 @@ export function applyBulk(
       if (!patch) plain.set(row.id, null)
       else {
         const updated = { ...source, ...patch }
-        if ('start' in patch || 'date' in patch)
+        if (action.kind === 'date' && source.timeZone && patch.date && patch.start != null) {
+          // The chosen day is in device time. Keep the task anchored to its calendar zone.
+          Object.assign(updated, deviceToZone(patch.date, patch.start, source.timeZone))
+        } else if ('start' in patch || 'date' in patch)
           updated.timeZone =
             explicitlyZoned && action.kind === 'schedule' ? action.changes.zone : undefined
         if (

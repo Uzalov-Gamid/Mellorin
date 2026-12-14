@@ -1,0 +1,66 @@
+.priority-picker {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(0, 1.55fr);
+  gap: 2px;
+  flex: none;
+  width: 100%;
+}
+.priority-picker > button {
+  position: relative;
+  flex-direction: column;
+  min-height: 41px;
+  padding: 4px 1px;
+  gap: 3px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.15;
+  border-radius: 6px;
+}
+.priority-picker > button:hover,
+.priority-picker > button[aria-checked='true'] {
+  color: var(--ink);
+  background: var(--hover);
+}
+.priority-picker > button:focus-visible {
+  background: var(--menu-active);
+  color: var(--menu-selected);
+  outline: 1px solid var(--accent);
+  outline-offset: 0;
+}
+.priority-picker svg[data-priority='3'] {
+  color: var(--danger);
+}
+.priority-picker svg[data-priority='2'] {
+  color: #ffbe5c;
+}
+.priority-picker svg[data-priority='1'] {
+  color: #7dbbff;
+}
+.priority-picker svg[data-priority='0'] {
+  color: var(--muted);
+}
+.priority-picker > button > .priority-check {
+  position: absolute;
+  right: 4px;
+  top: 5px;
+  width: 13px;
+  height: 13px;
+  stroke-width: 2.5;
+  color: var(--accent);
+}
+.priority-picker.priority-menu {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.priority-picker.priority-menu > button {
+  height: 30px;
+  min-height: 30px;
+}
+.priority-menu > button > .priority-check {
+  top: 50%;
+  transform: translateY(-50%);
+}
+@media (max-width: 350px) {
+  .priority-picker > button {
+    font-size: 11px;
+  }
+}

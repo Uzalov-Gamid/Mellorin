@@ -1,5 +1,6 @@
 import { test, expect, type Page, type Locator } from '@playwright/test'
-import { arrangeTasks, choose, inspectChoices } from './choose'
+import type { Occurrence } from '../src/model'
+import { arrangeTasks, choose } from './choose'
 const button = (area: Page | Locator, name: string) => area.getByRole('button', { name, exact: true })
 const field = (area: Page | Locator, name: string) => area.getByLabel(name, { exact: true })
 const dialog = (p: Page) => p.getByRole('dialog').last()
@@ -70,18 +71,155 @@ test.beforeEach(async ({ page }) => {
   await expect(page.locator('.welcome')).toBeVisible()
 })
 
+async function occurrences(p: Page): Promise<Occurrence[]> {
+  await saved(p)
+  return p.evaluate(
+    async ([storage, model]) => {
+      const { native, load } = await import(storage)
+      if (native) throw new Error('Browser fixtures only')
+      const { expand } = await import(model)
+      return expand((await load(false)).data.tasks, '2030-04-15', '2030-04-30')
+    },
+    ['/src/storage.ts', '/src/model.ts'],
+  )
+}
+
+test('Wednesday priority uses one scope choice, with cancel, undo and redo for a daily series', async ({
+  page: p,
+}) => {
+  await series(p)
+  const d = dialog(p)
+  const priorities = async () => (await occurrences(p)).map((o) => o.priority)
+  const open = async () => {
+    await cards(p).nth(2).click({ button: 'right' })
+    await p.getByRole('menuitemradio', { name: 'High', exact: true }).click()
+    await expect(d).toHaveAccessibleName('Priority · High')
+    await expect(d).toContainText('17 Apr 2030')
+    await expect(button(d, 'Only this occurrence')).toBeFocused()
+    await expect(d.getByRole('combobox')).toHaveCount(0)
+    await expect(apply(p)).toHaveCount(0)
+  }
+  await open()
+  await button(d, 'Cancel').click()
+  expect(await priorities()).toEqual([0, 0, 0, 0])
+  // Cancel must not consume an entry in the history.
+  await button(toolbar(p), 'Undo').click()
+  expect(await priorities()).toEqual([])
+  await button(toolbar(p), 'Redo').click()
+  for (const [label, expected] of [
+    ['Only this occurrence', [0, 0, 3, 0]],
+    ['This and following', [0, 0, 3, 3]],
+    ['Entire series', [3, 3, 3, 3]],
+  ] as const) {
+    await open()
+    await button(d, label).press('Enter')
+    expect(await priorities()).toEqual(expected)
+    await button(toolbar(p), 'Undo').click()
+    expect(await priorities()).toEqual([0, 0, 0, 0])
+  }
+  await button(toolbar(p), 'Redo').click()
+  await saved(p)
+  await p.reload()
+  await expect(cards(p)).toHaveCount(4)
+  expect(await priorities()).toEqual([3, 3, 3, 3])
+})
+
+test('the first open occurrence shows its actual date and keeps completed history', async ({
+  page: p,
+}) => {
+  await series(p)
+  await p.locator('.event .tick').first().click()
+  await expect(p.locator('.event.completed')).toHaveCount(1)
+  const tuesday = cards(p).nth(1)
+  const d = dialog(p)
+  const open = async () => {
+    await tuesday.focus()
+    await tuesday.dispatchEvent('contextmenu', { clientX: 440, clientY: 240 })
+    await p.getByRole('menuitemradio', { name: 'Medium', exact: true }).press('Enter')
+    await expect(d).toContainText('16 Apr 2030')
+    await expect(button(d, 'This and following')).toHaveCount(0)
+  }
+  await open()
+  await p.keyboard.press('Escape')
+  await expect(tuesday).toBeFocused()
+  await open()
+  await button(d, 'Entire series').click()
+  const rows = await occurrences(p)
+  expect(rows.map((o) => o.priority)).toEqual([0, 2, 2, 2])
+  expect(rows.map((o) => o.done)).toEqual([true, false, false, false])
+})
+
+test('quick list, tag and date changes keep the chosen action when selecting a scope', async ({
+  page: p,
+}) => {
+  await series(p)
+  const d = dialog(p)
+  const wednesday = () => cards(p).nth(2).click({ button: 'right' })
+  await wednesday()
+  await menu(p, 'Move to list').click()
+  await menu(p, 'Work').click()
+  await expect(d).toContainText('Work')
+  await button(d, 'This and following').click()
+  expect((await occurrences(p)).map((o) => o.list)).toEqual(['inbox', 'inbox', 'work', 'work'])
+  await button(toolbar(p), 'Undo').click()
+  await wednesday()
+  await menu(p, 'Tags').click()
+  const tag = field(p, 'Find or add a tag')
+  await tag.fill('practice')
+  await tag.press('Enter')
+  await menu(p, 'Apply tags').click()
+  await expect(d).toContainText('#practice')
+  await button(d, 'Entire series').click()
+  expect((await occurrences(p)).map((o) => o.tags)).toEqual(Array(4).fill(['practice']))
+  await wednesday()
+  await menu(p, 'In 7 days').click()
+  await expect(d).toContainText('17 Apr 2030')
+  await button(d, 'Only this occurrence').click()
+  expect((await occurrences(p)).map((o) => o.date)).toEqual([
+    '2030-04-15',
+    '2030-04-16',
+    '2030-04-18',
+    '2030-04-22',
+  ])
+  await button(toolbar(p), 'Undo').click()
+  expect((await occurrences(p)).map((o) => o.date)).toEqual([
+    '2030-04-15',
+    '2030-04-16',
+    '2030-04-17',
+    '2030-04-18',
+  ])
+})
+
+test('a pending quick move cannot use a list removed in another window', async ({ page: p }) => {
+  await series(p)
+  await button(p, 'More options').click()
+  const opened = p.waitForEvent('popup')
+  await button(p, 'Open calendar in new window').click()
+  const other = await opened
+  const d = dialog(p)
+  await cards(p).nth(2).click({ button: 'right' })
+  await menu(p, 'Move to list').click()
+  await menu(p, 'Work').click()
+  await expect(button(d, 'Entire series')).toBeEnabled()
+  await button(other.locator('.task-sidebar'), 'Work').click({ button: 'right' })
+  const remove = button(dialog(other), 'Delete list')
+  await remove.click()
+  await remove.click()
+  await expect(d.getByRole('alert')).toContainText('unavailable')
+  await expect(button(d, 'Entire series')).toHaveCount(0)
+  await button(d, 'Cancel').click()
+  expect((await occurrences(p)).map((o) => o.list)).toEqual(Array(4).fill('inbox'))
+})
+
 test('chooses a single duplicate from the context menu and a whole series once from two dates', async ({
   page: p,
 }) => {
   await series(p)
   await cards(p).nth(1).click({ button: 'right' })
   await menu(p, 'Duplicate').click()
-  await expect(scope(p)).toHaveAttribute('value', 'one')
-  await inspectChoices(scope(p), async (popup) => {
-    await expect(popup.getByRole('option')).toHaveCount(2)
-    await expect(popup.getByRole('option', { selected: true })).toHaveAttribute('data-value', 'one')
-  })
-  await apply(p).click()
+  await expect(button(dialog(p), 'This and following')).toHaveCount(0)
+  await expect(button(dialog(p), 'Entire series')).toBeVisible()
+  await button(dialog(p), 'Only this occurrence').click()
   await saved(p)
   await expect(cards(p)).toHaveCount(5)
   await button(toolbar(p), 'Undo').click()

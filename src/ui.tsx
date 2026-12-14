@@ -234,12 +234,14 @@ export function Row({
     </div>
   )
 }
-export function TaskTime({ item }: { item: Occurrence }) {
-  const { when, t, time } = useText()
+export function TaskTime({ item, absoluteDate = false }: { item: Occurrence; absoluteDate?: boolean }) {
+  const { when, t, time, format } = useText()
   return (
     <span className="meta">
       <Clock3 size={14} />
-      {when(item.date)}
+      {absoluteDate && item.date
+        ? format(item.date, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })
+        : when(item.date)}
       {item.date &&
         (item.start == null
           ? ' · ' + t('All day', 'Весь день')

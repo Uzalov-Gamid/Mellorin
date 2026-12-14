@@ -17,7 +17,9 @@ gh run list --limit 5
 
 ## Текущая задача
 
-В alpha.14 проверьте непрерывный сдвиг соседних дней, выделение под редактором, края карточек, меню приоритета, первую колонку и выбор назначения задачи. Сравните с [картой действий](ticktick-audit.md). Следующими идут [задачи](https://github.com/Uzalov-Gamid/Mellorin/issues/110), [списки](https://github.com/Uzalov-Gamid/Mellorin/issues/111) и [настройки](https://github.com/Uzalov-Gamid/Mellorin/issues/112). После внедрения пройти [стресс-тест](stress-test.md), включая каждое действие, последствия для серии и перезапуск. Три слоя и независимая SQLite сохраняются.
+В alpha.16 реализованы [быстрые действия задачи](https://github.com/Uzalov-Gamid/Mellorin/issues/110). Проверьте два ряда кнопок, выбор тегов, перенос по колонкам и единственный запрос области повтора. Сценарии лежат в `e2e/quickMenu.spec.ts`, `e2e/priorityAlignment.spec.ts`, `e2e/priorityPicker.spec.ts`, `e2e/taskMoveMenu.spec.ts` и `e2e/toolsParity.spec.ts`. При проверке истории завершённых дней прогоните также `tests/taskMoveMenu.test.ts`.
+
+Далее — [виды списка и колонки](https://github.com/Uzalov-Gamid/Mellorin/issues/111), [настройки и отсчёты](https://github.com/Uzalov-Gamid/Mellorin/issues/112), затем [стресс-тест](stress-test.md) по [карте действий](ticktick-audit.md). Отдельно проверить [задержку первого кадра](https://github.com/Uzalov-Gamid/Mellorin/issues/106) при перемещении по дням на физическом трекпаде. Три слоя и независимая SQLite сохраняются.
 
 ## Регрессии прошлых версий
 

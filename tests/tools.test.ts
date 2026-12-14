@@ -5,6 +5,7 @@ import {
   newTask,
   empty,
   occurrence,
+  localOccurrence,
   expand,
   today,
   sumDays,
@@ -22,6 +23,26 @@ const floating = (name: string, list = 'work') => newTask(list, null, null, name
 const timed = (name: string, start = 540, date = day) => newTask('work', date, start, name)
 
 describe('group editing and postponing', () => {
+  it('keeps reminder, calendar zone and the displayed hour when picking a quick date', () => {
+    const task = {
+      ...timed('Late call', 1425),
+      timeZone: 'America/New_York',
+      duration: 90,
+      reminder: true,
+      remindBefore: 10,
+    }
+    const original = localOccurrence(task)
+    const result = applyBulk(agenda(task), [original], { kind: 'date', date: next })
+    const [saved] = restore(backup(result)).tasks
+    expect(saved).toMatchObject({
+      timeZone: task.timeZone,
+      duration: 90,
+      reminder: true,
+      remindBefore: 10,
+    })
+    expect(localOccurrence(saved)).toMatchObject({ date: next, start: original.start })
+    expect(task.date).toBe(day)
+  })
   it('moves an overnight selection once and keeps gaps, all-day boundaries and individual lengths', () => {
     const a = timed('A', 1435),
       b = timed('B', 600, next),
@@ -97,7 +118,9 @@ describe('group editing and postponing', () => {
       timeZone: t.timeZone,
       priority: 3,
     })
-    expect(applyBulk(s, [row], { kind: 'date', date: '2030-04-20' }).tasks[0]).toMatchObject({
+    const moved = applyBulk(s, [row], { kind: 'date', date: '2030-04-20' }).tasks[0]
+    expect(moved.timeZone).toBe(t.timeZone)
+    expect(localOccurrence(moved)).toMatchObject({
       date: '2030-04-20',
       start: row.start,
     })

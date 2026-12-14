@@ -2,37 +2,29 @@ import { AppSelect } from './AppSelect'
 import { listColor } from './colors'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import {
-  ArrowLeft,
   ArrowRight,
   CalendarDays,
   Check,
   ChevronDown,
   ChevronRight,
-  Copy,
   Ellipsis,
-  ExternalLink,
   FilePlus2,
   FileText,
-  Flag,
   Folder,
   GripVertical,
   Hash,
   Inbox,
-  Link2,
   ListFilter,
-  ListTodo,
-  ListTree,
   List as ListIcon,
   Plus,
   Search,
   Square,
-  Trash2,
   X,
 } from 'lucide-react'
 import { type Snapshot, type Occurrence, type Arrangement, today } from './model'
-import { closed, priorityLabels, smartLabels, smartViews, taskRef } from './lists'
+import { smartLabels, smartViews } from './lists'
 import { type TaskActions } from './taskActions'
-import { IconButton, Row, Sheet, useText, MarkSample } from './ui'
+import { IconButton, Row, Sheet, useText } from './ui'
 import {
   arrangeGroups,
   arrangementTask,
@@ -42,10 +34,9 @@ import {
   type SearchGroup,
   type SearchHit,
 } from './toolsFind'
-import { applyBulk, BulkError, type BulkAction } from './toolsBulk'
-import { BulkEditor, copyText } from './toolsEditor'
+export { TaskMenu } from './TaskMenu'
 import './tools.css'
-export { BulkEditor }
+export { BulkEditor } from './toolsEditor'
 
 type Shared = { data: Snapshot; actions: TaskActions; close: () => void }
 const byNames: Record<Arrangement['by'], [string, string]> = {
@@ -626,282 +617,5 @@ export function SearchTasks({ data, actions: a, close }: Shared) {
         </div>
       </section>
     </Sheet>
-  )
-}
-type MenuPage = 'main' | 'priority' | 'move'
-export function TaskMenu({
-  item,
-  x,
-  y,
-  data,
-  actions: a,
-  close,
-}: Shared & { item: Occurrence; x: number; y: number }) {
-  const { t, ru } = useText()
-  const ref = useRef<HTMLDivElement>(null)
-  const [page, setPage] = useState<MenuPage>('main')
-  const [failed, setFailed] = useState('')
-  const [bulk, setBulk] = useState<BulkAction | null>(null)
-  const focus = useRef(document.activeElement)
-  const names: Record<MenuPage, string> = {
-    main:
-      item.kind === 'note'
-        ? t('Note actions', 'Действия с заметкой')
-        : t('Task actions', 'Действия с задачей'),
-    priority: t('Priority', 'Приоритет'),
-    move: t('Move to list', 'Перенести в список'),
-  }
-  function restore() {
-    const prev = focus.current
-    if (prev instanceof HTMLElement && prev.isConnected) prev.focus({ preventScroll: true })
-  }
-  function leave() {
-    close()
-    restore()
-  }
-  function go(fn: () => void) {
-    leave()
-    fn()
-  }
-  function back() {
-    if (page === 'main') {
-      leave()
-      return
-    }
-    const locator = page
-    setPage('main')
-    setFailed('')
-    requestAnimationFrame(() =>
-      ref.current?.querySelector<HTMLButtonElement>('[data-branch="' + locator + '"]')?.focus(),
-    )
-  }
-  useLayoutEffect(() => {
-    const el = ref.current
-    if (!el) return
-    function position() {
-      const box = el!.getBoundingClientRect()
-      el!.style.left = Math.max(6, Math.min(x, window.innerWidth - box.width - 6)) + 'px'
-      el!.style.top = Math.max(6, Math.min(y, window.innerHeight - box.height - 6)) + 'px'
-    }
-    position()
-    if (!failed)
-      (
-        el.querySelector<HTMLButtonElement>('[aria-checked="true"]') || el.querySelector('button')
-      )?.focus({ preventScroll: true })
-    window.addEventListener('resize', position)
-    return () => window.removeEventListener('resize', position)
-  }, [page, bulk, x, y, failed])
-  useEffect(() => {
-    if (bulk) return
-    const dismiss = (e: PointerEvent) => {
-      if (!ref.current?.contains(e.target as Node)) close()
-    }
-    window.addEventListener('pointerdown', dismiss, true)
-    return () => window.removeEventListener('pointerdown', dismiss, true)
-  }, [bulk, close])
-  function keys(e: KeyboardEvent<HTMLDivElement>) {
-    const choices = Array.from(
-      ref.current?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') || [],
-    )
-    const current = choices.indexOf(document.activeElement as HTMLButtonElement)
-    if (e.nativeEvent.isComposing) return
-    if (e.key === 'Escape' || e.key === 'ArrowLeft') {
-      e.preventDefault()
-      e.stopPropagation()
-      back()
-      return
-    }
-    if (e.key === 'ArrowRight' && choices[current]?.dataset.branch) {
-      e.preventDefault()
-      choices[current].click()
-      return
-    }
-    if (e.key === 'Tab') {
-      close()
-      return
-    }
-    const next =
-      e.key === 'Home'
-        ? 0
-        : e.key === 'End'
-          ? choices.length - 1
-          : e.key === 'ArrowDown'
-            ? current + 1
-            : e.key === 'ArrowUp'
-              ? current - 1
-              : null
-    if (next !== null) {
-      e.preventDefault()
-      e.stopPropagation()
-      choices[(next + choices.length) % choices.length]?.focus()
-    }
-  }
-  async function copy(value: string) {
-    if (await copyText(value)) leave()
-    else
-      setFailed(
-        t(
-          'Copy unavailable. Select text in the editor.',
-          'Не удалось скопировать. Выделите текст в редакторе.',
-        ),
-      )
-  }
-  function commit(op: BulkAction) {
-    if (op.kind === 'remove' || item.recurring) {
-      setBulk(op)
-      return
-    }
-    try {
-      const next = applyBulk(data, [item], op)
-      a.commit(
-        next,
-        op.kind === 'duplicate'
-          ? t('Duplicated', 'Копия создана')
-          : t('Changes saved', 'Изменения сохранены'),
-      )
-      leave()
-    } catch (error) {
-      setFailed(
-        error instanceof BulkError
-          ? ru
-            ? error.ru
-            : error.en
-          : t('Could not save.', 'Не удалось сохранить.'),
-      )
-    }
-  }
-  if (bulk) return <BulkEditor data={data} actions={a} items={[item]} close={leave} initial={bulk} />
-  return (
-    <div
-      className="tools-menu"
-      role="menu"
-      aria-label={names[page]}
-      ref={ref}
-      onKeyDown={keys}
-      onContextMenu={(e) => e.preventDefault()}
-    >
-      {page !== 'main' && (
-        <button role="menuitem" onClick={back}>
-          <ArrowLeft />
-          {t('Back', 'Назад')}
-        </button>
-      )}
-      {page === 'priority' ? (
-        [3, 2, 1, 0].map((value) => (
-          <button
-            key={value}
-            role="menuitemradio"
-            aria-checked={item.priority === value}
-            onClick={() => commit({ kind: 'priority', value })}
-          >
-            <Flag aria-hidden="true" data-priority={value} fill={value ? 'currentColor' : 'none'} />
-            <span>{t(...priorityLabels[value])}</span>
-            {value === item.priority && <Check aria-hidden="true" className="priority-check" />}
-          </button>
-        ))
-      ) : page === 'move' ? (
-        data.lists
-          .filter((l) => !l.archived && l.id !== item.list)
-          .map((l) => (
-            <button key={l.id} role="menuitem" onClick={() => commit({ kind: 'list', list: l.id })}>
-              <MarkSample mark={l.mark} />
-              {l.folder ? l.folder + ' / ' : ''}
-              {l.title}
-            </button>
-          ))
-      ) : (
-        <>
-          <button role="menuitem" onClick={() => go(() => a.open(item))}>
-            <FileText />
-            {t('Open', 'Открыть')}
-          </button>
-          <button role="menuitem" onClick={() => go(() => a.inspect(item))}>
-            <ExternalLink />
-            {t('Open in new window', 'Открыть в новом окне')}
-          </button>
-          <button role="menuitem" onClick={() => setBulk({ kind: 'date', date: item.date || today() })}>
-            <CalendarDays />
-            {t('Date and time', 'Дата и время')}
-          </button>
-          {item.date && (
-            <button role="menuitem" onClick={() => go(() => a.jump(item))}>
-              <CalendarDays />
-              {t('Show on calendar', 'Показать в календаре')}
-            </button>
-          )}
-          <hr />
-          {item.kind === 'task' && (
-            <button role="menuitem" onClick={() => go(() => a.complete(item))}>
-              <Check />
-              {closed(item) ? t('Reopen', 'Вернуть') : t('Complete', 'Завершить')}
-            </button>
-          )}
-          <button
-            role="menuitem"
-            data-branch="priority"
-            aria-haspopup="menu"
-            onClick={() => setPage('priority')}
-          >
-            <Flag />
-            {names.priority}
-            <ChevronRight />
-          </button>
-          {data.lists.some((l) => l.id !== item.list && !l.archived) && (
-            <button
-              role="menuitem"
-              data-branch="move"
-              aria-haspopup="menu"
-              onClick={() => setPage('move')}
-            >
-              <ListIcon />
-              {names.move}
-              <ChevronRight />
-            </button>
-          )}
-          {item.kind === 'task' && (
-            <button
-              role="menuitem"
-              onClick={() =>
-                go(() =>
-                  a.compose({
-                    list: item.list,
-                    section: item.section,
-                    parent: item.id,
-                    kind: 'task',
-                    date: null,
-                    start: null,
-                  }),
-                )
-              }
-            >
-              <ListTree />
-              {t('Add subtask', 'Добавить подзадачу')}
-            </button>
-          )}
-          <button role="menuitem" onClick={() => go(() => a.bulk([item]))}>
-            <ListTodo />
-            {t('More actions', 'Другие действия')}
-          </button>
-          <hr />
-          <button role="menuitem" onClick={() => commit({ kind: 'duplicate' })}>
-            <Copy />
-            {t('Duplicate', 'Дублировать')}
-          </button>
-          <button role="menuitem" onClick={() => void copy(item.title)}>
-            <Copy />
-            {t('Copy title', 'Копировать название')}
-          </button>
-          <button role="menuitem" onClick={() => void copy(taskRef(item))}>
-            <Link2 />
-            {t('Copy link', 'Копировать ссылку')}
-          </button>
-          <button role="menuitem" onClick={() => setBulk({ kind: 'remove' })}>
-            <Trash2 />
-            {t('Delete', 'Удалить')}
-          </button>
-        </>
-      )}
-      {failed && <p role="alert">{failed}</p>}
-    </div>
   )
 }

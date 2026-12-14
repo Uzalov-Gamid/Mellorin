@@ -1,3 +1,4 @@
+import { TaskTags } from './TaskTags'
 import { DateField } from './DateField'
 import { SuggestInput, AppSelect, choiceOpen } from './AppSelect'
 import { TimeInput } from './TimeInput'
@@ -16,8 +17,6 @@ import {
   Hash,
   ListTree,
   List as ListIcon,
-  Minus,
-  Plus,
   RotateCcw,
   SquareDashed,
   Trash2,
@@ -35,7 +34,8 @@ import {
   mins,
   clock,
 } from './model'
-import { taskRef, branchIds, closed, parentsFor, priorityLabels, searchKey, groupedLists } from './lists'
+import { taskRef, branchIds, closed, parentsFor, searchKey, groupedLists } from './lists'
+import { PriorityPicker } from './PriorityPicker'
 import { Sheet, MarkSample, IconButton, useText, capital } from './ui'
 import {
   type BulkAction,
@@ -457,115 +457,6 @@ function ShiftFields({ minutes, change }: { minutes: number; change: (n: number)
   )
 }
 
-type TagAction = Extract<BulkAction, { kind: 'tags' }>
-function Tags({
-  data,
-  items,
-  action,
-  change,
-}: {
-  data: Snapshot
-  items: Occurrence[]
-  action: TagAction
-  change: (next: TagAction) => void
-}) {
-  const { t } = useText()
-  const [query, setQuery] = useState('')
-  const existing = new Set(items.flatMap((o) => o.tags))
-  const names = new Set([
-    ...existing,
-    ...action.add,
-    ...(data.settings[0].savedTags ?? []),
-    ...data.tasks.flatMap((o) => o.tags),
-  ])
-  const word = query.trim().replace(/^#/, '')
-  const filtered = [...names].filter((tag) => searchKey(tag).includes(searchKey(word)))
-  if (word && !names.has(word)) filtered.unshift(word)
-  function toggle(tag: string) {
-    const add = new Set(action.add),
-      remove = new Set(action.remove)
-    if (add.has(tag)) add.delete(tag)
-    else if (remove.has(tag)) remove.delete(tag)
-    else if (items.every((o) => o.tags.includes(tag))) remove.add(tag)
-    else add.add(tag)
-    change({ kind: 'tags', add: [...add], remove: [...remove] })
-  }
-  return (
-    <>
-      <input
-        type="search"
-        data-focus
-        maxLength={100}
-        value={query}
-        aria-label={t('Find or add a tag', 'Найти или создать тег')}
-        placeholder={t('Find or add a tag', 'Найти или создать тег')}
-        onChange={(e) => setQuery(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' && word) {
-            e.preventDefault()
-            toggle(word)
-            setQuery('')
-          }
-        }}
-      />
-      <div className="tools-choices">
-        {filtered.map((tag) => {
-          const added = action.add.includes(tag),
-            removed = action.remove.includes(tag)
-          const current = items.filter((o) => o.tags.includes(tag)).length
-          return (
-            <div key={tag} className="tools-tag">
-              <button
-                type="button"
-                aria-pressed={
-                  added || (!removed && (current === items.length ? true : current ? 'mixed' : false))
-                }
-                onClick={() => toggle(tag)}
-              >
-                {added ? (
-                  <Plus />
-                ) : removed ? (
-                  <Minus />
-                ) : current === items.length ? (
-                  <Check />
-                ) : (
-                  <Hash />
-                )}
-                <span className="ellipsis">{tag}</span>
-                <small>
-                  {added
-                    ? t('Add', 'Добавить')
-                    : removed
-                      ? t('Remove', 'Убрать')
-                      : current + '/' + items.length}
-                </small>
-              </button>
-              {current > 0 && current !== items.length && (
-                <IconButton
-                  label={t('Remove tag ', 'Убрать тег ') + tag}
-                  aria-pressed={removed}
-                  onClick={() =>
-                    change({
-                      ...action,
-                      add: action.add.filter((v) => v !== tag),
-                      remove: removed ? action.remove.filter((v) => v !== tag) : [...action.remove, tag],
-                    })
-                  }
-                >
-                  <Minus />
-                </IconButton>
-              )}
-            </div>
-          )
-        })}
-      </div>
-      <p className="hint">
-        {t('Add', 'Добавить')} {action.add.map((t) => '#' + t).join(', ') || '—'} ·{' '}
-        {t('Remove', 'Убрать')} {action.remove.map((t) => '#' + t).join(', ') || '—'}
-      </p>
-    </>
-  )
-}
 function ListPicker({
   data,
   action,
@@ -815,10 +706,12 @@ export function BulkEditor({ data, items, actions: a, close, initial, drag }: Ed
   useEffect(() => {
     const current = body.current
     if (current) current.scrollTop = 0
-    if (op)
-      current
-        ?.querySelector<HTMLElement>('[data-focus],button:not(:disabled),input')
-        ?.focus({ preventScroll: true })
+    if (op) {
+      const target =
+        current?.querySelector<HTMLElement>('.priority-picker [aria-checked="true"]') ??
+        current?.querySelector<HTMLElement>('[data-focus],button:not(:disabled),input')
+      target?.focus({ preventScroll: true })
+    }
   }, [op?.kind])
   const scopeKey = op?.kind
   useEffect(() => {
@@ -980,23 +873,14 @@ export function BulkEditor({ data, items, actions: a, close, initial, drag }: Ed
             <ShiftFields minutes={op.minutes} change={(minutes) => change({ kind: 'shift', minutes })} />
           )}
           {op?.kind === 'priority' && (
-            <div className="tools-choices">
-              {[3, 2, 1, 0].map((value) => (
-                <button
-                  type="button"
-                  key={value}
-                  aria-pressed={op.value === value}
-                  onClick={() => change({ kind: 'priority', value })}
-                >
-                  <Flag />
-                  {t(...priorityLabels[value])}
-                  {value === op.value && <Check />}
-                </button>
-              ))}
-            </div>
+            <PriorityPicker
+              variant="bulk"
+              value={op.value}
+              onChange={(value) => change({ kind: 'priority', value })}
+            />
           )}
           {op?.kind === 'list' && <ListPicker data={data} action={op} change={change} />}
-          {op?.kind === 'tags' && <Tags data={data} action={op} items={rows} change={change} />}
+          {op?.kind === 'tags' && <TaskTags data={data} action={op} items={rows} change={change} />}
           {op?.kind === 'parent' && (
             <ParentPicker data={data} items={rows} selected={op.parent} change={change} />
           )}

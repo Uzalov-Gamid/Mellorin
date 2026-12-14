@@ -2,7 +2,8 @@ import { DateField, MonthPicker } from './DateField'
 import { AppSelect, choiceOpen } from './AppSelect'
 import { TimeInput } from './TimeInput'
 import { useState, useRef, useEffect, useLayoutEffect, type ReactNode } from 'react'
-import { Bell, CalendarDays, Clock3, Flag, Plus, Repeat2, Sun, X } from 'lucide-react'
+import { Bell, CalendarDays, Clock3, Plus, Repeat2, Sun, X } from 'lucide-react'
+import { PriorityPicker } from './PriorityPicker'
 import { type Fields, type Day, clock, weekday, validDay, today, sumDays, mins, pad } from './model'
 import { IconButton, useText } from './ui'
 import {
@@ -490,7 +491,6 @@ export function EditorSchedule({
     if (picker) close()
   }
 
-  const priorities = [t('None', 'Нет'), t('Low', 'Низкий'), t('Medium', 'Средний'), t('High', 'Высокий')]
   const schedule = t('Schedule', 'Когда')
   const compactToggle = !date && !expanded ? t('Pick date', 'Выбрать дату') : schedule
   const summary = date
@@ -639,29 +639,12 @@ export function EditorSchedule({
             )}
           </div>
         )}
-        {fields.kind !== 'note' && (
-          <label
-            className="editor-option editor-priority"
-            data-priority={fields.priority}
-            title={t('Priority', 'Приоритет') + ' · ' + priorities[fields.priority]}
-          >
-            <Flag aria-hidden="true" fill={fields.priority ? 'currentColor' : 'none'} />
-            <AppSelect
-              aria-label={t('Priority', 'Приоритет')}
-              value={fields.priority}
-              onValueChange={(next) => patch({ priority: Number(next) })}
-            >
-              {priorities.map((text, i) => (
-                <option key={i} value={i}>
-                  {text}
-                </option>
-              ))}
-            </AppSelect>
-          </label>
-        )}
       </div>
       <div className="dialog-content">
         {entry}
+        {fields.kind !== 'note' && (
+          <PriorityPicker value={fields.priority} onChange={(priority) => patch({ priority })} />
+        )}
         <div
           className={expanded ? 'editor-schedule editor-stack' : 'editor-quick-actions'}
           id="entry-schedule"
