@@ -1,0 +1,189 @@
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useRef,
+  type ReactNode,
+  type ButtonHTMLAttributes,
+} from 'react'
+import { X, Check, CalendarDays, Clock3 } from 'lucide-react'
+import { type Mark, type Occurrence, type Day, type List, asDate, clock, today, sumDays } from './model'
+
+export const Language = createContext(false)
+export function useText() {
+  const ru = useContext(Language)
+  const t = (en: string, r: string) => (ru ? r : en)
+  const lang = ru ? 'ru-RU' : 'en-GB'
+  const format = (day: Day, opts: Intl.DateTimeFormatOptions) =>
+    asDate(day).toLocaleDateString(lang, opts)
+  const when = (date: Day | null) =>
+    date === null
+      ? t('Unscheduled', 'Без даты')
+      : date === today()
+        ? t('Today', 'Сегодня')
+        : date === sumDays(today(), 1)
+          ? t('Tomorrow', 'Завтра')
+          : format(date, {
+              day: 'numeric',
+              month: 'short',
+              ...(date.slice(0, 4) !== today().slice(0, 4) ? { year: 'numeric' } : {}),
+            })
+  return { t, ru, lang, format, when }
+}
+export const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
+export function IconButton({
+  label,
+  children,
+  className,
+  ...props
+}: ButtonHTMLAttributes<HTMLButtonElement> & { label: string }) {
+  return (
+    <button
+      type="button"
+      className={'icon ' + (className || '')}
+      title={label}
+      aria-label={label}
+      {...props}
+    >
+      {children}
+    </button>
+  )
+}
+export function Sheet({
+  title,
+  close,
+  children,
+  wide = false,
+  small = false,
+}: {
+  title: string
+  close: () => void
+  children: ReactNode
+  wide?: boolean
+  small?: boolean
+}) {
+  const r = useRef<HTMLDialogElement>(null)
+  const { t } = useText()
+  useEffect(() => {
+    const dialog = r.current!
+    const prev = document.activeElement
+    dialog.showModal()
+    const first = dialog.querySelector<HTMLElement>('[data-focus]')
+    if (first) {
+      first.focus()
+      if (first instanceof HTMLInputElement && first.type === 'text') first.select()
+    }
+    return () => {
+      dialog.close()
+      if (prev instanceof HTMLElement && prev.isConnected) prev.focus({ preventScroll: true })
+    }
+  }, [])
+  return (
+    <dialog
+      ref={r}
+      className={wide ? 'wide' : small ? 'small' : ''}
+      aria-label={title}
+      onCancel={(e) => {
+        e.preventDefault()
+        close()
+      }}
+      onClick={(e) => {
+        if (e.target === r.current) {
+          const rect = r.current!.getBoundingClientRect()
+          if (
+            e.clientX < rect.left ||
+            e.clientX > rect.right ||
+            e.clientY < rect.top ||
+            e.clientY > rect.bottom
+          )
+            close()
+        }
+      }}
+    >
+      <div className="dialog-head">
+        <h2>{title}</h2>
+        <IconButton label={t('Close', 'Закрыть')} onClick={close}>
+          <X size={18} />
+        </IconButton>
+      </div>
+      {children}
+    </dialog>
+  )
+}
+export function MarkSample({ mark }: { mark: Mark }) {
+  return <span aria-hidden="true" className="mark-sample" data-mark={mark} />
+}
+export function Row({
+  item,
+  list,
+  open,
+  check,
+  drag = false,
+  info,
+}: {
+  item: Occurrence
+  list?: List
+  open: () => void
+  check: () => void
+  drag?: boolean
+  info?: ReactNode
+}) {
+  const { t, when } = useText()
+  return (
+    <div
+      className={'task-line' + (item.done ? ' completed' : '')}
+      draggable={drag}
+      onDragStart={(e) => {
+        if (!drag) return
+        e.dataTransfer.setData('application/x-mellorin', item.id)
+        e.dataTransfer.effectAllowed = 'move'
+      }}
+    >
+      {item.kind === 'task' ? (
+        <button
+          className={'tick' + (item.done ? ' done' : '')}
+          data-mark={list?.mark}
+          aria-label={t('Complete', 'Завершить') + ' ' + item.title}
+          aria-pressed={item.done}
+          onClick={check}
+        >
+          {item.done && <Check size={12} />}
+        </button>
+      ) : (
+        <CalendarDays size={15} />
+      )}
+      <button className="row-body" onClick={open}>
+        <b>{item.title}</b>
+        <small>
+          {list && (
+            <>
+              <MarkSample mark={list.mark} />
+              {list.title}
+            </>
+          )}
+          {item.date && (
+            <>
+              {' '}
+              · {when(item.date)} {item.start != null && clock(item.start)}
+            </>
+          )}
+          {info}
+        </small>
+      </button>
+      {item.priority > 0 && <b className="flag">{'!'.repeat(item.priority)}</b>}
+    </div>
+  )
+}
+export function TaskTime({ item }: { item: Occurrence }) {
+  const { when, t } = useText()
+  return (
+    <span className="meta">
+      <Clock3 size={14} />
+      {when(item.date)}
+      {item.date &&
+        (item.start == null
+          ? ' · ' + t('All day', 'Весь день')
+          : ' · ' + clock(item.start) + '–' + clock(item.start + item.duration))}
+    </span>
+  )
+}

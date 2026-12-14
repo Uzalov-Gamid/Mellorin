@@ -6,13 +6,28 @@ A personal calendar that works offline. Capture an idea, give it time on your ca
 
 [По-русски](README.ru.md) · [Product plan](docs/roadmap.md) · [Design brief](docs/design.md) · [Milestones](https://github.com/Uzalov-Gamid/Mellorin/milestones)
 
+![Mellorin with a monochrome example week](docs/calendar-en.png)
+
+## Try the development version
+
+Use Node.js 24 or 26 and npm. The desktop build also needs Rust and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/).
+
+```sh
+npm ci
+npm run desktop
+```
+
+Click any time or press **N** to schedule something. Select **No date** to keep an idea in Tasks. Try an example week without affecting your data. Change the language from Settings. For interface work, `npm run dev` runs an isolated browser preview. See [development and tests](CONTRIBUTING.md) and [the implementation checklist](docs/calendar-status.md).
+
+This alpha uses local SQLite. Keep a separate JSON backup before trying recovery. A one-time import creates local copies. Continuous external synchronization, AI lessons and theme switching are future work.
+
 ## What we are building
 
 | Stage | User outcome | Track |
 | --- | --- | --- |
 | 1 · Calendar | Open an empty calendar without an account. Plan a day with tasks, events, recurring work, editable blocks and optional layers. | [Calendar](https://github.com/Uzalov-Gamid/Mellorin/milestone/1) |
 | 2 · Connections | Bring in selected calendars and tasks. Preview every import and keep working offline. | [Integrations](https://github.com/Uzalov-Gamid/Mellorin/milestone/2) |
-| 3 · Learning | Start from a scheduled session and adapt a lesson to a goal, language and pace. | [Learning](https://github.com/Uzalov-Gamid/Mellorin/milestone/3) |
+| 3 · Learning | Start with one goal, [draw a learning path](docs/learning.md) and adapt each exercise to observed progress. | [Learning](https://github.com/Uzalov-Gamid/Mellorin/milestone/3) |
 
 Development is in progress. The first targets are macOS, Windows and Linux. The interface uses React and TypeScript in Tauri 2. Rust owns persistence and the SQLite database. The calendar has no account requirement, mandatory server or task synchronization dependency. Mobile interaction needs its own usability checks.
 

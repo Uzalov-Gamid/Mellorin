@@ -1,0 +1,6 @@
+{
+  "identifier": "calendar-local",
+  "description": "Only local calendar windows can call the calendar commands.",
+  "windows": ["main"],
+  "permissions": ["core:default","core:window:allow-destroy","notification:allow-is-permission-granted","notification:allow-request-permission","notification:allow-notify","notification:allow-permission-state"]
+}

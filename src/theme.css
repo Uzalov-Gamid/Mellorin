@@ -1,0 +1,67 @@
+/* The calendar stores marker identities. Appearance belongs to the active theme. */
+:root {
+  color-scheme: light;
+  --paper: #fff;
+  --soft: #fafafa;
+  --faint: #f5f5f5;
+  --hover: #ededed;
+  --ink: #151515;
+  --muted: #626262;
+  --quiet: #717171;
+  --line: #e9e9e9;
+  --border: #dedede;
+  --accent: #151515;
+  --accent-hover: #333;
+  --accent-label: #fff;
+  --tint: #efefef;
+  --urgent: #161616;
+  --shadow: 0 12px 38px #0000000e, 0 2px 6px #00000008;
+  --veil: #00000022;
+  --veil-solid: #fffffffa;
+  --focus-ring: #00000014;
+  --tone: #242424;
+  --card: #f1f1f1;
+  --card-edge: var(--tone);
+  --card-border: #0000000d;
+  --card-hover: #e9e9e9;
+  --bar-width: 2px;
+  --active-day: #fcfcfc;
+  --weekend: #fafafa;
+  --hour-half: #f4f4f4;
+  --selected-range: #ededed;
+  --stripe: var(--tone);
+  accent-color: var(--accent);
+}
+[data-mark='solid'] {
+  --tone: #1c1c1c;
+  --card: #f1f1f1;
+  --stripe: var(--tone);
+}
+[data-mark='double'] {
+  --tone: #3d3d3d;
+  --card: #f6f6f6;
+  --bar-width: 4px;
+  --stripe: linear-gradient(to right, var(--tone) 0 1.5px, transparent 1.5px 2.5px, var(--tone) 2.5px);
+}
+[data-mark='dashed'] {
+  --tone: #333;
+  --card: #f8f8f8;
+  --stripe: repeating-linear-gradient(to bottom, var(--tone) 0 5px, transparent 5px 8px);
+}
+[data-mark='dotted'] {
+  --tone: #4a4a4a;
+  --card: #f0f0f0;
+  --bar-width: 3px;
+  --stripe: radial-gradient(circle at center, var(--tone) 1.2px, transparent 1.4px) center top / 3px 5px
+    repeat-y;
+}
+[data-mark='hatched'] {
+  --tone: #454545;
+  --card: #f5f5f5;
+  --bar-width: 4px;
+  --stripe: repeating-linear-gradient(135deg, var(--tone) 0 1.5px, transparent 1.5px 3.5px);
+}
+::selection {
+  color: var(--accent-label);
+  background: var(--accent);
+}
