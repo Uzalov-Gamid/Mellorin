@@ -73,6 +73,7 @@ export type Fields = {
 }
 export type Task = Fields & {
   templateName?: string
+  abandonedOn?: Day
   id: string
   rule: string
   skip: Record<Day, Partial<Fields> | null>
@@ -128,6 +129,10 @@ export type Prefs = {
   count: number
   zoom: number
   allDayHeight?: number
+  sidebarWidth?: number
+  savedTags?: string[]
+  savedFolders?: string[]
+  selectedTag?: string
   compactAllDay?: boolean
   layer: LayerView
   names: [string, string, string]
@@ -199,6 +204,8 @@ export const range = (first: Day, n: number) => Array.from({ length: n }, (_, i)
 export const clamp = (n: number, a: number, b: number) => Math.max(a, Math.min(n, b))
 export const clock = (minute: number) =>
   pad(Math.floor((((minute % 1440) + 1440) % 1440) / 60)) + ':' + pad(((minute % 60) + 60) % 60)
+export const timeLabel = (start: number, length: number) =>
+  clock(start) + (length ? '–' + clock(start + length) : '')
 export const mins = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5))
 export const nowMins = () => new Date().getHours() * 60 + new Date().getMinutes()
 export const nextHour = () => Math.min(Math.ceil((nowMins() + 2) / 30) * 30, 1410)
@@ -319,6 +326,15 @@ export function occurrence(task: Task, original: Day | null = task.date): Occurr
     recurring: !!task.rule,
     date: original,
     ...(original ? task.skip[original] : {}),
+    ...(task.rule && task.abandoned && original
+      ? {
+          abandoned: task.skip[original]?.done ? false : true,
+          completedOn:
+            task.skip[original]?.done || task.skip[original]?.abandoned
+              ? task.skip[original]?.completedOn
+              : task.completedOn,
+        }
+      : {}),
     ...(original && task.skip[original]?.section === '' ? { section: undefined } : {}),
     ...(original && task.skip[original]?.parent === '' ? { parent: undefined } : {}),
   }
@@ -412,7 +428,13 @@ export function expand(tasks: Task[], first: Day, last: Day): Occurrence[] {
     const right = t.timeZone ? next : last
     if (!t.rule && (t.date < left || t.date > right)) continue
     const dates = new Set<Day>()
-    if (t.rule) {
+    if (t.rule && t.abandoned) {
+      // A stopped series is represented by its terminal occurrence plus
+      // earlier, explicitly closed dates, without regenerating the rule.
+      dates.add(t.abandonedOn || t.date)
+      for (const [at, value] of Object.entries(t.skip))
+        if (value?.done || value?.abandoned) dates.add(at)
+    } else if (t.rule) {
       const cut = t.until && t.until < right ? t.until : right
       if (t.date <= cut && cut >= left) {
         for (const d of parseRule(t.date, t.rule).between(new Date(left), new Date(cut), true))
@@ -422,7 +444,8 @@ export function expand(tasks: Task[], first: Day, last: Day): Occurrence[] {
       for (const d of t.extra ?? []) if (d >= left && d <= cut) dates.add(d)
       // A detached instance may have been moved into the window from much earlier.
       for (const [d, patch] of Object.entries(t.skip))
-        if (patch && (patch.date || patch.duration) && (!t.until || d <= t.until)) dates.add(d)
+        if (patch && (patch.date || patch.duration !== undefined) && (!t.until || d <= t.until))
+          dates.add(d)
     } else dates.add(t.date)
     for (const d of dates) {
       if (t.skip[d] === null) continue
@@ -430,8 +453,9 @@ export function expand(tasks: Task[], first: Day, last: Day): Occurrence[] {
       if (!o.date) continue
       if (o.date > last) continue
       if (
+        o.date < first &&
         distance(o.date, first) * 1440 >=
-        (o.start ?? 0) + (o.start == null ? Math.max(1440, o.duration) : o.duration)
+          (o.start ?? 0) + (o.start == null ? Math.max(1440, o.duration) : o.duration)
       )
         continue
       results.push(o)
@@ -451,7 +475,7 @@ export function splitDays(items: Occurrence[], days: Day[]) {
     if (!occ.date) continue
     const length = occ.start === null ? Math.max(1440, occ.duration) : occ.duration
     const end = (occ.start ?? 0) + length
-    for (let i = 0; i < Math.ceil(end / 1440); i++) {
+    for (let i = 0; i < Math.max(1, Math.ceil(end / 1440)); i++) {
       const date = sumDays(occ.date, i),
         day = byDay.get(date)
       if (!day) continue

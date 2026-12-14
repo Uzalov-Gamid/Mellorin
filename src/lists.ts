@@ -53,7 +53,8 @@ export const priorityLabels: [string, string][] = [
   ['High', 'Высокий'],
 ]
 export const closed = (t: Pick<Task, 'done' | 'abandoned'>) => !!(t.done || t.abandoned)
-export const searchKey = (s: string) => s.toLocaleLowerCase().replaceAll('ё', 'е').trim()
+export const searchKey = (s: string) =>
+  s.normalize('NFC').toLocaleLowerCase().replaceAll('ё', 'е').trim()
 export const searchable = (v: Task | Occurrence) =>
   searchKey([v.title, v.notes, ...v.tags, ...v.checks.map((c) => c.title)].join(' '))
 export function smartMatch(o: Occurrence, smart: Smart, day: Day) {
@@ -80,6 +81,7 @@ export function smartMatch(o: Occurrence, smart: Smart, day: Day) {
 // Lists show one active representative of a series. A dated view shows actual occurrences.
 export function representative(task: Task, day = today()): Occurrence {
   if (!task.rule || !task.date) return localOccurrence(task)
+  if (task.abandoned) return localOccurrence(task, task.abandonedOn || task.date)
   const rule = parseRule(task.date, task.rule)
   const first = task.timeZone ? sumDays(day, -1) : day
   let d = rule.after(new Date(first), true)
@@ -113,6 +115,28 @@ export function representative(task: Task, day = today()): Occurrence {
   const firstDate = rule.after(new Date(task.date), true)
   return localOccurrence(task, firstDate ? iso(firstDate) : task.date)
 }
+function historyRows(task: Task) {
+  if (!task.rule) return [localOccurrence(task)]
+  const dates = new Set(
+    Object.keys(task.skip).filter((d) => task.skip[d]?.abandoned || task.skip[d]?.done),
+  )
+  const abandoned = task.abandoned && (task.abandonedOn || task.date)
+  if (abandoned) dates.add(abandoned)
+  return Array.from(dates, (d) => localOccurrence(task, d))
+}
+
+function listedTask(task: Task, day: Day) {
+  const o = representative(task, day)
+  if (
+    task.rule &&
+    !task.abandoned &&
+    o.original &&
+    (task.skip[o.original] === null || (task.until && o.original > task.until))
+  )
+    return
+  return o
+}
+
 export function catalogue(data: Snapshot, smart: Smart = 'all', day = today()) {
   const names = new Set(data.lists.filter((l) => !l.archived).map((l) => l.id))
   const live = data.tasks.filter(
@@ -127,27 +151,86 @@ export function catalogue(data: Snapshot, smart: Smart = 'all', day = today()) {
   }
   if (smart === 'completed' || smart === 'abandoned')
     return live.flatMap((task) =>
-      (task.rule
-        ? Object.keys(task.skip)
-            .filter((d) => task.skip[d] !== null)
-            .map((d) => localOccurrence(task, d))
-        : [localOccurrence(task)]
-      ).filter((o) => names.has(o.list) && smartMatch(o, smart, day)),
+      historyRows(task).filter((o) => names.has(o.list) && smartMatch(o, smart, day)),
     )
   return live.flatMap((t) => {
-    const o = representative(t, day)
-    if (t.rule && o.original && (t.skip[o.original] === null || (t.until && o.original > t.until)))
-      return []
-    return names.has(o.list) && smartMatch(o, smart, day) ? [o] : []
+    const o = listedTask(t, day)
+    return o && names.has(o.list) && smartMatch(o, smart, day) ? [o] : []
   })
 }
-export function groupedLists(lists: List[]) {
+
+// Count open cards the same way as the default list, but expand a series
+// only once for all three dated views. A hidden calendar is still a list.
+export function navigationCounts(tasks: Task[], lists: List[], day = today()) {
+  const owners = new Map(lists.filter((l) => !l.archived).map((l) => [l.id, l]))
+  const byList = new Map<string, number>()
+  const byFolder = new Map<string, number>()
+  const tags = new Map<string, string>()
+  const byTag = new Map<string, number>()
+  const smart = Object.fromEntries(smartViews.map((key) => [key, 0])) as Record<Smart, number>
+  const tomorrow = sumDays(day, 1)
+  const last = sumDays(day, 6)
+  const series: Task[] = []
+  function dated(o: Task | Occurrence) {
+    if (!o.date || o.date < day || o.date > last || closed(o) || !owners.has(o.list)) return
+    if (o.date === day) smart.today++
+    if (o.date === tomorrow) smart.tomorrow++
+    smart.week++
+  }
+  function history(o: Task | Occurrence) {
+    if (!owners.has(o.list)) return
+    if (o.done) smart.completed++
+    if (o.abandoned) smart.abandoned++
+  }
+  function increment(map: Map<string, number>, value: string) {
+    map.set(value, (map.get(value) || 0) + 1)
+  }
+  for (const task of tasks) {
+    if (
+      !owners.has(task.list) &&
+      !(task.rule && Object.values(task.skip).some((o) => o?.list && owners.has(o.list)))
+    )
+      continue
+    const o = task.rule || task.timeZone ? listedTask(task, day) : task
+    if (task.rule) {
+      series.push(task)
+      for (const row of historyRows(task)) history(row)
+    } else if (o) {
+      history(o)
+      dated(o)
+    }
+    if (!o || !owners.has(o.list)) continue
+    const active = !closed(o)
+    if (o.tags.length) {
+      for (const key of new Set(
+        o.tags.map((tag) => {
+          const name = searchKey(tag)
+          if (!tags.has(name)) tags.set(name, tag)
+          return name
+        }),
+      ))
+        if (key && active) increment(byTag, key)
+    }
+    if (!active) continue
+    smart.all++
+    if (!o.date) smart.undated++
+    else if (o.date < day && o.kind === 'task') smart.overdue++
+    increment(byList, o.list)
+    const folder = owners.get(o.list)?.folder
+    if (folder) increment(byFolder, folder)
+  }
+  for (const o of expand(series, day, last)) dated(o)
+  return { smart, byList, byFolder, tags, byTag }
+}
+
+export function groupedLists(lists: List[], saved: string[] = []) {
   const folders = new Map<string, List[]>()
   for (const list of lists.filter((l) => !l.archived)) {
     const name = list.folder || ''
     if (!folders.has(name)) folders.set(name, [])
     folders.get(name)!.push(list)
   }
+  for (const folder of saved) if (folder && !folders.has(folder)) folders.set(folder, [])
   return [...folders].sort(([a], [b]) => +!!a - +!!b)
 }
 export function replaceList(s: Snapshot, list: List) {
@@ -173,16 +256,29 @@ export function removeSection(s: Snapshot, list: List, key: string): Snapshot {
   const result = replaceList(s, { ...list, sections: list.sections?.filter((v) => v.id !== key) })
   return {
     ...result,
-    tasks: s.tasks.map((t) =>
-      t.list === list.id && t.section === key ? { ...t, section: undefined } : t,
-    ),
+    tasks: s.tasks.map((t) => {
+      const section = t.list === list.id && t.section === key ? undefined : t.section
+      let skip = t.skip
+      if (t.rule)
+        for (const [at, fields] of Object.entries(t.skip)) {
+          if (fields?.section !== key || (fields.list || t.list) !== list.id) continue
+          if (skip === t.skip) skip = { ...skip }
+          skip[at] = { ...fields, section: '' }
+        }
+      return section === t.section && skip === t.skip ? t : { ...t, section, skip }
+    }),
   }
 }
-export function branchIds(tasks: Task[], ids: string[]) {
+export function branchIds(tasks: Task[], ids: string[], destination?: string) {
   const selected = new Set(ids)
+  // A child moved to its own section keeps the parent link, but no
+  // longer follows the parent's moves between sections of that list.
+  // Moving to a different list must keep the entire family together.
+  const source = destination ? new Map(tasks.map((t) => [t.id, t])) : undefined
   const children = new Map<string, string[]>()
   for (const t of tasks)
     if (t.parent) {
+      if (destination && t.list === destination && t.section !== source?.get(t.parent)?.section) continue
       let values = children.get(t.parent)
       if (!values) children.set(t.parent, (values = []))
       values.push(t.id)
@@ -219,6 +315,79 @@ export function linkTasks(s: Snapshot, ids: string[], parent?: string): Snapshot
     ),
   }
 }
+// A whole-series board move changes placement only. Keep the date, time,
+// skipped days, completed history and all other per-date edits intact.
+function placeSeries(task: Task, move: boolean, across: boolean, preserveRank: boolean) {
+  let skip = task.skip
+  if (!task.rule) return skip
+  for (const [day, patch] of Object.entries(task.skip)) {
+    if (!patch || patch.done || patch.abandoned) continue
+    if (
+      !(move && ('section' in patch || 'list' in patch || (across && 'parent' in patch))) &&
+      (preserveRank || !('rank' in patch))
+    )
+      continue
+    if (skip === task.skip) skip = { ...task.skip }
+    const fields = { ...patch }
+    if (move) {
+      if (across || (fields.list && fields.list !== task.list)) delete fields.parent
+      delete fields.section
+      delete fields.list
+    }
+    if (!preserveRank) delete fields.rank
+    if (Object.keys(fields).length) skip[day] = fields
+    else delete skip[day]
+  }
+  return skip
+}
+
+const position = (t: Task) => t.rank ?? t.created
+
+// Keep unaffected records (including their modification timestamps) intact.
+// Prefer fitting in the gap. If two ranks coincide, shift the shorter run
+// of neighbours instead of renumbering an entire imported list.
+function placementRanks(rest: Task[], moved: Task[], at: number) {
+  const lower = rest[at - 1] ? position(rest[at - 1]) : undefined
+  const upper = rest[at] ? position(rest[at]) : undefined
+  const first = lower ?? (upper ?? moved.length) - moved.length - 1
+  const last = upper ?? first + moved.length + 1
+  if (last > first) {
+    const ranks = new Map<string, number>()
+    let prev = first
+    for (let i = 0; i < moved.length; i++) {
+      const n = first + ((last - first) * (i + 1)) / (moved.length + 1)
+      if (!Number.isFinite(n) || n <= prev || n >= last) break
+      ranks.set(moved[i].id, n)
+      prev = n
+    }
+    if (ranks.size === moved.length) return ranks
+  }
+  function fit(direction: 1 | -1) {
+    const ranks = new Map<string, number>()
+    let rank = direction === 1 ? first : last
+    function add(task: Task) {
+      const next = rank + direction
+      if (!Number.isFinite(next) || next === rank) return false
+      ranks.set(task.id, next)
+      rank = next
+      return true
+    }
+    for (let i = 0; i < moved.length; i++)
+      if (!add(moved[direction === 1 ? i : moved.length - 1 - i])) return
+    for (let j = direction === 1 ? at : at - 1; j >= 0 && j < rest.length; j += direction) {
+      if ((position(rest[j]) - rank) * direction > 0) break
+      if (!add(rest[j])) return
+    }
+    return ranks
+  }
+  const up = fit(1),
+    down = fit(-1)
+  if (up && (!down || up.size <= down.size)) return up
+  if (down) return down
+  // At the limits of floating-point precision, use safe consecutive ranks.
+  return new Map([...rest.slice(0, at), ...moved, ...rest.slice(at)].map((t, index) => [t.id, index]))
+}
+
 export function transfer(
   s: Snapshot,
   ids: string[],
@@ -226,33 +395,35 @@ export function transfer(
   section?: string,
   before?: string,
   preserveRank = false,
+  context: { prior?: Task[]; moving?: Set<string>; relocated?: Set<string> } = {},
 ): Snapshot {
+  const prior = context.prior || s.tasks
   const dest = s.lists.find((l) => l.id === list && !l.archived)
   if (!dest || (section && !dest.sections?.some((v) => v.id === section))) return s
-  const selected = branchIds(s.tasks, ids)
+  const selected = context.moving || branchIds(prior, ids, list)
   if (before && selected.has(before)) return s
+  const priorById = prior !== s.tasks ? new Map(prior.map((t) => [t.id, t])) : undefined
   const tasks = s.tasks.map((t) => {
     if (!selected.has(t.id)) return t
-    const same = t.list === list && (t.section || '') === (section || '')
+    const previous = priorById?.get(t.id) || t
+    const across = previous.list !== list
+    const move = across || (previous.section || '') !== (section || '') || !!context.relocated?.has(t.id)
     return {
       ...t,
       list,
+      skip: placeSeries(t, move, across, preserveRank),
       section: section || undefined,
-      parent: t.parent && (same || selected.has(t.parent)) ? t.parent : undefined,
+      parent: t.parent && (!across || selected.has(t.parent)) ? t.parent : undefined,
     }
   })
   if (preserveRank) return { ...s, tasks }
-  const compare = (a: Task, b: Task) => (a.rank ?? a.created) - (b.rank ?? b.created)
+  const compare = (a: Task, b: Task) => position(a) - position(b)
   const order = tasks
     .filter((t) => t.list === list && (t.section || '') === (section || '') && !selected.has(t.id))
     .sort(compare)
   const index = order.findIndex((t) => t.id === before)
-  order.splice(
-    index < 0 ? order.length : index,
-    0,
-    ...tasks.filter((t) => selected.has(t.id)).sort(compare),
-  )
-  const ranks = new Map(order.map((v, i) => [v.id, i]))
+  const moved = tasks.filter((t) => selected.has(t.id)).sort(compare)
+  const ranks = placementRanks(order, moved, index < 0 ? order.length : index)
   return {
     ...s,
     tasks: tasks.map((t) =>
@@ -260,7 +431,11 @@ export function transfer(
     ),
   }
 }
-export function duplicate(s: Snapshot, items: Occurrence[]) {
+export function duplicate(
+  s: Snapshot,
+  items: Occurrence[],
+  wholeSeries: ReadonlySet<string> = new Set(),
+) {
   const selected = branchIds(
     s.tasks,
     items.map((o) => o.id),
@@ -270,21 +445,46 @@ export function duplicate(s: Snapshot, items: Occurrence[]) {
   const copies = s.tasks
     .filter((t) => selected.has(t.id))
     .map((task, i): Task => {
-      const row = roots.get(task.id) || occurrence(task)
+      const whole = !!task.rule && wholeSeries.has(task.id)
+      const row = roots.get(task.id) || localOccurrence(task)
       const { recurring: _, original, key, ...fields } = row
+      const parent = (value?: string) => value && (ids.get(value) ?? value)
+      const checks = new Map<string, string>()
+      const reset = (values: Task['checks']) =>
+        values.map((c) => {
+          if (!checks.has(c.id)) checks.set(c.id, id())
+          return { ...c, id: checks.get(c.id)!, done: false }
+        })
+      const base = whole ? structuredClone(task) : { ...newTask(task.list), ...fields }
+      // Copy the schedule and its exceptions, never completion history or source identity.
+      if (whole) {
+        for (const [day, patch] of Object.entries(base.skip)) {
+          if (!patch) continue
+          delete patch.done
+          delete patch.abandoned
+          delete patch.completedOn
+          delete patch.completedUndated
+          if (patch.checks) patch.checks = reset(patch.checks)
+          if (patch.parent) patch.parent = parent(patch.parent)
+          if (!Object.keys(patch).length) delete base.skip[day]
+        }
+      }
       return {
-        ...newTask(task.list),
-        ...fields,
+        ...base,
         id: ids.get(task.id)!,
-        parent: task.parent ? (ids.get(task.parent) ?? task.parent) : undefined,
+        parent: parent(base.parent),
         rank: undefined,
         source: undefined,
+        uid: undefined,
+        modified: undefined,
         created: Date.now() + i,
         done: false,
         abandoned: false,
+        abandonedOn: undefined,
         completedOn: undefined,
         completedUndated: undefined,
-        checks: row.checks.map((c) => ({ ...c, id: id(), done: false })),
+        tags: [...base.tags],
+        checks: reset(base.checks),
       }
     })
   return { ...s, tasks: [...s.tasks, ...copies] }
@@ -326,9 +526,13 @@ export function applyEdits(s: Snapshot, edits: Edit[], scope: Scope = 'one', day
     const original = lookup ? lookup.get(occ.id) : s.tasks.find((t) => t.id === occ.id)
     if (!original) continue
     if (patch && !original.rule && (patch.list !== undefined || 'section' in patch)) {
-      next = transfer(next, [occ.id], patch.list || occ.list, patch.section)
+      const owner = patch.list || occ.list
+      const section = 'section' in patch || owner !== occ.list ? patch.section : occ.section
+      if (owner !== original.list || section !== original.section)
+        next = transfer(next, [occ.id], owner, section, undefined, false, { prior: s.tasks })
     }
-    if (patch && 'parent' in patch && !original.rule) next = linkTasks(next, [occ.id], patch.parent)
+    if (patch && 'parent' in patch && !original.rule && patch.parent !== original.parent)
+      next = linkTasks(next, [occ.id], patch.parent)
     if (
       patch?.done &&
       occ.recurring &&
@@ -506,10 +710,10 @@ export function columnsFor(
     return root
   }
   for (const row of rows) {
-    const root = rootOf(row)
+    const root = groups === 'section' ? row : rootOf(row)
     if (groups === 'section') {
-      const owner = ownerGroups.get(root.list)
-      const group = owner?.get(root.section || '') || owner?.get('')
+      const owner = ownerGroups.get(row.list)
+      const group = owner?.get(row.section || '') || owner?.get('')
       group?.items.push(row)
     } else if (groups === 'none') get('all', text('Tasks', 'Задачи')).items.push(row)
     else if (groups === 'priority')

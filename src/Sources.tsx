@@ -4,7 +4,9 @@ import { type Snapshot, clock } from './model'
 import { type ImportPreview, importSource, readSource, restore, feed, exportFile } from './imports'
 import { native } from './storage'
 import { previewLegacy, type LegacyPreview } from './toolsLegacy'
+import { priorityLabels } from './lists'
 import { Sheet, useText } from './ui'
+import './tools.css'
 
 type Shared = { data: Snapshot; close: () => void }
 export default function Sources({
@@ -36,20 +38,41 @@ export default function Sources({
     [busy, setBusy] = useState(false)
   const picker = useRef<HTMLInputElement>(null)
   const plan = useMemo(() => (preview ? importSource(data, preview) : null), [data, preview])
-  async function file(f: File) {
+  async function file(files: File[]) {
     setMsg('')
     setBusy(true)
     try {
+      if (files.length > 1) {
+        if (
+          files.some((f) => !/\.json$/i.test(f.name)) ||
+          files.reduce((total, f) => total + f.size, 0) > 60 * 1024 * 1024
+        )
+          throw Error('Choose only templates')
+        const templates = []
+        for (const f of files) {
+          const sample = JSON.parse((await f.text()).replace(/^\uFEFF/, ''))
+          if (sample?.schema !== 1 || !sample?.content) throw Error('Choose only templates')
+          templates.push(sample)
+        }
+        inspect(JSON.stringify(templates))
+        return
+      }
+      const [f] = files
       if (f.size > (/\.json$/i.test(f.name) ? 256 : 12) * 1024 * 1024) throw Error('too big')
       const body = await f.text()
       if (/\.json$/i.test(f.name)) inspect(body.replace(/^\uFEFF/, ''))
       else setPreview(readSource(body, f.name))
     } catch {
       setMsg(
-        t(
-          'Cannot read this file. Check the format and size.',
-          'Не удалось открыть файл. Проверьте формат и размер.',
-        ),
+        files.length > 1
+          ? t(
+              'Choose only Obsidian template files together. Open other files one at a time.',
+              'Вместе можно выбрать только файлы шаблонов Obsidian. Остальные файлы открывайте по одному.',
+            )
+          : t(
+              'Cannot read this file. Check the format and size.',
+              'Не удалось открыть файл. Проверьте формат и размер.',
+            ),
       )
     } finally {
       setBusy(false)
@@ -100,11 +123,12 @@ export default function Sources({
             <input
               ref={picker}
               type="file"
+              multiple
               accept=".ics,.md,.txt,.json"
               hidden
               onChange={(e) => {
-                const f = e.target.files?.[0]
-                if (f) void file(f)
+                const files = Array.from(e.target.files || [])
+                if (files.length) void file(files)
                 e.target.value = ''
               }}
             />
@@ -114,8 +138,8 @@ export default function Sources({
                 <b>{t('Choose a file', 'Выбрать файл')}</b>
                 <small>
                   {t(
-                    'iCalendar, Markdown, an Obsidian calendar snapshot or a Mellorin backup',
-                    'iCalendar, задачи Markdown, снимок календаря Obsidian или копия Mellorin',
+                    'iCalendar, Markdown, an Obsidian snapshot or templates, or a Mellorin backup',
+                    'iCalendar, Markdown, снимок или шаблоны Obsidian, резервная копия Mellorin',
                   )}
                 </small>
               </span>
@@ -216,10 +240,67 @@ export default function Sources({
         {legacy && (
           <>
             <strong>{t('Import from Obsidian', 'Перенос из Obsidian')}</strong>
-            <p>
-              {t('New entries', 'Новые записи')} {legacy.added} · {t('Lists', 'Списки')} {legacy.lists} ·{' '}
-              {t('Blocks', 'Блоки')} {legacy.blocks}
-            </p>
+            {!legacy.templates && (
+              <p>
+                {t('New entries', 'Новые записи')} {legacy.added} · {t('Lists', 'Списки')} {legacy.lists}{' '}
+                · {t('Blocks', 'Блоки')} {legacy.blocks}
+              </p>
+            )}
+            {!!legacy.templates && (
+              <section
+                role="group"
+                aria-label={t('New templates', 'Новые шаблоны')}
+                className="tools-template-preview"
+              >
+                <b>
+                  {t('New templates', 'Новые шаблоны')} · {legacy.templates}
+                </b>
+                <p className="hint">
+                  {t(
+                    'These will appear in the template library. No tasks will be created.',
+                    'Шаблоны появятся в библиотеке. Задачи не создаются.',
+                  )}
+                </p>
+                {legacy.data.templates.slice(-legacy.templates).map((v) => (
+                  <details key={v.id} open={legacy.templates === 1}>
+                    <summary>
+                      {v.templateName} · {v.kind === 'note' ? t('Note', 'Заметка') : t('Task', 'Задача')}
+                    </summary>
+                    <b>{v.title}</b>
+                    {v.kind === 'task' && (
+                      <p>
+                        {t('Priority', 'Приоритет')} · {t(...priorityLabels[v.priority])}
+                      </p>
+                    )}
+                    {v.notes && <p>{v.notes}</p>}
+                    {!!v.tags.length && <p>{v.tags.map((tag) => '#' + tag).join(' ')}</p>}
+                    {!!v.checks.length && (
+                      <ol>
+                        {v.checks.map((c) => (
+                          <li key={c.id}>{c.title}</li>
+                        ))}
+                      </ol>
+                    )}
+                  </details>
+                ))}
+              </section>
+            )}
+            {!!legacy.savedFolders.length && (
+              <details className="tools-directory-preview">
+                <summary>
+                  {t('Empty folders', 'Пустые папки')} · {legacy.savedFolders.length}
+                </summary>
+                <p>{legacy.savedFolders.join(', ')}</p>
+              </details>
+            )}
+            {!!legacy.savedTags.length && (
+              <details className="tools-directory-preview">
+                <summary>
+                  {t('Saved tags', 'Сохранённые теги')} · {legacy.savedTags.length}
+                </summary>
+                <p>{legacy.savedTags.map((tag) => '#' + tag).join(' ')}</p>
+              </details>
+            )}
             {!!(legacy.countdowns + legacy.sessions + legacy.journal) && (
               <p>
                 {t('Countdowns', 'Отсчёты')} {legacy.countdowns} · {t('Focus sessions', 'Сеансы фокуса')}{' '}
@@ -366,6 +447,9 @@ export default function Sources({
                 legacy.lists +
                 legacy.listUpdates.length +
                 legacy.blocks +
+                legacy.templates +
+                legacy.savedTags.length +
+                legacy.savedFolders.length +
                 legacy.countdowns +
                 legacy.sessions +
                 legacy.journal

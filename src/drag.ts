@@ -76,7 +76,8 @@ export function visibleParts(rows: Ribbon[], date: Day) {
     const offset = distance(r.date, date) * 1440
     const begin = Math.max(0, r.start - offset)
     const finish = Math.min(1440, r.end - offset)
-    return finish > begin ? [{ ...r, begin, finish }] : []
+    const point = r.start === r.end && r.start >= offset && r.start < offset + 1440
+    return finish > begin || point ? [{ ...r, begin, finish }] : []
   })
 }
 

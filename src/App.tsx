@@ -48,6 +48,7 @@ import {
   sumDays,
   monthAt,
   nextHour,
+  validDay,
   clock,
   MARKS,
   HOUR_LEVELS,
@@ -62,7 +63,7 @@ import { recordChanges, replay, type Change } from './history'
 import { Language, IconButton, useText, capital, Sheet } from './ui'
 import { TimerStatus } from './deskFocus'
 import './desk.css'
-import { applyBulk, BulkError } from './toolsBulk'
+import { applyBulk, BulkError, setSeriesAbandoned } from './toolsBulk'
 import { Sidebar, Preferences } from './Panels'
 
 import {
@@ -93,6 +94,7 @@ const SearchTasks = lazy(() => import('./TaskTools').then((m) => ({ default: m.S
 const TaskMenu = lazy(() => import('./TaskTools').then((m) => ({ default: m.TaskMenu })))
 const BulkEditor = lazy(() => import('./TaskTools').then((m) => ({ default: m.BulkEditor })))
 type Dialog =
+  | 'date'
   | 'settings'
   | 'search'
   | 'sources'
@@ -104,6 +106,44 @@ type Dialog =
   | { type: 'block'; zone: Zone | null; initial: Block }
   | null
 
+function DateJump({ anchor, go, close }: { anchor: Day; go: (day: Day) => void; close: () => void }) {
+  const { t } = useText()
+  return (
+    <Sheet small title={t('Go to date', 'Перейти к дате')} close={close}>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault()
+          const day = new FormData(e.currentTarget).get('date')
+          if (validDay(day)) {
+            go(day)
+            close()
+          }
+        }}
+      >
+        <div className="dialog-content">
+          <label>
+            {t('Date', 'Дата')}
+            <input
+              type="date"
+              name="date"
+              data-focus
+              required
+              min="1900-01-01"
+              max="2200-12-31"
+              defaultValue={anchor}
+            />
+          </label>
+        </div>
+        <footer>
+          <button type="button" className="plain" onClick={close}>
+            {t('Cancel', 'Отмена')}
+          </button>
+          <button className="primary">{t('Go', 'Перейти')}</button>
+        </footer>
+      </form>
+    </Sheet>
+  )
+}
 export default function App({ initial }: { initial: Store }) {
   const [data, setData] = useState(() =>
     position
@@ -343,6 +383,9 @@ function Calendar({
   const [menu, setMenu] = useState('')
   const [scopeWarning, warnScope] = useState('')
   const [draft, keepDraft] = useState<EditorState | null>(null)
+  // Keep the original record alongside the unsaved fields. Reopening must
+  // still run the editor's stale check if another window has changed it.
+  const drafts = useRef(new Map<string, EditorState>())
   const [finder, setFinder] = useState({ query: '', reset: 0 })
   const [plannerSlot, setPlannerSlot] = useState<number>()
   const [editing, setEditing] = useState(false)
@@ -370,7 +413,7 @@ function Calendar({
       window.removeEventListener('focusin', track, true)
     }
   }, [])
-  const [message, setMessage] = useState('')
+  const [message, setMessage] = useState<{ text: string } | null>(null)
   const [exportMessage, setExportMessage] = useState('')
   const [small, setSmall] = useState(window.innerWidth < 980)
   const [sideOpen, setSideOpen] = useState(false)
@@ -385,7 +428,11 @@ function Calendar({
   const [reveal, setReveal] = useState<{ date: Day; start: number | null } | null>(null)
   const [history, setHistory] = useState<Change[]>([]),
     [future, setFuture] = useState<Change[]>([])
-  const toastTimer = useRef(0)
+  useEffect(() => {
+    if (!message) return
+    const timer = window.setTimeout(() => setMessage(null), 8000)
+    return () => window.clearTimeout(timer)
+  }, [message])
   const mode = prefs.mode
   const days = useMemo(() => frame(anchor, mode, prefs.count), [anchor, mode, prefs.count])
   const shown = useMemo(
@@ -464,9 +511,7 @@ function Calendar({
     ['month', t('Month', 'Месяц')],
   ]
   function notify(s: string) {
-    clearTimeout(toastTimer.current)
-    setMessage(s)
-    toastTimer.current = window.setTimeout(() => setMessage(''), 8000)
+    setMessage({ text: s })
   }
   function setPrefs(p: Partial<Prefs>) {
     write({ ...data, settings: [{ ...prefs, ...p }] })
@@ -585,18 +630,22 @@ function Calendar({
         title: '',
         role: 'regular',
         mark: MARKS[data.lists.length % MARKS.length],
+        folder: area === 'lists' ? prefs.selectedFolder || undefined : undefined,
       },
     })
   }
   function browse(list = '', smart: Smart = 'all', query = '', folder = '') {
     close()
     setSideOpen(false)
-    setFinder((f) => ({ query, reset: f.reset + 1 }))
-    setPrefs({ area: 'lists', selectedList: list, smart, selectedFolder: folder })
+    const selectedTag = !list && query.startsWith('#') ? query.slice(1) : ''
+    const selectedFolder = !list && query.startsWith('folder:') ? query.slice(7) : folder
+    const filter = selectedTag || query.startsWith('folder:') ? '' : query
+    setFinder((f) => ({ query: filter, reset: f.reset + 1 }))
+    setPrefs({ area: 'lists', selectedList: list, smart, selectedFolder, selectedTag })
   }
-  function navigate(where: Area, list?: string, smart?: Smart, folder?: string) {
+  function navigate(where: Area, list?: string, smart?: Smart, folder?: string, tag?: string) {
     if (where === 'lists') {
-      browse(list, smart, '', folder)
+      browse(list, smart, tag ? '#' + tag : '', folder)
       return
     }
     close()
@@ -624,6 +673,7 @@ function Calendar({
   }
   function quickCreate(initial?: Partial<Task>) {
     if (error) return
+    if (area === 'lists' && prefs.selectedFolder && !targetList) return editList()
     if (draft && data.lists.some((l) => l.id === draft.task.list && !l.archived)) {
       dialog({ type: 'task', item: draft })
       return
@@ -636,7 +686,10 @@ function Calendar({
             ? sumDays(today(), 1)
             : null
         : null
-    compose(initial || (d ? { date: d } : {}))
+    compose({
+      ...(area === 'lists' && prefs.selectedTag ? { tags: [prefs.selectedTag] } : {}),
+      ...(initial || (d ? { date: d } : {})),
+    })
   }
   function create(date: Day | null = anchor, start: number | null = nextHour(), minutes = 60) {
     const task = newTask(defaultList.id, date, start, '', prefs.layer || 1)
@@ -645,7 +698,7 @@ function Calendar({
   }
   function open(o: Occurrence) {
     const task = data.tasks.find((v) => v.id === o.id)
-    if (task) dialog({ type: 'task', item: { task, instance: o } })
+    if (task) dialog({ type: 'task', item: drafts.current.get(o.key) ?? { task, instance: o } })
   }
   function block(zone: Zone | null = null) {
     const start = Math.min(nextHour(), 1380)
@@ -719,6 +772,8 @@ function Calendar({
       tasks: [...data.tasks, task, ...children],
     })
     if (draft?.task.id === task.id) keepDraft(null)
+    if (sheet && typeof sheet === 'object' && sheet.type === 'task' && sheet.item.sourceDraft)
+      drafts.current.delete(sheet.item.sourceDraft)
     if (task.date) setReveal({ date: task.date, start: task.start })
     else if (area === 'calendar' && isEmpty && prefs.onscreen && !demo) focusFirstTask.current = true
     commit(
@@ -735,7 +790,16 @@ function Calendar({
     const { occ, patch } = edit
     let result: Snapshot
     try {
-      result = applyEdits(data, [edit], scope)
+      const master =
+        occ.recurring && occ.abandoned && patch?.abandoned === false
+          ? data.tasks.find(
+              (v) => v.id === occ.id && v.abandoned && (v.abandonedOn || v.date) === occ.original,
+            )
+          : undefined
+      const base = master
+        ? { ...data, tasks: data.tasks.map((t) => (t === master ? setSeriesAbandoned(t, null) : t)) }
+        : data
+      result = applyEdits(base, [edit], scope)
     } catch (e) {
       if (!(e instanceof UnsupportedShift)) throw e
       warnScope(
@@ -770,6 +834,8 @@ function Calendar({
             ? t('Task completed', 'Задача выполнена')
             : t('Task reopened', 'Задача открыта')
           : t('Changes saved', 'Изменения сохранены')
+    if (sheet && typeof sheet === 'object' && (sheet.type === 'task' || sheet.type === 'scope'))
+      drafts.current.delete(occ.key)
     commit(result, confirmation)
     if (patch?.reminder) void permission()
     close()
@@ -837,7 +903,6 @@ function Calendar({
     return () => {
       window.removeEventListener('resize', resize)
       document.removeEventListener('pointerdown', clicked)
-      clearTimeout(toastTimer.current)
     }
   }, [])
   useEffect(() => {
@@ -923,6 +988,9 @@ function Calendar({
       switch (e.code) {
         case 'KeyN':
           quickCreate()
+          break
+        case 'KeyG':
+          dialog('date')
           break
         case 'KeyT':
           reset()
@@ -1098,6 +1166,8 @@ function Calendar({
               actions={taskActions}
               anchor={anchor}
               slot={plannerSlot}
+              expanded={expanded}
+              fullscreen={() => void fullscreen()}
               canUndo={history.length > 0}
               canRedo={future.length > 0}
               close={() => navigate('calendar')}
@@ -1135,7 +1205,20 @@ function Calendar({
                 <ChevronRight />
               </IconButton>
             </div>
-            <h1 title={title}>{title}</h1>
+            <h1 title={title}>
+              <button
+                className="jump-date"
+                tabIndex={0}
+                aria-haspopup="dialog"
+                aria-keyshortcuts="G"
+                title={t('Go to date', 'Перейти к дате') + ' (G)'}
+                aria-label={t('Go to date', 'Перейти к дате')}
+                onClick={() => dialog('date')}
+              >
+                <span>{title}</span>
+                <ChevronDown size={14} aria-hidden="true" />
+              </button>
+            </h1>
             <span className="spacer" />
             <div className="extras">
               <IconButton
@@ -1547,7 +1630,7 @@ function Calendar({
       </div>
       {!!message && !error && (
         <div className="toast" role="status">
-          {message}
+          {message.text}
           {!!history.length && <button onClick={undo}>{t('Undo', 'Отменить')}</button>}
         </div>
       )}
@@ -1555,6 +1638,7 @@ function Calendar({
         {pending ? t('Saving', 'Сохранение') : ''}
       </span>
       <Suspense fallback={null}>
+        {sheet === 'date' && <DateJump anchor={anchor} go={choose} close={close} />}
         {sheet === 'search' && <SearchTasks {...common} actions={taskActions} />}
         {sheet && typeof sheet === 'object' && sheet.type === 'bulk' && (
           <BulkEditor {...common} actions={taskActions} items={sheet.items} drag={sheet.drag} />
@@ -1576,6 +1660,10 @@ function Calendar({
             <Sources
               {...common}
               save={(v, replacing) => {
+                if (replacing) {
+                  drafts.current.clear()
+                  keepDraft(null)
+                }
                 commit(
                   v,
                   replacing
@@ -1590,17 +1678,22 @@ function Calendar({
         )}
         {sheet && typeof sheet === 'object' && sheet.type === 'task' && (
           <TaskEditor
-            key={sheet.item.task.id}
+            key={sheet.item.instance?.key ?? sheet.item.task.id}
             {...common}
             state={sheet.item}
             change={edit}
             add={add}
-            clone={(v) => dialog({ type: 'task', item: { task: v } })}
+            clone={(v, sourceDraft) => dialog({ type: 'task', item: { task: v, sourceDraft } })}
             canNotify={native && !demo}
             update={write}
             open={open}
             compose={compose}
-            keepDraft={keepDraft}
+            keepDraft={(value) => {
+              const key = sheet.item.instance?.key
+              if (!key) keepDraft(value)
+              else if (value) drafts.current.set(key, value)
+              else drafts.current.delete(key)
+            }}
           />
         )}
         {sheet &&
@@ -1676,6 +1769,7 @@ function Calendar({
                         ? {
                             area: 'lists' as const,
                             selectedList: list.id,
+                            selectedTag: '',
                             selectedFolder: '',
                             smart: 'all' as const,
                           }

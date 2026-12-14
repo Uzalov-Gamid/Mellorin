@@ -19,6 +19,7 @@ import {
   type LayerView,
   asDate,
   clock,
+  timeLabel,
   today,
   nowMins,
   splitDays,
@@ -405,7 +406,7 @@ export default function Grid(props: Props) {
         a = Math.min(next, pick)
         b = Math.max(pick, next, a + 15)
       } else if (edge === 'end') {
-        b = clamp(quarter(start + length + delta), start + Math.min(15, length), 1440)
+        b = clamp(quarter(start + length + delta), start + Math.min(15, length || 15), 1440)
       } else if (edge === 'start') {
         a = clamp(quarter(start + delta), 0, Math.min(1425, b - Math.min(15, length)))
       } else {
@@ -961,7 +962,7 @@ export default function Grid(props: Props) {
                   const full = (s.end - s.start) * scale
                   const inset = group && !compactHeads.has(group.id) ? header : 0
                   const short = full - inset < 40
-                  const label = o.title + ' · ' + clock(o.start!) + '–' + clock(o.start! + o.duration)
+                  const label = o.title + ' · ' + timeLabel(o.start!, o.duration)
                   const indent = cardIndent(group)
                   return (
                     <div
@@ -1017,7 +1018,7 @@ export default function Grid(props: Props) {
                         {!short && (
                           <span className="event-time">
                             {clock(o.start!)}
-                            <span>–{clock(o.start! + o.duration)}</span>
+                            {o.duration > 0 && <span>–{clock(o.start! + o.duration)}</span>}
                             {o.recurring && <Repeat2 size={11} />}
                           </span>
                         )}
@@ -1033,7 +1034,7 @@ export default function Grid(props: Props) {
                           {o.done && <Check size={12} />}
                         </button>
                       )}
-                      {s.offset === 0 && (
+                      {s.offset === 0 && o.duration > 0 && (
                         <span
                           className="handle upper"
                           onPointerDown={(e) => {
@@ -1072,7 +1073,8 @@ export default function Grid(props: Props) {
                       }}
                     >
                       <strong>
-                        {clock(((part.start % 1440) + 1440) % 1440)} – {clock(part.end)}
+                        {clock(part.start)}
+                        {part.end !== part.start && ' – ' + clock(part.end)}
                       </strong>
                       <span>{part.title}</span>
                       {!!overlapsNow && (

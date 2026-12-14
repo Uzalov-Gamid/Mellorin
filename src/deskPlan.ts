@@ -2,6 +2,7 @@ import type { Journal } from './deskData'
 import type { Gap } from './deskLogic'
 import { buildBlocks } from './layout'
 import { calendarItems } from './projections'
+import { applyEdits } from './lists'
 import {
   activeTasks,
   expand,
@@ -15,7 +16,7 @@ import {
   sumDays,
   range,
   occurrence,
-  editTasks,
+  type Scope,
   clock,
 } from './model'
 
@@ -37,7 +38,8 @@ export function freeWindows(timed: Span[], zones: Span[], from = 0): Gap[] {
   return result
 }
 export const endLabel = (minute: number) => (minute === 1440 ? '24:00' : clock(minute))
-export const spanLabel = (start: number, end: number) => clock(start) + '–' + endLabel(end)
+export const spanLabel = (start: number, end: number) =>
+  start === end ? clock(start) : clock(start) + '–' + endLabel(end)
 export const journalRow = (s: Snapshot, id: string): Journal =>
   s.journal.find((row) => row.id === id) || { id }
 export const writeJournal = (s: Snapshot, value: Journal): Snapshot => ({
@@ -70,14 +72,12 @@ export function dayPlan(s: Snapshot, day: Day, from = planFrom(day)) {
       0,
       ...major.filter((v) => v.end <= start && v.end > start - 15).map((v) => v.end + 15 - start),
     ),
-    after: major.some((v) => v.start === end && !/^(урок таджвида|tajweed lesson)/i.test(v.occ.title))
-      ? 15
-      : 0,
+    after: major.some((v) => v.start === end) ? 15 : 0,
   }))
   const parents = new Set(tasks.flatMap((t) => (t.parent && !t.done && !t.abandoned ? [t.parent] : [])))
   // Subtasks can use their parent's own reserved time when nothing else overlaps.
   for (const reserved of timed) {
-    if (!parents.has(reserved.occ.id) || reserved.occ.done) continue
+    if (reserved.end <= reserved.start || !parents.has(reserved.occ.id) || reserved.occ.done) continue
     for (const [a, b] of freeWindows(
       timed.filter((t) => t !== reserved),
       zones,
@@ -105,12 +105,7 @@ export function dayPlan(s: Snapshot, day: Day, from = planFrom(day)) {
   ]
     .filter(
       (t) =>
-        t.kind === 'task' &&
-        !t.done &&
-        !t.abandoned &&
-        !parents.has(t.id) &&
-        nextStep(t) &&
-        !/^(собрать сумку|pack a bag)/i.test(t.title.trim()),
+        t.kind === 'task' && !t.done && !t.abandoned && (!!t.date || !parents.has(t.id)) && nextStep(t),
     )
     .sort(
       (a, b) =>
@@ -125,8 +120,8 @@ export function dayPlan(s: Snapshot, day: Day, from = planFrom(day)) {
 export function fitTask(item: Occurrence, gap: Window, estimate?: number) {
   if (gap.parent && item.parent !== gap.parent) return null
   const room = gap.end - gap.start
-  const duration =
-    estimate ?? (item.duration !== 60 && item.duration < 1440 ? item.duration : room >= 30 ? 30 : 15)
+  const useDefault = item.duration === 0 || item.duration === 60 || item.duration >= 1440
+  const duration = estimate ?? (useDefault ? (room >= 30 ? 30 : 15) : item.duration)
   if (!Number.isInteger(duration) || duration < 1) return null
   const start = gap.start + (duration >= 45 ? gap.before : 0)
   const end = start + duration
@@ -139,6 +134,7 @@ export function book(
   slot: { start: number; end: number },
   parent: string | undefined,
   from?: number,
+  options: { scope?: Scope; remindAtStart?: boolean } = {},
 ) {
   const current = dayPlan(s, day, from)
   const gap = current.gaps.find((g) => g.parent === parent && g.start <= slot.start && g.end >= slot.end)
@@ -146,11 +142,13 @@ export function book(
   if (!gap || !task) return null
   const valid = fitTask(task, gap, slot.end - slot.start)
   if (!valid || valid.start !== slot.start || valid.end !== slot.end) return null
-  return editTasks(
-    s,
-    [{ occ: task, patch: { date: day, start: valid.start, duration: valid.duration } }],
-    'one',
-  )
+  const patch = {
+    date: day,
+    start: valid.start,
+    duration: valid.duration,
+    ...(options.remindAtStart && !task.reminder ? { reminder: true, remindBefore: 0 } : {}),
+  }
+  return applyEdits(s, [{ occ: task, patch }], options.scope ?? 'one')
 }
 
 export function summarizeSleep(intervals: Gap[]) {
@@ -186,7 +184,7 @@ export function sleepWeek(s: Snapshot, day: Day) {
     (t) => /^(сон|sleep)$/i.test(t.title.trim()) || t.tags.some((tag) => /^(сон|sleep)$/i.test(tag)),
   )
   for (const o of expand(wanted, sumDays(first, -1), sumDays(first, 6))) {
-    if (!o.date || o.start === null || o.abandoned) continue
+    if (!o.date || o.start === null || o.duration === 0 || o.abandoned) continue
     const shift = Math.floor((o.start + o.duration) / 1440)
     const row = rows.find((r) => r.date === sumDays(o.date!, shift))
     if (!row) continue

@@ -42,6 +42,7 @@ import {
   applyBulk,
   permittedScopes,
   selectionGroups,
+  principal,
   scheduleValues,
   BulkError,
 } from './toolsBulk'
@@ -253,6 +254,7 @@ function TimingFields({
     changes.allDay ??
     (changes.start === undefined && changes.end === undefined && items.every((o) => o.start === null))
   const projected = items.map((o) => scheduleValues(o, changes))
+  const noEnd = !checked && projected.every((v) => v.start !== null && v.end === null)
   function shared<K extends keyof (typeof projected)[number]>(key: K) {
     const value = projected[0][key]
     return projected.every((o) => o[key] === value) ? value : null
@@ -294,7 +296,23 @@ function TimingFields({
         )}
       </p>
       {timeFields(true)}
-      {timeFields(false)}
+      {!noEnd && timeFields(false)}
+      {!checked && (
+        <button
+          type="button"
+          className="secondary"
+          onClick={() =>
+            update({
+              noEnd: !noEnd,
+              to: undefined,
+              end: undefined,
+              allDay: false,
+            })
+          }
+        >
+          {noEnd ? t('Add end time', 'Указать окончание') : t('No end time', 'Без времени окончания')}
+        </button>
+      )}
       <label className="toggle">
         <input
           type="checkbox"
@@ -306,7 +324,7 @@ function TimingFields({
                 items.some((o) => o.start === null) &&
                 items.some((o) => o.start !== null)
           }}
-          onChange={(e) => update({ allDay: e.target.checked })}
+          onChange={(e) => update({ allDay: e.target.checked, noEnd: undefined })}
         />
         {t('All day', 'Весь день')}
       </label>
@@ -456,7 +474,12 @@ function Tags({
   const { t } = useText()
   const [query, setQuery] = useState('')
   const existing = new Set(items.flatMap((o) => o.tags))
-  const names = new Set([...existing, ...action.add, ...data.tasks.flatMap((o) => o.tags)])
+  const names = new Set([
+    ...existing,
+    ...action.add,
+    ...(data.settings[0].savedTags ?? []),
+    ...data.tasks.flatMap((o) => o.tags),
+  ])
   const word = query.trim().replace(/^#/, '')
   const filtered = [...names].filter((tag) => searchKey(tag).includes(searchKey(word)))
   if (word && !names.has(word)) filtered.unshift(word)
@@ -688,7 +711,17 @@ export function BulkEditor({ data, items, actions: a, close, initial, drag }: Ed
   const dates = rows.flatMap((o) => (o.date ? [o.date] : [])).sort()
   const start = dates[0] || today()
   const first = rows[0]
-  const series = groups.filter((g) => g[0].recurring)
+  const series = groups
+    .filter((g) => g[0].recurring)
+    .map((g) => {
+      if (op?.kind !== 'status') return g
+      const row = principal(
+        g,
+        op,
+        op.value === 'open' ? data.tasks.find((t) => t.id === g[0].id) : undefined,
+      )
+      return row !== g[0] ? [row, ...g.filter((o) => o !== row)] : g
+    })
   const ids = useMemo(() => groups.map((g) => g[0].id), [groups])
   const branches = useMemo(() => branchIds(data.tasks, ids), [data.tasks, ids])
   const children = branches.size - groups.length
@@ -748,8 +781,11 @@ export function BulkEditor({ data, items, actions: a, close, initial, drag }: Ed
     return value && available.includes(value) ? value : available[0]
   }
   const broadClear = op?.kind === 'clear' && series.some((g) => scope(g[0]) !== 'one')
-  const showSeries = op && op.kind !== 'duplicate' && op.kind !== 'status' && series.length > 0
-  const needsConfirmation = op?.kind === 'remove' || broadClear
+  const broadStatus = op?.kind === 'status' && series.some(([o]) => scope(o) === 'all')
+  const stopSeries = broadStatus && op.value === 'abandoned'
+  const showSeries =
+    op && series.length > 0 && (op.kind !== 'status' || series.some(([o]) => choices(o).includes('all')))
+  const needsConfirmation = op?.kind === 'remove' || broadClear || stopSeries
   const blocked =
     !op ||
     stale ||
@@ -980,12 +1016,25 @@ export function BulkEditor({ data, items, actions: a, close, initial, drag }: Ed
               )}
             </p>
           )}
-          {op?.kind === 'status' && (
+          {op?.kind === 'status' && !broadStatus && (
             <p>
               {t(
                 'Only the selected tasks and occurrences will change.',
                 'Изменятся только выбранные задачи и повторы.',
               )}
+            </p>
+          )}
+          {broadStatus && (
+            <p>
+              {stopSeries
+                ? t(
+                    'Stopped series keep their completed entries. You can reopen them later.',
+                    'Выполненные записи сохранятся. Остановленные серии можно будет вернуть.',
+                  )
+                : t(
+                    'The stopped series will resume with its saved schedule.',
+                    'Серия возобновится по сохранённому расписанию.',
+                  )}
             </p>
           )}
           {op?.kind === 'drag' && (
@@ -996,7 +1045,11 @@ export function BulkEditor({ data, items, actions: a, close, initial, drag }: Ed
           )}
           {showSeries && (
             <section className="tools-series">
-              <h4>{t('Which occurrences should change?', 'Какие повторы изменить?')}</h4>
+              <h4>
+                {op.kind === 'duplicate'
+                  ? t('Which occurrences should be copied?', 'Какие повторы скопировать?')
+                  : t('Which occurrences should change?', 'Какие повторы изменить?')}
+              </h4>
               {series.map(([o, ...rest]) => (
                 <label key={o.id}>
                   <span>
@@ -1027,6 +1080,14 @@ export function BulkEditor({ data, items, actions: a, close, initial, drag }: Ed
                   )}
                 </p>
               )}
+              {op.kind === 'duplicate' && (
+                <p className="hint">
+                  {t(
+                    'Selected dates become individual copies. An entire series is copied once, with its repeat rule and exceptions.',
+                    'Выбранные даты станут отдельными копиями. Серия копируется один раз с правилом повтора и исключениями.',
+                  )}
+                </p>
+              )}
             </section>
           )}
           {op?.kind === 'remove' && children > 0 && (
@@ -1047,15 +1108,20 @@ export function BulkEditor({ data, items, actions: a, close, initial, drag }: Ed
                 checked={confirmed}
                 onChange={(e) => setConfirmed(e.target.checked)}
               />
-              {broadClear
+              {stopSeries
                 ? t(
-                    'Clear the date, reminders and repeat rule for the chosen series.',
-                    'Убрать дату, напоминания и правило повтора для выбранных серий.',
+                    'Stop all future occurrences of the chosen series.',
+                    'Остановить все будущие повторы выбранных серий.',
                   )
-                : t(
-                    'I confirm removal of the selected entries.',
-                    'Подтверждаю удаление выбранных записей.',
-                  )}
+                : broadClear
+                  ? t(
+                      'Clear the date, reminders and repeat rule for the chosen series.',
+                      'Убрать дату, напоминания и правило повтора для выбранных серий.',
+                    )
+                  : t(
+                      'I confirm removal of the selected entries.',
+                      'Подтверждаю удаление выбранных записей.',
+                    )}
             </label>
           )}
           {(failure || stale) && (

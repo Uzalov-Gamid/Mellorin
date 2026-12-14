@@ -48,8 +48,11 @@ export function EditorDetails({
   const [showTags, toggleTags] = useState(false)
   const current = parseTags(tags)
   const existing = useMemo(
-    () => Array.from(new Set(data.tasks.flatMap((o) => o.tags))).sort((a, b) => a.localeCompare(b)),
-    [data.tasks],
+    () =>
+      Array.from(
+        new Set([...(data.settings[0].savedTags || []), ...data.tasks.flatMap((o) => o.tags)]),
+      ).sort((a, b) => a.localeCompare(b)),
+    [data.tasks, data.settings[0].savedTags],
   )
   const requested = searchKey(search)
   const choices = [...new Set([...existing, ...current])]

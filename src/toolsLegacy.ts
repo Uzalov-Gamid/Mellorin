@@ -11,6 +11,7 @@ import {
   sumDays,
   distance,
   keyFor,
+  newTask,
 } from './model'
 import { readCountdowns, readSessions } from './deskLogic'
 import { readJournal, mergeJournal } from './deskHistory'
@@ -25,6 +26,9 @@ export type LegacyPreview = {
   lists: number
   listUpdates: { id: string; previousTitle: string; title: string; sections: string[] }[]
   blocks: number
+  templates: number
+  savedTags: string[]
+  savedFolders: string[]
   countdowns: number
   sessions: number
   journal: number
@@ -45,6 +49,38 @@ const identifier = (v: unknown): string => {
 const projected = (r: Row) =>
   !!(r.pending || r.seriesEditPending || r.pendingMoveKey || r.localStatus || r.conflict)
 const legacyZone = 'Europe/Moscow'
+
+// Obsidian stored each named template as a separate schema-1 file. Selecting
+// several of them together is supported, but never mix in another file type.
+type OldTemplate = {
+  schema: 1
+  id: string
+  name: string
+  content: {
+    kind: 'TASK' | 'NOTE'
+    title: string
+    body: string
+    priority: number
+    tags: string[]
+    items: string[]
+  }
+}
+function isTemplate(value: unknown): value is OldTemplate {
+  if (!object(value) || value.schema !== 1 || !identifier(value.id) || !string(value.name).trim())
+    return false
+  const c = map(value.content)
+  const strings = (v: unknown) =>
+    Array.isArray(v) && v.every((item) => typeof item === 'string' && item.trim())
+  return (
+    (c.kind === 'TASK' || c.kind === 'NOTE') &&
+    !!string(c.title).trim() &&
+    typeof c.body === 'string' &&
+    integer(c.priority) &&
+    [0, 1, 3, 5].includes(c.priority) &&
+    strings(c.tags) &&
+    strings(c.items)
+  )
+}
 
 const zoneCache = new Map<string, Intl.DateTimeFormat>()
 function formatter(zone: string) {
@@ -91,14 +127,12 @@ function epoch(value: unknown, zone: string) {
   if (String(value).trim() && Number.isSafeInteger(n)) return civil(n * 1000, zone)
 }
 function duration(start: Civil, end: Civil | undefined, allDay: boolean) {
-  if (!end) return allDay ? 1440 : 60
+  if (!end) return allDay ? 1440 : 0
   const delta = distance(start.date, end.date) * 1440
   if (allDay) return Math.max(delta, 1440)
-  const minutes =
-    start.ms !== undefined && end.ms !== undefined
-      ? Math.round((end.ms - start.ms) / 60000)
-      : delta + end.minute - start.minute
-  return minutes || 60
+  return start.ms !== undefined && end.ms !== undefined
+    ? Math.round((end.ms - start.ms) / 60000)
+    : delta + end.minute - start.minute
 }
 
 function recurrence(raw: string, date: Day, zone: string, start: number | null) {
@@ -166,7 +200,9 @@ function beforeMinutes(value: unknown) {
 
 // A history day is a view of one occurrence, never evidence of a future series.
 function formats(raw: unknown) {
-  const root = map(raw)
+  const files = Array.isArray(raw) ? raw : [raw]
+  const templates = files.length && files.every(isTemplate) ? files : []
+  const root = templates.length ? ({} as Row) : map(raw)
   if (root.calendarSchema !== undefined && root.calendarSchema !== 1) return
   const model = root.calendarSchema === 1 && object(root.tasks)
   const week = object(root.tasks) && object(root.projects) && Array.isArray(root.days)
@@ -178,19 +214,21 @@ function formats(raw: unknown) {
     root.version === 1 &&
     typeof root.inbox === 'string' &&
     (Array.isArray(root.countdown) || Array.isArray(root.focusHistory))
-  const frames = Array.isArray(raw)
-    ? raw
-    : (root['jery-calendar-blocks'] ?? root.calendarBlocks ?? root.blocks)
+  const frames =
+    Array.isArray(raw) && !templates.length
+      ? raw
+      : (root['jery-calendar-blocks'] ?? root.calendarBlocks ?? root.blocks)
   const manual =
     Array.isArray(frames) &&
     frames.length > 0 &&
     frames.every(
       (r) => object(r) && typeof r.label === 'string' && 'start' in r && 'end' in r && 'date' in r,
     )
-  if (!model && !week && !archive && !completed && !queue && !extras && !manual) return
+  if (!model && !week && !archive && !completed && !queue && !extras && !manual && !templates.length)
+    return
   const calendar = model ? map(root.week) : root
   const days = (archive ? [root.day] : array(calendar.days)).filter(object)
-  return { root, calendar, days, archive, completed, queue, frames: array(frames), model }
+  return { root, calendar, days, archive, completed, queue, frames: array(frames), model, templates }
 }
 
 type Frame = { row: Row; date: string }
@@ -451,7 +489,13 @@ export function previewLegacy(s: Snapshot, text: string): LegacyPreview | null {
     const to = record.end ?? record.dueDate ?? raw.dueDate
     let start = civil(from, zone)
     const end = civil(to, zone)
-    const allDay = !!(record.allDay ?? record.isAllDay ?? raw.isAllDay ?? evidence?.row.allDay)
+    const allDay = !!(
+      record.allDay ??
+      record.isAllDay ??
+      raw.isAllDay ??
+      evidence?.row.allDay ??
+      validDay(from)
+    )
     const finish = civil(record.completedTime ?? raw.completedTime, zone)
     let length = start ? duration(start, end, allDay) : 60
     if (evidence && (!start || occurs)) {
@@ -461,10 +505,12 @@ export function previewLegacy(s: Snapshot, text: string): LegacyPreview | null {
         (integer(event.start) && event.start >= 0 && event.start < 1440
           ? { date: evidence.date, minute: event.start }
           : undefined)
-      if (!from && integer(event.end) && integer(event.start) && event.end > event.start)
-        length = allDay ? 1440 : event.end - event.start
+      if (!allDay && integer(event.occurrenceMinutes)) length = event.occurrenceMinutes
+      else if (!from) {
+        length = allDay ? 1440 : integer(event.end) && integer(event.start) ? event.end - event.start : 0
+      }
     }
-    if ((from && !start) || (to && !end) || length <= 0 || length > 366 * 1440 || (occurs && !start)) {
+    if ((from && !start) || (to && !end) || length < 0 || length > 366 * 1440 || (occurs && !start)) {
       skipped++
       continue
     }
@@ -587,7 +633,7 @@ export function previewLegacy(s: Snapshot, text: string): LegacyPreview | null {
       ...(minute !== null ? { timeZone: zone } : {}),
       ...(remindBefore !== undefined ? { remindBefore } : {}),
     }
-    if (rule && !closed && !occurs) {
+    if (rule && !done && !occurs) {
       const seriesRule = date && recurrence(rule, date, zone, minute)
       if (!seriesRule)
         warn(
@@ -614,8 +660,13 @@ export function previewLegacy(s: Snapshot, text: string): LegacyPreview | null {
         for (const { row: entry, date } of framed) {
           if (entry.completed !== true) continue
           const at = epoch(entry.sourceAt ?? entry.at, zone)?.date ?? date
-          row.skip[at] = { done: true, completedOn: date }
+          row.skip[at] = {
+            done: true,
+            completedOn: date,
+            ...(row.abandoned ? { abandoned: false } : {}),
+          }
         }
+        if (row.abandoned && row.date) row.abandonedOn = row.date
       }
     }
     originals.set(uid, row)
@@ -727,6 +778,73 @@ export function previewLegacy(s: Snapshot, text: string): LegacyPreview | null {
   }
   const countdowns = extras('countdown', readCountdowns, s.countdowns)
   const sessions = extras('focusHistory', readSessions, s.sessions)
+  const templates: Task[] = []
+  if (source.templates.length) {
+    const known = new Set(s.templates.map((t) => t.id))
+    const list = s.lists.find((l) => !l.archived)
+    if (!list) return null
+    for (const { id: key, name, content } of source.templates) {
+      const id = localId('template', identifier(key))
+      if (known.has(id)) {
+        existing++
+        continue
+      }
+      const templateName = clean(name, 160)
+      const title = clean(content.title, 500)
+      const note = content.kind === 'NOTE'
+      const tags = [...new Set(content.tags.map((v) => clean(v, 120)).filter(Boolean))]
+      const checks = note
+        ? []
+        : content.items.map((v, i) => ({
+            id: localId('check', id, String(i)),
+            title: clean(v, 500),
+            done: false,
+          }))
+      if (
+        !templateName ||
+        !title ||
+        checks.some((c) => !c.title) ||
+        checks.length > 500 ||
+        tags.length > 250
+      ) {
+        skipped++
+        continue
+      }
+      known.add(id)
+      templates.push({
+        ...newTask(list.id, null, null, title, 1, note ? 'note' : 'task'),
+        id,
+        templateName,
+        tags,
+        checks,
+        created: 0,
+        notes: clean(content.body, 100000),
+        priority: note ? 0 : [0, 1, 3, 5].indexOf(content.priority),
+      })
+    }
+  }
+  const prefs = s.settings[0]
+  function additions(names: unknown[], existing: string[] = []) {
+    const known = new Set(existing)
+    const next: string[] = []
+    for (const raw of names) {
+      const value = clean(raw, 120)
+      if (!value || value === '[…]' || known.has(value)) continue
+      known.add(value)
+      next.push(value)
+    }
+    return next
+  }
+  const savedTags = model ? additions(Object.keys(map(pickers.tags)), prefs.savedTags) : []
+  const assigned = new Set(Object.values(map(pickers.projectFolders)))
+  const savedFolders = model
+    ? additions(
+        Object.entries(folders)
+          .filter(([id]) => !assigned.has(id))
+          .map(([, name]) => name),
+        prefs.savedFolders,
+      )
+    : []
   const listUpdates: LegacyPreview['listUpdates'] = []
   const prior = hasProvisional
     ? s.lists.map((original) => {
@@ -757,6 +875,20 @@ export function previewLegacy(s: Snapshot, text: string): LegacyPreview | null {
           countdowns: countdowns.length ? [...s.countdowns, ...countdowns] : s.countdowns,
         }
       : s
+  if (templates.length) data = { ...data, templates: [...s.templates, ...templates] }
+  if (savedTags.length || savedFolders.length)
+    data = {
+      ...data,
+      settings: [
+        {
+          ...prefs,
+          ...(savedTags.length ? { savedTags: [...(prefs.savedTags ?? []), ...savedTags] } : {}),
+          ...(savedFolders.length
+            ? { savedFolders: [...(prefs.savedFolders ?? []), ...savedFolders] }
+            : {}),
+        },
+      ],
+    }
   const updatedDays = new Set<string>()
   if (model)
     for (const key of ['sleepWeek', 'activity']) {
@@ -792,6 +924,9 @@ export function previewLegacy(s: Snapshot, text: string): LegacyPreview | null {
     lists: lists.length,
     listUpdates,
     blocks: blocks.length,
+    templates: templates.length,
+    savedTags,
+    savedFolders,
     countdowns: countdowns.length,
     sessions: sessions.length,
     journal: updatedDays.size,

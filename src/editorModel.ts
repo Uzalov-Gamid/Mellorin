@@ -179,13 +179,7 @@ export function validLocation(fields: Fields, data: Snapshot, original?: Occurre
   if (fields.section && !list.sections?.some((s) => s.id === fields.section)) return false
   if (
     fields.parent &&
-    !data.tasks.some(
-      (t) =>
-        t.id === fields.parent &&
-        t.list === list.id &&
-        t.kind === 'task' &&
-        t.section === fields.section,
-    )
+    !data.tasks.some((t) => t.id === fields.parent && t.list === list.id && t.kind === 'task')
   )
     return false
   return true

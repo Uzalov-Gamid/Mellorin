@@ -1,4 +1,4 @@
-import { ArrowLeft, PanelLeft, Redo2, Undo2 } from 'lucide-react'
+import { ArrowLeft, Maximize, Minimize, PanelLeft, Redo2, Search, Undo2 } from 'lucide-react'
 import type { Day } from './model'
 import { IconButton, useText } from './ui'
 import { CountdownDesk } from './deskDates'
@@ -14,6 +14,8 @@ export function Desk({
   slot,
   canUndo,
   canRedo,
+  expanded,
+  fullscreen,
   close,
 }: Base & {
   area: 'focus' | 'countdowns' | 'planner'
@@ -21,6 +23,8 @@ export function Desk({
   slot?: number
   canUndo: boolean
   canRedo: boolean
+  expanded?: boolean
+  fullscreen?: () => void
   close: () => void
 }) {
   const { t } = useText()
@@ -63,9 +67,31 @@ export function Desk({
             </IconButton>
           </div>
         )}
-        <button tabIndex={0} className="secondary" onClick={close}>
+        <IconButton tabIndex={0} label={t('Search', 'Поиск')} onClick={actions.find}>
+          <Search />
+        </IconButton>
+        {fullscreen && (
+          <IconButton
+            tabIndex={0}
+            label={
+              expanded
+                ? t('Exit full screen', 'Выйти из полного экрана')
+                : t('Fill window', 'На весь экран')
+            }
+            onClick={fullscreen}
+          >
+            {expanded ? <Minimize /> : <Maximize />}
+          </IconButton>
+        )}
+        <button
+          tabIndex={0}
+          className="secondary"
+          aria-label={t('Back to calendar', 'К календарю')}
+          title={t('Back to calendar', 'К календарю')}
+          onClick={close}
+        >
           <ArrowLeft />
-          {t('Back to calendar', 'К календарю')}
+          <span>{t('Back to calendar', 'К календарю')}</span>
         </button>
       </header>
       <div key={area} className="desk-scroll">

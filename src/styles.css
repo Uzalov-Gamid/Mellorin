@@ -554,6 +554,30 @@ main {
   text-overflow: ellipsis;
   min-width: 55px;
 }
+.jump-date {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  font: inherit;
+  letter-spacing: inherit;
+  padding: 4px;
+  margin-left: -1px;
+}
+.jump-date > span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.jump-date svg {
+  flex: none;
+}
+.jump-date:hover {
+  background: var(--hover);
+}
+.jump-date:focus-visible {
+  outline-offset: -2px;
+}
 .date-nav,
 .extras,
 .step-count {
@@ -1221,7 +1245,11 @@ details select {
   color: var(--accent-label);
   font-size: 13px;
 }
+.toast button {
+  pointer-events: auto;
+}
 .toast {
+  pointer-events: none;
   position: fixed;
   z-index: 40;
   bottom: 22px;

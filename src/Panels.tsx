@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Archive,
   ArrowDownToLine,
@@ -32,10 +32,16 @@ import {
   monday,
   range,
 } from './model'
-import { closed, groupedLists, smartLabels, smartViews } from './lists'
+import { groupedLists, navigationCounts, searchKey, smartLabels, smartViews } from './lists'
 import { native } from './storage'
 import { IconButton, Sheet, MarkSample, useText, capital } from './ui'
 import { useDateNavigation } from './dateNavigation'
+
+const minWidth = 176
+const maxWidth = 360
+function sidebarWidth(width: number) {
+  return Math.max(minWidth, Math.min(maxWidth, Math.round(width)))
+}
 
 type Shared = { data: Snapshot; close: () => void }
 export function Sidebar({
@@ -60,7 +66,7 @@ export function Sidebar({
   choose: (d: Day) => void
   editList: (l?: List) => void
   showList: (l: List) => void
-  navigate: (area: Area, list?: string, smart?: Smart, folder?: string) => void
+  navigate: (area: Area, list?: string, smart?: Smart, folder?: string, tag?: string) => void
   arrange: (l?: List) => void
   change: (p: Partial<Prefs>) => void
   moveList: (id: string, before: string) => void
@@ -99,14 +105,51 @@ export function Sidebar({
   const inLists = current === 'lists'
   const activeList = inLists ? prefs.selectedList : ''
   const activeFolder = inLists ? prefs.selectedFolder : ''
-  const folders = groupedLists(data.lists)
+  const activeTag = inLists && !activeList && !activeFolder ? prefs.selectedTag : undefined
+  const folders = groupedLists(data.lists, prefs.savedFolders)
   const folded = new Set(prefs.collapsed || [])
-  const counts = useMemo(() => {
-    const tally = new Map<string, number>()
-    for (const o of data.tasks)
-      if (!closed(o) && o.kind === 'task') tally.set(o.list, (tally.get(o.list) || 0) + 1)
-    return tally
-  }, [data.tasks])
+  const day = today()
+  const counts = useMemo(
+    () => navigationCounts(data.tasks, data.lists, day),
+    [data.tasks, data.lists, day],
+  )
+  const [tagLimit, setTagLimit] = useState(20)
+  const tags = useMemo(() => {
+    const choices = new Map(counts.tags)
+    for (const tag of prefs.savedTags || []) choices.set(searchKey(tag), tag)
+    if (activeTag) choices.set(searchKey(activeTag), activeTag)
+    return [...choices.entries()].filter(([key]) => key).sort(([a], [b]) => a.localeCompare(b))
+  }, [counts.tags, prefs.savedTags, activeTag])
+  const selectedTag = searchKey(activeTag || '')
+  const visibleTags = tags.slice(0, tagLimit)
+  if (activeTag && !visibleTags.some(([key]) => key === selectedTag))
+    visibleTags.push([selectedTag, activeTag])
+  const resize = useRef<{ id: number; width: number; x: number } | null>(null)
+  const [preview, setPreview] = useState<number>()
+  const [measured, setMeasured] = useState(241)
+  const sidebar = useRef<HTMLElement>(null)
+  useEffect(() => {
+    const el = sidebar.current!
+    const observer = new ResizeObserver(() => setMeasured(el.offsetWidth))
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [])
+  const width = preview ?? prefs.sidebarWidth
+  const currentWidth = width ?? measured
+  function cancelResize() {
+    resize.current = null
+    setPreview(undefined)
+  }
+  function count(n?: number) {
+    return (
+      <small className="list-count" aria-hidden>
+        {n || 0}
+      </small>
+    )
+  }
+  function describe(n?: number) {
+    return t('Entries: ', 'Записей: ') + (n || 0)
+  }
   function drawList(l: List) {
     const show = l.hidden
       ? t('Show in calendar', 'Показать в календаре')
@@ -139,15 +182,12 @@ export function Sidebar({
           aria-current={activeList === l.id ? 'page' : undefined}
           title={l.title}
           aria-label={l.title}
+          aria-description={describe(counts.byList.get(l.id))}
           onClick={() => navigate('lists', l.id)}
         >
           <MarkSample mark={l.mark} />
           <span className="ellipsis">{l.title}</span>
-          {!!counts.get(l.id) && (
-            <small className="list-count" aria-hidden>
-              {counts.get(l.id)}
-            </small>
-          )}
+          {(inLists || !!counts.byList.get(l.id)) && count(counts.byList.get(l.id))}
         </button>
         <IconButton
           tabIndex={0}
@@ -164,7 +204,11 @@ export function Sidebar({
     )
   }
   return (
-    <aside className="sidebar">
+    <aside
+      className={width ? 'sidebar sidebar-sized' : 'sidebar'}
+      ref={sidebar}
+      style={width ? ({ '--sidebar-width': width + 'px' } as React.CSSProperties) : undefined}
+    >
       <div className="brand">
         <img src={new URL('../docs/mark.svg', import.meta.url).href} alt="" draggable={false} />
         Mellorin
@@ -252,14 +296,20 @@ export function Sidebar({
             tabIndex={0}
             className={
               'side-btn ' +
-              (inLists && !activeList && !activeFolder && (!prefs.smart || prefs.smart === 'all')
+              (inLists &&
+              !activeList &&
+              !activeFolder &&
+              !activeTag &&
+              (!prefs.smart || prefs.smart === 'all')
                 ? 'selected'
                 : '')
             }
             onClick={() => navigate('lists', '', 'all')}
+            aria-description={describe(counts.smart.all)}
           >
             <ListTodo />
-            {t('All tasks', 'Все задачи')}
+            <span className="ellipsis">{t('All tasks', 'Все задачи')}</span>
+            {count(counts.smart.all)}
           </button>
           {inLists &&
             smartViews.slice(1).map((smart) => (
@@ -268,11 +318,14 @@ export function Sidebar({
                 key={smart}
                 className={
                   'side-btn smart-link ' +
-                  (!activeList && !activeFolder && prefs.smart === smart ? 'selected' : '')
+                  (!activeList && !activeFolder && !activeTag && prefs.smart === smart ? 'selected' : '')
                 }
                 onClick={() => navigate('lists', '', smart)}
+                aria-description={describe(counts.smart[smart])}
+                title={t(...smartLabels[smart])}
               >
-                {t(...smartLabels[smart])}
+                <span className="ellipsis">{t(...smartLabels[smart])}</span>
+                {count(counts.smart[smart])}
               </button>
             ))}
           {!inLists && (
@@ -322,13 +375,39 @@ export function Sidebar({
                   tabIndex={0}
                   className="side-btn"
                   onClick={() => navigate('lists', '', 'all', folder)}
+                  aria-description={describe(counts.byFolder.get(folder))}
+                  title={folder}
                 >
                   <span className="ellipsis">{folder}</span>
+                  {count(counts.byFolder.get(folder))}
                 </button>
               </div>
               {!folded.has(folder) && lists.map(drawList)}
             </section>
           ),
+        )}
+        {inLists && visibleTags.length > 0 && (
+          <nav className="tag-nav" aria-label={t('Tags', 'Метки')}>
+            <div className="section-title">{t('Tags', 'Метки')}</div>
+            {visibleTags.map(([key, tag]) => (
+              <button
+                key={key}
+                className={'side-btn' + (key === selectedTag ? ' selected' : '')}
+                aria-current={key === selectedTag ? 'page' : undefined}
+                aria-description={describe(counts.byTag.get(key))}
+                title={'#' + tag}
+                onClick={() => navigate('lists', '', 'all', '', tag)}
+              >
+                <span className="ellipsis">#{tag}</span>
+                {count(counts.byTag.get(key))}
+              </button>
+            ))}
+            {visibleTags.length < tags.length && (
+              <button className="plain" onClick={() => setTagLimit((n) => n + 40)}>
+                {t('Show more tags', 'Показать ещё метки')}
+              </button>
+            )}
+          </nav>
         )}
         <div className="section-title">{t('Tools', 'Инструменты')}</div>
         <button
@@ -367,6 +446,60 @@ export function Sidebar({
           {t('Settings', 'Настройки')}
         </button>
       </div>
+      <div
+        role="separator"
+        tabIndex={0}
+        className="sidebar-grip"
+        aria-orientation="vertical"
+        aria-label={t('Sidebar width', 'Ширина боковой панели')}
+        aria-valuemin={minWidth}
+        aria-valuemax={maxWidth}
+        aria-valuenow={currentWidth}
+        title={t(
+          'Drag to resize. Double-click to reset.',
+          'Потяните, чтобы изменить ширину. Двойной щелчок сбрасывает размер.',
+        )}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape' && resize.current) {
+            e.preventDefault()
+            e.stopPropagation()
+            cancelResize()
+            return
+          }
+          if (resize.current || !['Home', 'End', 'ArrowLeft', 'ArrowRight'].includes(e.key)) return
+          e.preventDefault()
+          e.stopPropagation()
+          const next =
+            e.key === 'Home'
+              ? minWidth
+              : e.key === 'End'
+                ? maxWidth
+                : currentWidth + (e.key === 'ArrowLeft' ? -1 : 1) * (e.shiftKey ? 1 : 10)
+          change({ sidebarWidth: sidebarWidth(next) })
+        }}
+        onDoubleClick={() => change({ sidebarWidth: undefined })}
+        onPointerDown={(e) => {
+          if (e.button !== 0 || !e.isPrimary || resize.current) return
+          e.preventDefault()
+          e.currentTarget.focus({ preventScroll: true })
+          e.currentTarget.setPointerCapture(e.pointerId)
+          resize.current = { id: e.pointerId, width: currentWidth, x: e.clientX }
+        }}
+        onPointerMove={(e) => {
+          const start = resize.current
+          if (!start || start.id !== e.pointerId) return
+          setPreview(sidebarWidth(start.width + e.clientX - start.x))
+        }}
+        onPointerUp={(e) => {
+          const start = resize.current
+          if (!start || start.id !== e.pointerId) return
+          const next = sidebarWidth(start.width + e.clientX - start.x)
+          cancelResize()
+          if (next !== start.width) change({ sidebarWidth: next })
+        }}
+        onPointerCancel={cancelResize}
+        onLostPointerCapture={cancelResize}
+      />
     </aside>
   )
 }

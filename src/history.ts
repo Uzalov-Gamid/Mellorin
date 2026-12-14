@@ -47,10 +47,23 @@ export function replay(current: Snapshot, change: Change, redo = false): Snapsho
       if (sameRecord(prefs[key], a[key]) && !sameRecord(a[key], b[key])) Reflect.set(prefs, key, b[key])
     }
   }
+  if (!restore) {
+    // Merged files may contribute folders or tags without adding a task. They
+    // are part of the undoable import, unlike the current view and scroll.
+    for (const key of ['savedTags', 'savedFolders'] as const) {
+      const expected = from.settings[0][key],
+        target = to.settings[0][key]
+      if (sameRecord(prefs[key], expected) && !sameRecord(expected, target)) prefs[key] = target
+    }
+  }
   const lists = priorLists(current.lists, from.lists, to.lists, restore)
   if (prefs.selectedList && !lists.some((l) => l.id === prefs.selectedList && !l.archived))
     prefs.selectedList = ''
-  if (prefs.selectedFolder && !lists.some((l) => l.folder === prefs.selectedFolder && !l.archived))
+  if (
+    prefs.selectedFolder &&
+    !prefs.savedFolders?.includes(prefs.selectedFolder) &&
+    !lists.some((l) => l.folder === prefs.selectedFolder && !l.archived)
+  )
     prefs.selectedFolder = ''
   if (prefs.arrange?.list && !lists.some((l) => l.id === prefs.arrange?.list && !l.archived))
     prefs.arrange = { ...prefs.arrange, list: '' }

@@ -76,6 +76,7 @@ function TimerTask({
 }) {
   const { t } = useText()
   const [query, filter] = useState('')
+  const [limit, setLimit] = useState(200)
   const lookup = new Map(data.lists.filter((l) => !l.archived).map((l) => [l.id, l.title]))
   const q = query.toLocaleLowerCase().trim()
   const rows = data.tasks
@@ -97,17 +98,21 @@ function TimerTask({
           aria-label={t('Find a task', 'Найти задачу')}
           placeholder={t('Find a task', 'Найти задачу')}
           value={query}
-          onChange={(e) => filter(e.target.value)}
+          onChange={(e) => {
+            filter(e.target.value)
+            setLimit(200)
+          }}
         />
         {stale && <DraftWarning />}
         <div className="desk-task-options">
-          <button className="side-btn" disabled={stale} onClick={() => choose(null)}>
+          <button tabIndex={0} className="side-btn" disabled={stale} onClick={() => choose(null)}>
             {t('Focus without a task', 'Без задачи')}
             {!current && <Check />}
           </button>
-          {rows.slice(0, 200).map(({ id, list, title }) => (
+          {rows.slice(0, limit).map(({ id, list, title }) => (
             <button
               key={id}
+              tabIndex={0}
               className="side-btn"
               disabled={stale}
               onClick={() => choose({ id, list, title })}
@@ -119,12 +124,23 @@ function TimerTask({
               {id === current?.id && <Check />}
             </button>
           ))}
+          {rows.length > limit && (
+            <button
+              tabIndex={0}
+              type="button"
+              className="secondary"
+              onClick={(event) => {
+                const last = event.currentTarget.previousElementSibling
+                if (event.detail === 0 && last instanceof HTMLElement) {
+                  last.focus({ preventScroll: true })
+                }
+                setLimit((n) => n + 200)
+              }}
+            >
+              {t('Show more tasks', 'Показать ещё задачи')} · {limit} / {rows.length}
+            </button>
+          )}
         </div>
-        {rows.length > 200 && (
-          <p className="hint">
-            {t('Showing 200. Narrow your search.', 'Показаны 200 записей. Уточните поиск.')}
-          </p>
-        )}
         {!rows.length && (
           <p className="hint">{t('No matching open tasks.', 'Нет подходящих открытых задач.')}</p>
         )}

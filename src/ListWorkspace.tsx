@@ -47,6 +47,7 @@ import {
 } from './model'
 import { type TaskActions } from './taskActions'
 import {
+  branchIds,
   catalogue,
   closed,
   columnsFor,
@@ -470,21 +471,30 @@ export default function Lists({ data, actions: a, initialQuery, reset }: Props) 
   const folder =
     !list &&
     prefs.selectedFolder &&
-    data.lists.some((l) => !l.archived && l.folder === prefs.selectedFolder)
+    (data.lists.some((l) => !l.archived && l.folder === prefs.selectedFolder) ||
+      prefs.savedFolders?.includes(prefs.selectedFolder))
       ? prefs.selectedFolder
       : undefined
-  const smart = list || folder ? 'all' : prefs.smart || 'all'
-  const key = list ? 'list:' + list.id : folder ? 'folder:' + folder : 'smart:' + smart
+  const tag = !list && !folder ? prefs.selectedTag : undefined
+  const tagKey = searchKey(tag || '')
+  const smart = list || folder || tag ? 'all' : prefs.smart || 'all'
+  const key = list
+    ? 'list:' + list.id
+    : folder
+      ? 'folder:' + folder
+      : tag
+        ? 'tag:' + tagKey
+        : 'smart:' + smart
   const view =
     (list
       ? list.view
-      : (prefs.listViews?.[key] ?? (smart === 'all' && !folder ? prefs.listView : undefined))) ||
+      : (prefs.listViews?.[key] ?? (smart === 'all' && !folder && !tag ? prefs.listView : undefined))) ||
     defaultView
   const mode = view.mode || 'list',
     board = mode === 'board'
   const custom = view.sort === 'manual' || (!view.sort && smart !== 'today')
   const sections = !view.group || view.group === 'section'
-  const heading = list?.title || folder || t(...smartLabels[smart])
+  const heading = list?.title || folder || (tag ? '#' + tag : t(...smartLabels[smart]))
   const [settings, setSettings] = useState(false)
   const [section, setSection] = useState<SectionDialog | null>(null)
   const [name, setName] = useState('')
@@ -496,6 +506,14 @@ export default function Lists({ data, actions: a, initialQuery, reset }: Props) 
   const [drafts, setDrafts] = useState<Record<string, Draft>>({})
   const [input, setInput] = useState<string | null>(null)
   const [drop, setDrop] = useState('')
+  const [move, setMove] = useState<{
+    tasks: Task[]
+    lists: Snapshot['lists']
+    next: Task[]
+    count: number
+    destination: string
+  } | null>(null)
+  const staleMove = move && (data.tasks !== move.tasks || data.lists !== move.lists)
   const drag = useRef<DragSource | null>(null)
   const timelineScroll = useRef<HTMLDivElement>(null)
   const vertical = useRef(new Map<string, number>())
@@ -507,6 +525,7 @@ export default function Lists({ data, actions: a, initialQuery, reset }: Props) 
     () => data.lists.filter((l) => !l.archived && (!folder || l.folder === folder)),
     [data.lists, folder],
   )
+  const emptyFolder = !!folder && !activeLists.length
   const titleIndex = useMemo(() => new Map(activeLists.map((l) => [l.id, l])), [activeLists])
   const generated = useMemo(() => {
     const items = catalogue(data, smart)
@@ -536,6 +555,7 @@ export default function Lists({ data, actions: a, initialQuery, reset }: Props) 
         (o) =>
           (!list || o.list === list.id) &&
           titleIndex.has(o.list) &&
+          (!tagKey || o.tags.some((value) => searchKey(value) === tagKey)) &&
           (view.completed ||
             smart === 'completed' ||
             smart === 'abandoned' ||
@@ -548,7 +568,7 @@ export default function Lists({ data, actions: a, initialQuery, reset }: Props) 
                 ? titleIndex.get(o.list)?.folder === query.slice(7)
                 : searchable(o).includes(needle))),
       ),
-    [generated, list, view.completed, smart, query, needle, titleIndex, recent],
+    [generated, list, view.completed, smart, query, needle, tagKey, titleIndex, recent],
   )
   const columns = useMemo(
     () => (mode === 'timeline' ? [] : columnsFor(data, rows, list, view, ru, today(), folder)),
@@ -637,6 +657,7 @@ export default function Lists({ data, actions: a, initialQuery, reset }: Props) 
     setInput(null)
     setQuery(initialQuery)
     setSection(null)
+    setMove(null)
     setSettings(false)
   }, [key, reset])
   useLayoutEffect(() => {
@@ -662,7 +683,12 @@ export default function Lists({ data, actions: a, initialQuery, reset }: Props) 
   }, [lineKey, board, fold])
   useEffect(() => {
     const handle = (e: KeyboardEvent) => {
-      if (e.isComposing || document.querySelector('dialog[open]')) return
+      if (
+        e.isComposing ||
+        document.querySelector('dialog[open]') ||
+        (e.target instanceof Element && e.target.closest('.sidebar-grip'))
+      )
+        return
       if (e.key === 'Escape' && e.target instanceof HTMLElement && e.target.closest('.list-capture'))
         return
       if (e.key === 'Escape') {
@@ -722,11 +748,13 @@ export default function Lists({ data, actions: a, initialQuery, reset }: Props) 
   function initial(c?: Column): Partial<Task> {
     const listId = list?.id || c?.list || activeLists[0].id
     const patch: Partial<Task> = { list: listId }
-    if (!c && query.startsWith('#') && query.slice(1).trim()) patch.tags = [query.slice(1).trim()]
+    if (tag) patch.tags = [tag]
+    else if (!c && query.startsWith('#') && query.slice(1).trim()) patch.tags = [query.slice(1).trim()]
     if (c) {
       if (sections && c.section) patch.section = c.section
       if (view.group === 'priority') patch.priority = +c.id
-      if (view.group === 'tag' && c.id) patch.tags = [c.id]
+      if (view.group === 'tag' && c.id)
+        patch.tags = tag && searchKey(c.id) !== tagKey ? [tag, c.id] : [c.id]
       if (view.group === 'date' && ['1', '2', '3', '4'].includes(c.id))
         patch.date = sumDays(today(), c.id === '4' ? 8 : +c.id - 1)
     }
@@ -912,11 +940,29 @@ export default function Lists({ data, actions: a, initialQuery, reset }: Props) 
       return
     }
     if (!c.list || e.dataTransfer.getData(cardsMime) !== source.id) return
-    const items = selected.some((x) => x.id === source.id)
-      ? selected.filter((o) => !o.recurring).map((o) => o.id)
-      : [source.id]
-    const next = transfer(data, items, c.list, c.section, target.before, !custom)
-    if (next !== data) a.commit(next, t('Task moved', 'Задача перенесена'))
+    const entries = selected.some((x) => x.id === source.id) ? selected : [source]
+    const items = [...new Set(entries.map((o) => o.id))]
+    const moving = branchIds(data.tasks, items, c.list)
+    // An individually moved occurrence may be returning to its master's
+    // column. Compare the visible source as well as the stored master.
+    const relocated = new Set(
+      entries.filter((o) => o.list !== c.list || o.section !== c.section).map((o) => o.id),
+    )
+    const next = transfer(data, items, c.list, c.section, target.before, !custom, { moving, relocated })
+    if (next === data) return
+    const series = data.tasks.filter((task) => task.rule && moving.has(task.id))
+    if (series.length) {
+      // The order and section belong to a whole series, never to its date.
+      setMove({
+        tasks: data.tasks,
+        lists: data.lists,
+        next: next.tasks,
+        count: series.length,
+        destination: c.title,
+      })
+      return
+    }
+    a.commit(next, t('Task moved', 'Задача перенесена'))
     pick(new Set())
   }
   function allow(e: DragEvent<HTMLElement>, column: Column) {
@@ -963,7 +1009,7 @@ export default function Lists({ data, actions: a, initialQuery, reset }: Props) 
           e.dataTransfer.effectAllowed = 'move'
           e.dataTransfer.setData('application/x-mellorin', o.id)
           e.dataTransfer.setData('application/x-mellorin-key', o.key)
-          if (sections && !o.recurring) {
+          if (sections) {
             drag.current = {
               type: 'card',
               id: o.id,
@@ -1118,6 +1164,22 @@ export default function Lists({ data, actions: a, initialQuery, reset }: Props) 
         {showHeading && (
           <header
             className="column-heading"
+            onContextMenu={(e) => {
+              if (!editingSections || !section) return
+              e.preventDefault()
+              e.stopPropagation()
+              showSection({ edit: section })
+            }}
+            onKeyDown={(e) => {
+              if (
+                !editingSections ||
+                !section ||
+                (e.key !== 'ContextMenu' && !(e.shiftKey && e.key === 'F10'))
+              )
+                return
+              e.preventDefault()
+              showSection({ edit: section })
+            }}
             draggable={!!(editingSections && section)}
             onDragStart={(e) => {
               if (!section || e.altKey || (e.target as HTMLElement).closest('button,input,textarea')) {
@@ -1229,11 +1291,15 @@ export default function Lists({ data, actions: a, initialQuery, reset }: Props) 
         )}
         <button
           className="primary add-main"
-          aria-label={t('Create', 'Создать')}
-          onClick={() => a.quickCreate(initial())}
+          aria-label={
+            emptyFolder
+              ? t('Create a list in this folder', 'Создать список в этой папке')
+              : t('Create', 'Создать')
+          }
+          onClick={() => (emptyFolder ? a.editList() : a.quickCreate(initial()))}
         >
           <Plus />
-          <span>{t('Create', 'Создать')}</span>
+          <span>{emptyFolder ? t('Create list', 'Создать список') : t('Create', 'Создать')}</span>
         </button>
       </header>
       <div className="list-tools">
@@ -1313,13 +1379,20 @@ export default function Lists({ data, actions: a, initialQuery, reset }: Props) 
           </button>
         </div>
       )}
-      {!board && mode !== 'timeline' && capture()}
+      {!emptyFolder && !board && mode !== 'timeline' && capture()}
       <div
         className={'list-scroll ' + mode}
         ref={scroller}
         style={{ '--column-size': (view.width || 272) + 'px' } as React.CSSProperties}
       >
-        {mode === 'timeline' ? (
+        {emptyFolder ? (
+          <p className="hint list-empty">
+            {t(
+              'Create a list in this folder to start adding tasks.',
+              'Создайте список в этой папке, чтобы добавлять задачи.',
+            )}
+          </p>
+        ) : mode === 'timeline' ? (
           <Timeline
             key={key}
             items={rows}
@@ -1365,8 +1438,56 @@ export default function Lists({ data, actions: a, initialQuery, reset }: Props) 
           close={() => setSettings(false)}
         />
       )}
+      {move && (
+        <Sheet
+          small
+          title={t('Move recurring tasks', 'Перенос повторяющихся задач')}
+          close={() => setMove(null)}
+        >
+          <div className="dialog-content">
+            <p>
+              {t('Destination', 'Куда')} · <strong>{move.destination}</strong>
+            </p>
+            <p>
+              {t(
+                'This changes the list position for every repeat. Dates and times stay the same.',
+                'Положение в списке изменится для всех повторов. Даты и время останутся прежними.',
+              )}
+            </p>
+            {staleMove && (
+              <p role="alert" className="warning">
+                {t(
+                  'Tasks or lists have changed. Close this window and try the move again.',
+                  'Задачи или списки изменились. Закройте это окно и повторите перенос.',
+                )}
+              </p>
+            )}
+          </div>
+          <footer>
+            <button type="button" className="plain" data-focus onClick={() => setMove(null)}>
+              {t('Cancel', 'Отмена')}
+            </button>
+            <button
+              type="button"
+              className="primary"
+              disabled={!!staleMove}
+              onClick={() => {
+                if (staleMove) return
+                a.commit({ ...data, tasks: move.next }, t('Tasks moved', 'Задачи перенесены'))
+                pick(new Set())
+                setMove(null)
+              }}
+            >
+              {move.count === 1
+                ? t('Move entire series', 'Переместить всю серию')
+                : t('Move all series', 'Переместить все серии')}
+            </button>
+          </footer>
+        </Sheet>
+      )}
       {section && list && (
         <Sheet
+          key={section.edit?.id || 'new'}
           title={section.edit ? t('Edit section', 'Изменить секцию') : t('New section', 'Новая секция')}
           close={() => setSection(null)}
           small
@@ -1415,6 +1536,35 @@ export default function Lists({ data, actions: a, initialQuery, reset }: Props) 
                   </select>
                 </label>
               )}
+              {section.edit &&
+                !staleSection &&
+                section.position === undefined &&
+                name === section.edit.title && (
+                  <div className="section-insert-actions">
+                    <button
+                      type="button"
+                      className="secondary"
+                      onClick={() => showSection({ before: section.edit!.id })}
+                    >
+                      {board
+                        ? t('Add section to the left', 'Добавить секцию слева')
+                        : t('Add section above', 'Добавить секцию выше')}
+                    </button>
+                    <button
+                      type="button"
+                      className="secondary"
+                      onClick={() => {
+                        const index =
+                          list.sections?.findIndex((item) => item.id === section.edit?.id) ?? -1
+                        showSection({ before: list.sections?.[index + 1]?.id })
+                      }}
+                    >
+                      {board
+                        ? t('Add section to the right', 'Добавить секцию справа')
+                        : t('Add section below', 'Добавить секцию ниже')}
+                    </button>
+                  </div>
+                )}
               {section.edit && !staleSection && (
                 <details>
                   <summary>{t('Remove section', 'Убрать секцию')}</summary>
