@@ -83,6 +83,7 @@ test('clicking the grid opens the editor with the right time and escape cancels 
   await field(d, 'Title').fill('Rehearse')
   await p.keyboard.press('Enter')
   const card = cards(p, 'Rehearse')
+  await expect(card).not.toHaveAttribute('title')
   await drag(p, card, 0, 65, true)
   await expect(card).toHaveAccessibleName('Rehearse · 11:15–11:30')
   await expect(card.locator('.event-time')).toHaveCount(0)

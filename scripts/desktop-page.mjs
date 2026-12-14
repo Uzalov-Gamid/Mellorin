@@ -14,6 +14,9 @@ async function waitFor(get, name) {
   throw new Error('Desktop check timed out at ' + name)
 }
 const select = (query) => waitFor(() => document.querySelector(query), query)
+// Verify the visible card itself. A title attribute would also bring back
+// the system tooltip over the card on hover.
+const showsTask = (card, title) => card && card.textContent === title && !card.hasAttribute('title')
 const storedTask = async () => {
   const { rows } = await invoke('read_calendar')
   return rows.find((row) => row.bucket === 'tasks')?.data
@@ -39,7 +42,7 @@ async function swipeCalendar(title) {
   await waitFor(() => date() === target.toISOString().slice(0, 10), 'three forward swipes')
   flick(-90)
   await waitFor(
-    () => date() === start && grid.querySelector('.all-item')?.title === title,
+    () => date() === start && showsTask(grid.querySelector('.all-item'), title),
     'three backward swipes',
   )
 }
@@ -52,7 +55,7 @@ async function run() {
   const task = await storedTask()
   const title = task ? 'Reopened in Mellorin' : 'Created in Mellorin'
   const first = await select(task ? '.all-item' : '.all-cell')
-  if (!first.getBoundingClientRect().width || (task && first.title !== 'Created in Mellorin'))
+  if (!first.getBoundingClientRect().width || (task && !showsTask(first, 'Created in Mellorin')))
     throw new Error('Unexpected initial calendar')
   first.click()
   const field = await select('dialog[open] .title-input')
@@ -62,7 +65,7 @@ async function run() {
   field.dispatchEvent(new Event('input', { bubbles: true }))
   const submit = await select('dialog[open] button[type=submit].primary:not(:disabled)')
   submit.click()
-  await waitFor(() => document.querySelector('.all-item')?.title === title, 'calendar update')
+  await waitFor(() => showsTask(document.querySelector('.all-item'), title), 'calendar update')
   await waitFor(async () => (await storedTask())?.title === title, 'SQLite commit')
   await swipeCalendar(title)
   await getCurrentWindow().destroy()

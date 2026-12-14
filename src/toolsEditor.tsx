@@ -671,8 +671,8 @@ export function BulkEditor({ data, items, actions: a, close, initial, drag }: Ed
   const broadClear = op?.kind === 'clear' && series.some((g) => scope(g[0]) !== 'one')
   const broadStatus = op?.kind === 'status' && series.some(([o]) => scope(o) === 'all')
   const stopSeries = broadStatus && op.value === 'abandoned'
-  const showSeries =
-    op && series.length > 0 && (op.kind !== 'status' || series.some(([o]) => choices(o).includes('all')))
+  const prompted = series.filter(([o]) => choices(o).length > 1 || op?.kind === 'parent')
+  const showSeries = op && prompted.length > 0
   const needsConfirmation = op?.kind === 'remove' || broadClear || stopSeries
   const blocked =
     !op ||
@@ -735,7 +735,13 @@ export function BulkEditor({ data, items, actions: a, close, initial, drag }: Ed
     try {
       const selected = Object.fromEntries(series.map(([row]) => [row.id, scope(row)]))
       const next = applyBulk(data, rows, op, selected)
-      if (next !== data) a.commit(next, t('Selection updated', 'Изменения сохранены'))
+      if (next !== data)
+        a.commit(
+          next,
+          op.kind === 'remove'
+            ? t('Moved to Trash', 'Перемещено в корзину')
+            : t('Selection updated', 'Изменения сохранены'),
+        )
       if (op.kind === 'schedule' && op.changes.reminder !== undefined && op.changes.reminder >= 0)
         a.notifyPermission?.()
       close()
@@ -926,7 +932,7 @@ export function BulkEditor({ data, items, actions: a, close, initial, drag }: Ed
                   ? t('Which occurrences should be copied?', 'Какие повторы скопировать?')
                   : t('Which occurrences should change?', 'Какие повторы изменить?')}
               </h4>
-              {series.map(([o, ...rest]) => (
+              {prompted.map(([o, ...rest]) => (
                 <label key={o.id}>
                   <span>
                     {o.title} · {when(o.original)}

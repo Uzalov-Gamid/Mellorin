@@ -151,7 +151,7 @@ export function book(
     duration: valid.duration,
     ...(options.remindAtStart && !task.reminder ? { reminder: true, remindBefore: 0 } : {}),
   }
-  return applyEdits(s, [{ occ: task, patch }], options.scope ?? 'one')
+  return applyEdits(s, [{ occ: task, patch, single: options.scope === 'one' }], options.scope ?? 'one')
 }
 
 export function summarizeSleep(intervals: Gap[]) {

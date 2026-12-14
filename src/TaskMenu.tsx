@@ -26,6 +26,7 @@ import { useText } from './ui'
 import { applyBulk, BulkError, type BulkAction } from './toolsBulk'
 import { BulkEditor, copyText } from './toolsEditor'
 import { PriorityPicker } from './PriorityPicker'
+import { isSingle } from './model'
 import { MenuScope, type MenuAction } from './MenuScope'
 import { TaskMoveMenu } from './TaskMoveMenu'
 import { TaskTags, type TagAction } from './TaskTags'
@@ -194,7 +195,7 @@ export function TaskMenu({
       (op.kind === 'date' && op.date === item.date)
     )
       return leave()
-    if (item.recurring) {
+    if (item.recurring && !isSingle(data, item)) {
       setPending(op)
       return
     }

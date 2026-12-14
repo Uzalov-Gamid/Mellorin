@@ -1,3 +1,4 @@
+import { restoreTrashed } from './trashModel'
 import { DateField } from './DateField'
 import { AppSelect, choiceOpen } from './AppSelect'
 import { TIME_BLOCKS_ENABLED } from './features'
@@ -43,6 +44,7 @@ import {
   type Mode,
   frame,
   firstOpen,
+  isSingle,
   UnsupportedShift,
   newTask,
   newTaskMinutes,
@@ -104,6 +106,7 @@ import Grid from './Grid'
 
 // Load optional workspaces on demand. Keep creation and recovery ready at startup.
 // Tauri embeds these chunks locally, so opening a view never needs a network.
+const Trash = lazy(() => import('./Trash').then((m) => ({ default: m.Trash })))
 const Sources = lazy(() => import('./Sources'))
 const ListWorkspace = lazy(() => import('./ListWorkspace'))
 const Desk = lazy(() => import('./Desk').then((m) => ({ default: m.Desk })))
@@ -116,6 +119,7 @@ type Dialog =
   | 'settings'
   | 'search'
   | 'sources'
+  | 'trash'
   | { type: 'bulk'; items: Occurrence[]; drag?: { minutes: number; days: number } }
   | { type: 'actions'; item: Occurrence; x: number; y: number; original: Task }
   | { type: 'list'; item: List }
@@ -539,7 +543,7 @@ function Calendar({
   }
   function groupMove(minutes: number, days: number) {
     if (!picked.length) return
-    if (picked.some((o) => o.recurring)) {
+    if (picked.some((o) => o.recurring && !isSingle(data, o))) {
       dialog({ type: 'bulk', items: picked, drag: { minutes, days } })
       return
     }
@@ -951,7 +955,7 @@ function Calendar({
     }
     const confirmation =
       patch === null
-        ? t('Entry removed', 'Запись удалена')
+        ? t('Moved to Trash', 'Перемещено в корзину')
         : patch.done !== undefined
           ? patch.done
             ? t('Task completed', 'Задача выполнена')
@@ -967,6 +971,7 @@ function Calendar({
     warnScope('')
     if (
       e.occ.recurring &&
+      (e.patch?.rule !== undefined || !isSingle(data, e.occ)) &&
       !(
         e.patch &&
         Object.keys(e.patch).every((v) =>
@@ -1303,6 +1308,7 @@ function Calendar({
             }
             close={dismissPanels}
             settings={() => dialog('settings')}
+            openTrash={() => dialog('trash')}
             connections={() => dialog('sources')}
             navigate={navigate}
             change={setPrefs}
@@ -1846,6 +1852,16 @@ function Calendar({
         {sheet && typeof sheet === 'object' && sheet.type === 'actions' && (
           <TaskMenu {...common} actions={taskActions} item={sheet.item} x={sheet.x} y={sheet.y} />
         )}
+        {sheet === 'trash' && (
+          <Trash
+            data={data}
+            close={close}
+            restore={(entryId) => {
+              const next = restoreTrashed(data, entryId)
+              if (next !== data) commit(next, t('Restored from Trash', 'Запись восстановлена'))
+            }}
+          />
+        )}
         {sheet === 'settings' && (
           <Preferences
             initialSection={settingsSection}
@@ -1913,7 +1929,7 @@ function Calendar({
               first={firstOpen(sheet.original, sheet.edit.occ.original)}
               close={close}
               edit={sheet.edit}
-              apply={(scope) => apply(sheet.edit, scope)}
+              apply={(scope) => apply({ ...sheet.edit, single: scope === 'one' }, scope)}
             />
           ) : (
             <Sheet

@@ -444,12 +444,7 @@ function Timeline({
               'time-row' + (selected.has(o.key) ? ' marked' : '') + (closed(o) ? ' finished' : '')
             }
           >
-            <button
-              className="time-name"
-              title={o.title}
-              aria-pressed={selected.has(o.key)}
-              onClick={() => open(o)}
-            >
+            <button className="time-name" aria-pressed={selected.has(o.key)} onClick={() => open(o)}>
               <ListDot list={owners.get(o.list)} />
               <span className="ellipsis">{o.title}</span>
             </button>
@@ -462,13 +457,6 @@ function Timeline({
             ))}
             <button
               className="time-bar"
-              title={
-                o.title +
-                ' · ' +
-                short(first) +
-                (last === first ? '' : ' – ' + short(last)) +
-                (o.start !== null ? ' · ' + time(o.start) : '')
-              }
               aria-description={
                 short(first) +
                 (last === first ? '' : ' – ' + short(last)) +

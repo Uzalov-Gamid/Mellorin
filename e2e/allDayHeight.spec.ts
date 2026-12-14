@@ -32,7 +32,7 @@ async function saved(p: Page) {
 async function preference(p: Page) {
   return p.evaluate(async () => {
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
-      const req = indexedDB.open('mellorin-web', 1)
+      const req = indexedDB.open('mellorin-web')
       req.onsuccess = () => resolve(req.result)
       req.onerror = () => reject(req.error)
     })

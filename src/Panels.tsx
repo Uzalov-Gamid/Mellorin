@@ -16,6 +16,7 @@ import {
   Link2,
   Plus,
   Settings2,
+  Trash2,
   X,
 } from 'lucide-react'
 import {
@@ -65,6 +66,7 @@ export function Sidebar({
   actions,
   settings,
   connections,
+  openTrash,
   close,
 }: Shared & {
   anchor: Day
@@ -82,6 +84,7 @@ export function Sidebar({
   actions: TaskActions
   settings: () => void
   connections: () => void
+  openTrash: () => void
 }) {
   const { t, format } = useText()
   const [month, setMonth] = useState(monthAt(anchor, 0))
@@ -414,6 +417,7 @@ export function Sidebar({
     </div>
   )
   const addLabel = t('Add list', 'Добавить список')
+  const trashLabel = t('Trash', 'Корзина')
   const taskDrag = {
     onDragEnter: (e: React.DragEvent) => {
       if (e.dataTransfer.types.includes('application/x-mellorin')) {
@@ -518,6 +522,11 @@ export function Sidebar({
           </>
         )}
         <span className="spacer" data-tauri-drag-region={windowDragRegion} />
+        {railOnly && (
+          <IconButton tabIndex={0} label={trashLabel} aria-haspopup="dialog" onClick={openTrash}>
+            <Trash2 />
+          </IconButton>
+        )}
         {railOnly && shown('sources') && (
           <IconButton
             tabIndex={0}
@@ -678,6 +687,16 @@ export function Sidebar({
               )}
             </div>
             {!mobile && mainNavigation}
+            <button
+              type="button"
+              className="side-btn"
+              tabIndex={0}
+              aria-haspopup="dialog"
+              onClick={openTrash}
+            >
+              <Trash2 aria-hidden />
+              {trashLabel}
+            </button>
             {shown('tags') && !activeFilter && inLists && visibleTags.length > 0 && (
               <nav className="tag-nav" aria-label={t('Tags', 'Метки')}>
                 <div className="section-title">{t('Tags', 'Метки')}</div>

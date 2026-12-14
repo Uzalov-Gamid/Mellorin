@@ -54,14 +54,22 @@ export function periodMotion(grid: HTMLElement, reduceMotion: boolean, edges: Pe
   let origin = 0
   let offset = 0
   let timer = 0
-  let attached = false
+  let attached = 0
   let pending = 0
   let amount = 0
 
-  function attach() {
-    if (!edges || attached) return
-    strips.forEach((row, i) => row.append(edges[i].before, edges[i].after))
-    attached = true
+  function attach(x: number) {
+    // Only the incoming page needs layout. On reversal swap the visible
+    // neighbour at the origin, without remounting any cards.
+    const side = Math.sign(x)
+    if (!edges || !side || attached === side) return
+    strips.forEach((row, i) => {
+      const { before, after } = edges[i]
+      before.hidden = side < 0
+      after.hidden = side > 0
+      if (!attached) row.append(before, after)
+    })
+    attached = side
   }
   function detach() {
     if (!edges || !attached) return
@@ -70,7 +78,7 @@ export function periodMotion(grid: HTMLElement, reduceMotion: boolean, edges: Pe
       after.remove()
       before.style.gridTemplateColumns = after.style.gridTemplateColumns = ''
     }
-    attached = false
+    attached = 0
   }
   function interrupt() {
     clearTimeout(timer)
@@ -87,7 +95,7 @@ export function periodMotion(grid: HTMLElement, reduceMotion: boolean, edges: Pe
     for (const strip of strips) strip.style.translate = ''
   }
   function show(x: number) {
-    attach()
+    attach(x)
     offset = x
     for (const strip of strips) strip.style.translate = x + 'px'
   }
@@ -136,10 +144,9 @@ export function periodMotion(grid: HTMLElement, reduceMotion: boolean, edges: Pe
     navigate(step)
   }
 
-  // Multi-day is a continuous strip. Consume the OS momentum as real pixel
-  // movement, then snap once, after input quiets. Rebase long pans one screen
-  // at a time so there is always a rendered page just beyond the viewport.
-  function pan(dx: number, widths: number[], navigate: (step: number) => void) {
+  // Follow pixel input until it goes quiet. Multi-day snaps per column,
+  // day/week per page. Rebase full pages to keep a neighbour rendered.
+  function pan(dx: number, widths: number[], navigate: (step: number) => void, quiet: number) {
     if (!edges || !enabled() || !Number.isFinite(dx)) return false
     const page = spanWidth(widths, widths.length)
     if (page <= widths.length) return false
@@ -147,15 +154,17 @@ export function periodMotion(grid: HTMLElement, reduceMotion: boolean, edges: Pe
     amount += dx
     show(clamp(offset - dx, -page, page))
     if (pending) return true
-    if (Math.abs(offset) >= page - 1) {
+    if (Math.abs(offset) >= page && Math.abs(amount) >= 32 && Math.sign(offset) !== Math.sign(dx)) {
       turn(-Math.sign(offset) * widths.length, navigate)
       return true
     }
     timer = window.setTimeout(() => {
-      const step = panStep(widths, -offset) || panStep(widths, amount)
+      // Interrupting an animation leaves some of the previous page visible.
+      // That visual offset isn't input and must never trigger a reverse turn.
+      const step = panStep(widths, amount)
       if (step) turn(step, navigate)
       else settle()
-    }, 66)
+    }, quiet)
     return true
   }
 
@@ -172,7 +181,7 @@ export function periodMotion(grid: HTMLElement, reduceMotion: boolean, edges: Pe
     const page = spanWidth(oldWidths, n)
     const from = clamp(offset + spanWidth(oldWidths, count), -page, page)
     const previous = oldWidths.map((_, i) => oldWidths[(((i + count) % n) + n) % n])
-    attach()
+    attach(from)
     for (const { before, after } of edges)
       (step > 0 ? before : after).style.gridTemplateColumns = tracks(previous)
     const changed = previous.some((width, i) => Math.abs(width - widths[i]) > 0.1)

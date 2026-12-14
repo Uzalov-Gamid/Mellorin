@@ -229,7 +229,6 @@ function TaskGroup({
                 className="planner-task"
                 onClick={() => inspect(row)}
                 aria-label={t('Open task', 'Открыть задачу') + ' ' + occ.title}
-                title={occ.title}
                 aria-describedby={description}
               >
                 <span

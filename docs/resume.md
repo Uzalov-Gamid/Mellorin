@@ -9,13 +9,17 @@ git status -sb
 git fetch origin
 git log -3 --oneline --decorate
 gh pr list --base app
-gh issue view 118
+gh issue view 106
 gh run list --limit 5
 ```
 
 Если есть локальные изменения, сначала проверить `git diff` и `git diff --cached`. Сохранить свою работу до переключения ветки. Для открытого PR сверить хеш проверок с вершиной ветки и выполнить `gh pr checks`. После объединения обновить `app` через `git pull --ff-only` и открыть новую ветку от неё.
 
 ## Текущая задача
+
+В alpha.20 проверьте [медленные свайпы](https://github.com/Uzalov-Gamid/Mellorin/issues/106) в дне, неделе и нескольких днях на физическом трекпаде. Проведите двумя пальцами медленно в обе стороны с короткой паузой, измените направление в ходе движения и сделайте быстрый жест сразу следом. Сравните дату в заголовке, полосу на весь день и сетку часов. Автоматические сценарии находятся в `e2e/slowPan.spec.ts`.
+
+На тестовых задачах проверьте [память выбора отдельного повтора](https://github.com/Uzalov-Gamid/Mellorin/issues/120) после перезапуска и [корзину](https://github.com/Uzalov-Gamid/Mellorin/issues/119) после переноса и удаления в каждом из трёх режимов. Проверки лежат в `e2e/occurrenceScopeMemory.spec.ts`, `e2e/trash*.spec.ts` и `tests/trash*.test.ts`. При откате на alpha.19 используйте сохранённую до миграции базу версии 2. Восстановление полной копии замещает текущее содержимое вместе с корзиной.
 
 В alpha.17 проверьте [перенос повторов](https://github.com/Uzalov-Gamid/Mellorin/issues/118) по [таблице](calendar-status.md#как-сдвинуть-повтор). Для регрессий используйте `e2e/recurrenceDrag.spec.ts`, `e2e/scopeTimes.spec.ts`, `tests/extraSplit.test.ts` и `tests/tools.test.ts`. При проверке светло-синей палитры alpha.19 откройте редактор у обоих краёв сетки. В `e2e/dialogMotion.spec.ts` проверяются ввод во время анимации и два способа её отключить.
 

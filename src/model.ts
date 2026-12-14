@@ -99,7 +99,8 @@ export type Task = Fields & {
   abandonedOn?: Day
   id: string
   rule: string
-  skip: Record<Day, Partial<Fields> | null>
+  // The choice belongs to the original recurrence date, even after a move.
+  skip: Record<Day, (Partial<Fields> & { single?: boolean }) | null>
   source?: string
   uid?: string
   created: number
@@ -209,8 +210,18 @@ export function defaults(ru = false): Prefs {
     drawer: false,
   }
 }
+export type TrashEntry = {
+  id: string
+  deletedAt: number
+  task: Task
+  scope: Scope
+  original?: Day
+  listTitle?: string
+  children?: string[]
+}
 export type Snapshot = {
   tasks: Task[]
+  trash: TrashEntry[]
   lists: List[]
   blocks: Block[]
   sources: Source[]
@@ -223,7 +234,10 @@ export type Snapshot = {
 }
 export type Scope = 'one' | 'following' | 'all'
 export type Patch = Partial<Fields & { rule: string }>
-export type Edit = { occ: Occurrence; patch: Patch | null }
+export type Edit = { occ: Occurrence; patch: Patch | null; single?: boolean }
+export function isSingle(s: Snapshot, o: Occurrence) {
+  return !!(o.recurring && o.original && s.tasks.find((t) => t.id === o.id)?.skip[o.original]?.single)
+}
 export const HOUR_LEVELS = [36, 40, 44, 48, 52, 56, 64, 72, 84, 96, 112, 128, 144, 152]
 export const MARKS = ['solid', 'double', 'dashed', 'dotted', 'hatched'] as const
 export type Mark = (typeof MARKS)[number]
@@ -338,6 +352,7 @@ export function newTask(
 }
 export const empty = (ru = false): Snapshot => ({
   tasks: [],
+  trash: [],
   blocks: [],
   sources: [],
   templates: [],
@@ -379,6 +394,12 @@ export function occurrence(task: Task, original: Day | null = task.date): Occurr
     repeatFrom,
     remindBefore,
   } = task
+  let override = original && task.skip[original]
+  if (override && 'single' in override) {
+    // Choice metadata belongs to the series, never to a standalone copy.
+    const { single, ...fields } = override
+    override = fields
+  }
   return {
     id,
     color,
@@ -407,7 +428,7 @@ export function occurrence(task: Task, original: Day | null = task.date): Occurr
     key: keyFor(task, original),
     recurring: !!task.rule,
     date: original,
-    ...(original ? task.skip[original] : {}),
+    ...(override || {}),
     ...(task.rule && task.abandoned && original
       ? {
           abandoned: task.skip[original]?.done ? false : true,
@@ -705,7 +726,7 @@ export function editTasks(data: Snapshot, edits: Edit[], scope: Scope = 'one'): 
   const tasks = data.tasks.slice()
   const byId = edits.length > 3 ? new Map(tasks.map((t, i) => [t.id, i])) : null
   const removed = new Set<number>()
-  for (const { occ, patch } of edits) {
+  for (const { occ, patch, single } of edits) {
     const i = byId ? (byId.get(occ.id) ?? -1) : tasks.findIndex((t) => t.id === occ.id)
     if (i < 0 || removed.has(i)) continue
     const t = tasks[i]
@@ -735,7 +756,7 @@ export function editTasks(data: Snapshot, edits: Edit[], scope: Scope = 'one'): 
           created: Date.now(),
         })
       }
-      const fields = { ...patch }
+      const fields = { ...patch, ...(single ? { single: true } : {}) }
       delete fields.rule
       // An absent override inherits the series. Use an explicit empty link to detach just one date.
       if (patch && ('parent' in patch || (patch.list && patch.list !== t.list)))
@@ -823,7 +844,7 @@ export function editTasks(data: Snapshot, edits: Edit[], scope: Scope = 'one'): 
             if (!copy.color && (t.color || patch.color)) copy.color = ''
             if (!copy.section && (t.section || patch.section)) copy.section = ''
             if (!copy.parent && (t.parent || patch.parent)) copy.parent = ''
-            skip[shifted] = copy
+            skip[shifted] = p?.single ? { ...copy, single: true } : copy
           }
           continue
         }

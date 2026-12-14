@@ -624,7 +624,6 @@ export default function Grid(props: Props) {
         data-mark={mark(occ.list)}
         data-kind={occ.kind}
         style={colors(occ)}
-        title={occ.title}
         onClick={(e) => {
           e.stopPropagation()
           if (props.editMode) {
@@ -1061,7 +1060,7 @@ export default function Grid(props: Props) {
                     >
                       <button
                         className="block-name"
-                        title={b.title + ' · ' + time(b.start) + '–' + time(b.end)}
+                        aria-description={b.title + ' · ' + time(b.start) + '–' + time(b.end)}
                         onPointerDown={(e) => {
                           e.stopPropagation()
                           startDrag(e, { date, zone: b })
@@ -1126,7 +1125,6 @@ export default function Grid(props: Props) {
                         className="event-body"
                         aria-pressed={props.selection.has(o.key)}
                         aria-label={label}
-                        title={label}
                         onPointerDown={(e) => {
                           e.stopPropagation()
                           startDrag(e, { s, date })
