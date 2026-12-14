@@ -10,7 +10,7 @@ import {
 import { Check, ChevronDown, ChevronUp, Repeat2, Layers3, Plus } from 'lucide-react'
 import {
   type Day,
-  type Mark,
+  distance,
   type Segment,
   type Occurrence,
   type Snapshot,
@@ -24,18 +24,37 @@ import {
   splitDays,
   clamp,
   sumDays,
-  occurrence,
 } from './model'
 import {
   buildBlocks,
   type Zone,
   forLayer,
   schedulePositions,
+  nestingStyle,
   quarter,
   snap,
   steady,
-  overlaps,
+  backdropBands,
 } from './layout'
+import './nesting.css'
+import { restorePosition } from './viewState'
+import { asDuration } from './deskShared'
+import { useGridGestures, rulerStep } from './gridGestures'
+import { AllDayHeight } from './AllDayHeight'
+import {
+  draggedOccurrence,
+  visibleParts,
+  previewSelection,
+  ghostOf,
+  conflictMinutes,
+  type Ribbon as Ghost,
+} from './drag'
+import { CountdownLine } from './deskDates'
+import { DayMarkers } from './deskMarkers'
+import { countOnDay } from './deskLogic'
+import { freeWindows, spanLabel } from './deskPlan'
+import { useSelection, edgeScroll } from './selection'
+import type { TaskActions } from './taskActions'
 import { useText, IconButton } from './ui'
 
 type Props = {
@@ -54,12 +73,21 @@ type Props = {
   editBlock: (zone: Zone) => void
   moveBlock: (zone: Zone, date: Day, start: number) => void
   navigate: (days: number) => void
-  scale: (sign: number) => void
+  changeZoom: (value: number) => void
+  resizeAllDay: (value: number | undefined) => void
+  collapseAllDay: (compact: boolean) => void
+  actions: TaskActions
+  planner: (day: Day, start: number) => void
+  selection: Set<string>
+  chooseMany: (selection: Set<string>) => void
+  editMode: boolean
+  groupMove: (minutes: number, days: number) => void
+  pendingEdit?: Edit
+  pendingDrag?: { items: Occurrence[]; minutes: number; days: number }
   goNow: number
   reveal: { date: Day; start: number | null } | null
 }
 type Drag = { s?: Segment; zone?: Zone; edge?: 'start' | 'end'; date: Day }
-type Ghost = { date: Day; start: number; end: number; title: string; mark: Mark; key?: string }
 type Styles = CSSProperties & { '--count'?: number; '--hour'?: string; '--depth'?: number }
 const dayNow = () => ({ date: today(), time: nowMins() })
 
@@ -81,26 +109,104 @@ export default function Grid(props: Props) {
     moveBlock,
     goNow,
   } = props
-  const { t, format } = useText()
+  const { t, format, ru } = useText()
   const wrap = useRef<HTMLDivElement>(null)
   const [now, setNow] = useState(dayNow)
-  const [compact, setCompact] = useState(false)
+  const compact = !!data.settings[0].compactAllDay
+  const setCompact = props.collapseAllDay
   const [ghost, setGhost] = useState<Ghost | null>(null)
   const [inboxDrop, setDrop] = useState<Ghost | null>(null)
   const cleanup = useRef<() => void>(() => {})
-  const rhythm = useRef({ dist: 0, last: 0, turn: 0 })
+  const step = rulerStep(zoom)
   const scale = zoom / 60
   const byDay = useMemo(() => splitDays(items, days), [items, days])
+  const dayIds = useMemo(
+    () =>
+      new Map(
+        [...byDay].map(([d, items]) => [
+          d,
+          new Set([...items.allDay.map((o) => o.id), ...items.timed.map((s) => s.occ.id)]),
+        ]),
+      ),
+    [byDay],
+  )
   const zones = useMemo(
     () => new Map(days.map((d) => [d, buildBlocks(data, d, byDay.get(d)!.timed)])),
     [data, days, byDay],
   )
+  // Lay out short back-to-back appointments in parallel hit areas. Only a
+  // crowded day grows wider. The other columns keep their normal width.
+  const lanes = useMemo(
+    () =>
+      new Map(
+        days.map((date) => {
+          const { front, back } = forLayer(byDay.get(date)!.timed, layer, (v) => v.occ.layer)
+          const blocks = forLayer(zones.get(date)!, layer, (v) => v.layer)
+          const { groups, cards } = schedulePositions(front, blocks.front, 16 / scale)
+          const bands = backdropBands(blocks.front, front, 16 / scale)
+          const compactHeads = new Set<string>()
+          let minWidth = 0
+          for (const { item, group, width } of cards) {
+            const offset = group ? Math.max(0, 19 - (item.start - group.start) * scale) : 0
+            if (group && offset && (item.end - item.start) * scale - offset < 13)
+              compactHeads.add(group.id)
+            if (width < 0.92)
+              minWidth = Math.max(minWidth, Math.min(64000, Math.ceil((group ? 92 : 72) / width)))
+          }
+          for (const { item, group } of groups)
+            if (group && (item.start - group.start) * scale < 18) compactHeads.add(group.id)
+          const inherited = new Map<string, number>()
+          for (const { item, group, width } of groups) {
+            const offset = group
+              ? (inherited.get(group.id) || 0) + (compactHeads.has(group.id) ? 18 : 0)
+              : 0
+            inherited.set(item.id, offset)
+            if (offset) minWidth = Math.max(minWidth, Math.min(64000, Math.ceil((offset + 98) / width)))
+          }
+          return [date, { front, back, blocks, groups, cards, bands, compactHeads, minWidth, inherited }]
+        }),
+      ),
+    [byDay, zones, layer, scale, days],
+  )
   const lists = useMemo(() => new Map(data.lists.map((l) => [l.id, l])), [data.lists])
   const mark = (key: string) => lists.get(key)?.mark || 'solid'
   const isMonth = mode === 'month'
-  const prevScale = useRef(scale)
-  const active = ghost || inboxDrop
-  const maxAll = Math.max(0, ...days.map((d) => byDay.get(d)!.allDay.length))
+  const initialScroll = useRef(-1)
+  const visible = (data.settings[0].area || 'calendar') === 'calendar'
+  useSelection(
+    wrap,
+    { enabled: visible, edit: props.editMode, selected: props.selection, change: props.chooseMany },
+    isMonth,
+  )
+  const active = ghost || inboxDrop || (props.pendingEdit ? ghostOf(props.pendingEdit, mark) : null)
+  const previews = active
+    ? [
+        active,
+        ...(active.group
+          ? previewSelection(
+              items.filter((o) => o.key !== active.key && props.selection.has(o.key)),
+              active.group,
+              mark,
+            )
+          : []),
+      ]
+    : props.pendingDrag
+      ? previewSelection(props.pendingDrag.items, props.pendingDrag, mark)
+      : []
+  const movingKeys = new Set(previews.map((v) => v.key).filter((v): v is string => !!v))
+  useEffect(() => {
+    const clear = () => setDrop(null)
+    document.addEventListener('dragend', clear)
+    document.addEventListener('drop', clear)
+    return () => {
+      document.removeEventListener('dragend', clear)
+      document.removeEventListener('drop', clear)
+    }
+  }, [])
+  const maxAll = Math.max(
+    0,
+    ...days.map((d) => byDay.get(d)!.allDay.length + countOnDay(data, d, dayIds.get(d))),
+  )
   useEffect(() => {
     const timer = setInterval(() => setNow(dayNow()), 15000)
     return () => {
@@ -109,27 +215,37 @@ export default function Grid(props: Props) {
     }
   }, [])
   useLayoutEffect(() => {
-    if (!wrap.current || isMonth) return
+    if (!visible || !wrap.current || isMonth) {
+      if (isMonth) initialScroll.current = -1
+      return
+    }
     const el = wrap.current
+    if (initialScroll.current === goNow) return
+    const position = initialScroll.current < 0 ? restorePosition(data) : undefined
+    initialScroll.current = goNow
     const start =
       goNow > 0 && days.includes(today())
         ? clamp(nowMins() - (el.clientHeight / scale) * 0.35, 0, 1440)
-        : 7 * 60 + 30
-    el.scrollTop = start * scale
-  }, [isMonth, goNow])
-  useLayoutEffect(() => {
-    const el = wrap.current
-    if (el && scale !== prevScale.current)
-      el.scrollTop =
-        ((el.scrollTop + el.clientHeight / 2) * scale) / prevScale.current - el.clientHeight / 2
-    prevScale.current = scale
-  }, [scale])
+        : 7 * 60 + 30 - 12 / scale
+    el.scrollTop = position && goNow === 0 ? position.scroll : start * scale
+    if (position && goNow === 0) {
+      el.scrollLeft = position.left
+      if (position.selected) {
+        const key = position.selected
+        Array.from(el.querySelectorAll<HTMLElement>('.event'))
+          .find((v) => v.dataset.key === key)
+          ?.querySelector<HTMLElement>('.event-body')
+          ?.focus({ preventScroll: true })
+      }
+    }
+  }, [isMonth, goNow, visible])
+  useGridGestures(wrap, props, isMonth)
   // When a person saves an off-screen entry, make its day and start time
   // visible once. An ordinary edit or period change should keep the viewport.
   useLayoutEffect(() => {
     const el = wrap.current,
       target = props.reveal
-    if (!el || !target || isMonth) return
+    if (!el || !target || isMonth || !visible) return
     const column = el.querySelector<HTMLElement>('.day-cell[data-day="' + target.date + '"]')
     if (!column) return
     const area = el.getBoundingClientRect()
@@ -144,39 +260,6 @@ export default function Grid(props: Props) {
         el.scrollTop += y - area.top - head - (el.clientHeight - head) * 0.3
     }
   }, [props.reveal])
-  useEffect(() => {
-    const el = wrap.current
-    if (!el) return
-    const wheel = (e: WheelEvent) => {
-      if (e.metaKey || e.ctrlKey) {
-        e.preventDefault()
-        if (Date.now() - rhythm.current.turn > 95) {
-          props.scale(e.deltaY < 0 ? 1 : -1)
-          rhythm.current.turn = Date.now()
-        }
-        return
-      }
-      if (
-        el.scrollWidth > el.clientWidth + 3 ||
-        Math.abs(e.deltaX) <= Math.abs(e.deltaY) * 1.3 ||
-        Math.abs(e.deltaX) < 1
-      )
-        return
-      e.preventDefault()
-      const state = rhythm.current,
-        time = Date.now()
-      if (time - state.last > 180) state.dist = 0
-      state.dist += e.deltaX
-      state.last = time
-      if (Math.abs(state.dist) > 55 && time - state.turn > 260) {
-        props.navigate(Math.sign(state.dist))
-        state.turn = time
-        state.dist = 0
-      }
-    }
-    el.addEventListener('wheel', wheel, { passive: false })
-    return () => el.removeEventListener('wheel', wheel)
-  }, [props.navigate, props.scale, isMonth])
 
   function startDrag(e: ReactPointer, source: Drag) {
     if (e.button !== 0 || !e.isPrimary || (e.target as Element).closest('.tick')) return
@@ -184,7 +267,18 @@ export default function Grid(props: Props) {
     const { s, zone, edge, date } = source
     const originX = e.clientX,
       originY = e.clientY
-    const initialTop = lane.getBoundingClientRect().top
+    const area = lane.getBoundingClientRect()
+    const frame = (e.currentTarget as HTMLElement)
+      .closest<HTMLElement>('.event,.block')
+      ?.getBoundingClientRect()
+    const placement =
+      frame && s
+        ? {
+            left: clamp((frame.left - area.left) / area.width, 0, 1),
+            width: Math.min(1, frame.width / area.width),
+          }
+        : {}
+    const initialTop = area.top
     const pick = clamp(quarter((originY - initialTop) / scale), 0, 1425)
     const start = s ? (s.occ.start ?? 0) - s.offset : zone ? zone.start : pick
     const length = s ? s.occ.duration : zone ? zone.end - zone.start : 60
@@ -194,6 +288,8 @@ export default function Grid(props: Props) {
     const marker = zone?.mark || mark(s?.occ.list || zone?.list || data.lists[0].id)
     const el = wrap.current!
     const last: { current: Ghost | null } = { current: null }
+    const group = !!s && !edge && props.selection.size > 1 && props.selection.has(s.occ.key)
+    let ticker = 0
     let armed = e.pointerType !== 'touch',
       moved = false,
       stopped = false
@@ -203,6 +299,7 @@ export default function Grid(props: Props) {
     function reset() {
       stopped = true
       clearTimeout(longPress)
+      cancelAnimationFrame(ticker)
       document.removeEventListener('pointermove', motion)
       document.removeEventListener('pointerup', finish)
       document.removeEventListener('pointercancel', reset)
@@ -228,11 +325,19 @@ export default function Grid(props: Props) {
       if (ev.cancelable) ev.preventDefault()
       moved = true
       document.body.classList.add('dragging')
-      const bounds = el.getBoundingClientRect()
-      if (ev.clientY > bounds.bottom - 22) el.scrollTop += 14
-      if (ev.clientY < bounds.top + 94) el.scrollTop -= 14
-      if (ev.clientX > bounds.right - 20) el.scrollLeft += 12
-      if (ev.clientX < bounds.left + 65) el.scrollLeft -= 12
+      cancelAnimationFrame(ticker)
+      const allDay =
+        s &&
+        !edge &&
+        !group &&
+        document.elementFromPoint(ev.clientX, ev.clientY)?.closest<HTMLElement>('.all-cell')?.dataset.day
+      if (allDay) {
+        const result = { date: allDay, start: 0, end: length, title, mark: marker, key, allDay: true }
+        last.current = result
+        setGhost(result)
+        return
+      }
+      if (edgeScroll(el, ev.clientX, ev.clientY)) ticker = requestAnimationFrame(() => motion(ev))
       const top = lane.getBoundingClientRect().top
       const delta = (ev.clientY - top - originY + initialTop) / scale
       let target = date
@@ -251,32 +356,69 @@ export default function Grid(props: Props) {
       let a = start,
         b = start + length
       if (zone) {
-        a = clamp(start + quarter(delta), 0, 1440 - length)
+        a =
+          start +
+          15 *
+            clamp(
+              Math.round(delta / 15),
+              Math.ceil(-start / 15),
+              Math.floor((1440 - start - length) / 15),
+            )
         b = a + length
       } else if (!s) {
         const next = clamp(quarter((ev.clientY - top) / scale), 0, 1440)
         a = Math.min(next, pick)
         b = Math.max(pick, next, a + 15)
       } else if (edge === 'end') {
-        b = clamp(quarter(start + length + delta), start + 5, 1440)
+        b = clamp(quarter(start + length + delta), start + Math.min(15, length), 1440)
       } else if (edge === 'start') {
-        a = clamp(quarter(start + delta), 0, b - 5)
+        a = clamp(quarter(start + delta), 0, Math.min(1425, b - Math.min(15, length)))
       } else {
         const raw = start + delta
-        const candidate = Math.abs(delta) * scale < 4 ? start : snap(raw, length, atEnd)
-        a = steady(raw, candidate, last.current?.start, scale)
+        const candidate =
+          Math.abs(delta) * scale < 4
+            ? start
+            : group
+              ? start + quarter(delta)
+              : snap(raw, length, atEnd, s.offset)
+        a = steady(raw, candidate, last.current?.allDay ? undefined : last.current?.start, scale)
         b = a + length
       }
-      const result = { date: target, start: a, end: b, title, mark: marker, key }
+      const result: Ghost = {
+        date: target,
+        start: a,
+        end: b,
+        title,
+        mark: marker,
+        key,
+        ...placement,
+        ...(group
+          ? {
+              group: {
+                minutes: distance(date, target) * 1440 + a - start,
+                days: distance(date, target),
+              },
+            }
+          : {}),
+        ...(edge ? { edge, from: [start, start + length] } : {}),
+      }
       last.current = result
       setGhost(result)
     }
     function finish(ev: PointerEvent) {
       if (ev.pointerId !== e.pointerId || stopped) return
+      // A quick release or auto-scroll can move the drop point since the last pointermove.
+      if (moved || Math.hypot(ev.clientX - originX, ev.clientY - originY) > 5) motion(ev)
+      if (stopped) return
       reset()
       if (!moved || !last.current) {
-        if (s) open(s.occ)
-        else if (zone) editBlock(zone)
+        if (s) {
+          if (group && props.editMode) {
+            const keys = new Set(props.selection)
+            keys.delete(s.occ.key)
+            props.chooseMany(keys)
+          } else open(s.occ)
+        } else if (zone) editBlock(zone)
         else create(date, pick)
         return
       }
@@ -290,7 +432,18 @@ export default function Grid(props: Props) {
       )
         return
       if (s) {
+        if (last.current.allDay) {
+          edit({ occ: s.occ, patch: { date: d, start: null } })
+          return
+        }
+        const sticky = el.querySelector('.grid-header')?.getBoundingClientRect()
+        const ruler = el.querySelector('.hour-labels')?.getBoundingClientRect()
+        if ((sticky && ev.clientY < sticky.bottom) || (ruler && ev.clientX < ruler.right)) return
         if (a === start && b - a === length && d === date) return
+        if (group) {
+          props.groupMove(distance(date, d) * 1440 + a - start, distance(date, d))
+          return
+        }
         edit({
           occ: s.occ,
           patch: {
@@ -311,15 +464,43 @@ export default function Grid(props: Props) {
     document.addEventListener('keydown', escape, true)
   }
   function draggable(occ: Occurrence) {
+    if (layer && layer !== occ.layer)
+      return (
+        <span key={occ.key} className="all-item faded" aria-hidden="true" data-mark={mark(occ.list)}>
+          {occ.title}
+        </span>
+      )
     return (
       <button
-        className="all-item"
+        className={
+          'all-item' +
+          (props.selection.has(occ.key) ? ' picked' : '') +
+          (movingKeys.has(occ.key) ? ' moving' : '')
+        }
+        data-key={occ.key}
+        aria-pressed={props.selection.has(occ.key)}
+        onContextMenu={(e) => {
+          e.preventDefault()
+          e.stopPropagation()
+          props.actions.menu(occ, e.clientX, e.clientY)
+        }}
+        draggable={!props.editMode || props.selection.has(occ.key)}
+        onDragStart={(e) => {
+          e.dataTransfer.setData('application/x-mellorin-day', occ.key)
+          e.dataTransfer.setData('application/x-mellorin', occ.id)
+          e.dataTransfer.effectAllowed = 'move'
+        }}
         key={occ.key}
         data-mark={mark(occ.list)}
         title={occ.title}
         onClick={(e) => {
           e.stopPropagation()
-          open(occ)
+          if (props.editMode) {
+            const keys = new Set(props.selection)
+            if (keys.has(occ.key)) keys.delete(occ.key)
+            else keys.add(occ.key)
+            props.chooseMany(keys)
+          } else open(occ)
         }}
       >
         {occ.kind === 'task' && <span className={'marker' + (occ.done ? ' filled' : '')} />}
@@ -328,21 +509,67 @@ export default function Grid(props: Props) {
       </button>
     )
   }
-  const header = (d: Day) => (
-    <button
-      key={d}
-      className={'day-label ' + (d === now.date ? 'today ' : '') + (weekdayEnd(d) ? 'weekend' : '')}
-      onClick={() => select(d)}
-      aria-label={format(d, { dateStyle: 'full' })}
-    >
-      <span>{format(d, { weekday: days.length <= 3 ? 'long' : 'short' })}</span>
-      <b>{Number(d.slice(8))}</b>
-    </button>
+  const gapsFor = useMemo(
+    () =>
+      new Map(
+        days.map((d) => {
+          const free = freeWindows(byDay.get(d)!.timed, zones.get(d)!)
+          const from = d < now.date ? 1440 : Math.max(480, d === now.date ? now.time : 0)
+          const remaining = free.flatMap(([a, b]) =>
+            b > from ? [[Math.max(a, from), b] as [number, number]] : [],
+          )
+          const minutes = remaining.reduce((n, [a, b]) => n + b - a, 0)
+          return [d, { free, remaining, minutes }]
+        }),
+      ),
+    [byDay, zones, days, now.date, now.time],
   )
+  const header = (d: Day) => {
+    const capacity = d >= now.date ? asDuration(gapsFor.get(d)!.minutes, ru) : ''
+    const description = capacity
+      ? t(
+          'Free time between 08:00 and midnight, excluding elapsed time',
+          'Свободно с 08:00 до полуночи, без прошедшего времени',
+        ) +
+        ' · ' +
+        capacity
+      : undefined
+    return (
+      <button
+        key={d}
+        className={'day-label ' + (d === now.date ? 'today ' : '') + (weekdayEnd(d) ? 'weekend' : '')}
+        onClick={() => select(d)}
+        aria-label={format(d, { dateStyle: 'full' })}
+        aria-description={description}
+        title={description}
+      >
+        <span>{format(d, { weekday: days.length <= 3 ? 'long' : 'short' })}</span>
+        <b>{Number(d.slice(8))}</b>
+        <small className="day-free">{capacity}</small>
+      </button>
+    )
+  }
   function weekdayEnd(d: Day) {
     return [0, 6].includes(asDate(d).getDay())
   }
-  const sizes: Styles = { '--count': days.length, '--hour': zoom + 'px' }
+  const trackWidths = days.map((d) => lanes.get(d)!.minWidth)
+  const sizes: Styles = {
+    '--count': days.length,
+    '--hour': zoom + 'px',
+    ...(!isMonth && trackWidths.some(Boolean)
+      ? {
+          '--tracks': trackWidths
+            .map((w) => 'minmax(' + (w ? w + 'px' : 'var(--day-width)') + ',1fr)')
+            .join(' '),
+          '--min-tracks':
+            'calc(var(--ruler) + ' +
+            trackWidths.filter((w) => !w).length +
+            ' * var(--day-width) + ' +
+            trackWidths.reduce((a, b) => a + b, 0) +
+            'px)',
+        }
+      : {}),
+  }
   if (isMonth)
     return (
       <div className="month" ref={wrap}>
@@ -353,8 +580,8 @@ export default function Grid(props: Props) {
         ))}
         {days.map((d) => {
           const day = byDay.get(d)!
-          const rows = [...day.allDay, ...day.timed.map((x) => x.occ)].filter(
-            (o) => !layer || layer === o.layer,
+          const rows = [...day.allDay, ...day.timed.map((x) => x.occ)].sort((a, b) =>
+            layer ? +(a.layer !== layer) - +(b.layer !== layer) : 0,
           )
           return (
             <div
@@ -365,6 +592,18 @@ export default function Grid(props: Props) {
                 (d === now.date ? 'today' : '')
               }
               onClick={() => select(d)}
+              onDragOver={(e) => {
+                if (e.dataTransfer.types.includes('application/x-mellorin')) e.preventDefault()
+              }}
+              onDrop={(e) => {
+                e.preventDefault()
+                const o = draggedOccurrence(data, e.dataTransfer)
+                if (!o || o.date === d) return
+                if (o.date && props.selection.has(o.key) && props.selection.size > 1) {
+                  const n = distance(o.date, d)
+                  props.groupMove(n * 1440, n)
+                } else edit({ occ: o, patch: { date: d, ...(layer ? { layer } : {}) } })
+              }}
             >
               <div>
                 <button
@@ -407,7 +646,8 @@ export default function Grid(props: Props) {
   return (
     <div
       ref={wrap}
-      className={'grid-wrap' + (days.length > 8 ? ' dense' : '')}
+      data-step={step}
+      className={'grid-wrap' + (days.length > 8 ? ' dense' : '') + (props.editMode ? ' selecting' : '')}
       style={sizes}
       onDragLeave={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget as Node)) setDrop(null)
@@ -418,9 +658,14 @@ export default function Grid(props: Props) {
         <div className="grid-header">
           <div className="date-head">
             <div className="time-offset" title={Intl.DateTimeFormat().resolvedOptions().timeZone}>
-              UTC{offset <= 0 ? '+' : '−'}
-              {Math.floor(Math.abs(offset) / 60)}
-              {offset % 60 ? ':' + String(Math.abs(offset) % 60).padStart(2, '0') : ''}
+              <span>
+                UTC{offset <= 0 ? '+' : '−'}
+                {Math.floor(Math.abs(offset) / 60)}
+                {offset % 60 ? ':' + String(Math.abs(offset) % 60).padStart(2, '0') : ''}
+              </span>
+              <small className="day-free">
+                {days.some((d) => d >= now.date) ? t('Free', 'Свободно') : ''}
+              </small>
             </div>
             {days.map(header)}
           </div>
@@ -430,7 +675,8 @@ export default function Grid(props: Props) {
               {maxAll > 0 && (compact ? <ChevronDown size={12} /> : <ChevronUp size={12} />)}
             </button>
             {days.map((d) => {
-              const all = byDay.get(d)!.allDay.filter((o) => !layer || o.layer === layer)
+              const all = byDay.get(d)!.allDay
+              const count = all.length + countOnDay(data, d, dayIds.get(d))
               return (
                 <div
                   className="all-cell"
@@ -438,53 +684,91 @@ export default function Grid(props: Props) {
                   data-day={d}
                   onClick={() => create(d, null)}
                   onDragOver={(e) => {
-                    if (e.dataTransfer.types.includes('application/x-mellorin')) e.preventDefault()
+                    if (!e.dataTransfer.types.includes('application/x-mellorin')) return
+                    e.preventDefault()
+                    e.dataTransfer.dropEffect = 'move'
+                    setDrop({
+                      date: d,
+                      start: 0,
+                      end: 0,
+                      title: t('All day', 'Весь день'),
+                      allDay: true,
+                      mark: 'solid',
+                    })
                   }}
                   onDrop={(e) => {
                     e.preventDefault()
                     setDrop(null)
-                    const task = data.tasks.find(
-                      (t) => t.id === e.dataTransfer.getData('application/x-mellorin'),
-                    )
-                    if (task) edit({ occ: occurrence(task), patch: { date: d, start: null } })
+                    const o = draggedOccurrence(data, e.dataTransfer)
+                    if (!o || (o.date === d && o.start === null)) return
+                    if (o.date && props.selection.has(o.key) && props.selection.size > 1) {
+                      const days = distance(o.date, d)
+                      props.groupMove(days * 1440, days)
+                    } else edit({ occ: o, patch: { date: d, start: null, ...(layer ? { layer } : {}) } })
                   }}
                 >
-                  {compact
-                    ? all.length > 0 && (
-                        <button
-                          className="count-pill"
-                          onClick={(e) => {
-                            e.stopPropagation()
-                            setCompact(false)
-                          }}
-                        >
-                          {all.length}
-                        </button>
-                      )
-                    : all.map((o) => draggable(o))}
+                  {previews
+                    .filter((o) => o.allDay && o.date === d)
+                    .map((g, i) => (
+                      <div className="all-ghost" key={g.key || i}>
+                        {g.title}
+                      </div>
+                    ))}
+                  {compact ? (
+                    count > 0 && (
+                      <button
+                        className="count-pill"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          setCompact(false)
+                        }}
+                      >
+                        {count}
+                      </button>
+                    )
+                  ) : (
+                    <>
+                      <CountdownLine
+                        data={data}
+                        day={d}
+                        actions={props.actions}
+                        excludedIds={dayIds.get(d)}
+                      />
+                      {all.map((o) => draggable(o))}
+                    </>
+                  )}
                 </div>
               )
             })}
           </div>
+          {!compact && <AllDayHeight value={data.settings[0].allDayHeight} save={props.resizeAllDay} />}
         </div>
         <div className="timed-days">
           <div className="hour-labels">
-            {Array.from({ length: 23 }, (_, i) => (
-              <span key={i} style={{ top: (i + 1) * zoom }}>
-                {clock((i + 1) * 60)}
-              </span>
-            ))}
+            {Array.from({ length: 1440 / step }, (_, i) => {
+              const minute = i * step
+              const nearNow = days.includes(now.date) && Math.abs(minute - now.time) * scale < 15
+              return (
+                <span
+                  key={minute}
+                  data-minute={minute}
+                  className={minute % 60 ? 'minor-tick' : 'hour-tick'}
+                  style={{ top: minute * scale, visibility: nearNow ? 'hidden' : undefined }}
+                >
+                  {clock(minute)}
+                </span>
+              )
+            })}
             {days.includes(now.date) && <b style={{ top: now.time * scale }}>{clock(now.time)}</b>}
           </div>
           {days.map((date) => {
-            const day = byDay.get(date)!
-            const { front, back } = forLayer(day.timed, layer, (v) => v.occ.layer)
-            const blocks = forLayer(zones.get(date)!, layer, (v) => v.layer)
-            const overlapsNow =
-              active?.date === date ? overlaps(front, active.start, active.end, active.key) : 0
+            const { front, back, blocks, groups, cards, bands, compactHeads, inherited } =
+              lanes.get(date)!
+            const parts = visibleParts(previews, date)
             const dropTime = (e: React.DragEvent<HTMLDivElement>) =>
               clamp(quarter((e.clientY - e.currentTarget.getBoundingClientRect().top) / scale), 0, 1425)
-            const { groups, cards } = schedulePositions(front, blocks.front)
+            const { free: gaps, remaining } = gapsFor.get(date)!
+            const minGap = data.settings[0].minGap || 0
             return (
               <div
                 key={date}
@@ -499,31 +783,55 @@ export default function Grid(props: Props) {
                   if (e.target === e.currentTarget) startDrag(e, { date })
                 }}
                 onDragOver={(e) => {
-                  if (!e.dataTransfer.types.includes('application/x-mellorin')) return
+                  if (
+                    !e.dataTransfer.types.some(
+                      (x) => x === 'application/x-mellorin' || x === 'application/x-mellorin-day',
+                    )
+                  )
+                    return
                   e.preventDefault()
                   e.dataTransfer.dropEffect = 'move'
                   const a = dropTime(e)
+                  const dragged = data.tasks.find(
+                    (v) =>
+                      v.id ===
+                      document.querySelector('[data-drag-task]')?.getAttribute('data-drag-task'),
+                  )
                   setDrop({
                     date,
                     start: a,
-                    end: a + 60,
-                    mark: 'solid',
+                    end: a + (dragged?.duration ?? 60),
+                    mark: dragged ? mark(dragged.list) : 'solid',
                     title: t('Schedule here', 'Запланировать'),
                   })
                 }}
                 onDrop={(e) => {
                   e.preventDefault()
                   setDrop(null)
-                  const task = data.tasks.find(
-                    (t) => t.id === e.dataTransfer.getData('application/x-mellorin'),
-                  )
-                  if (task)
-                    edit({
-                      occ: occurrence(task),
-                      patch: { date, start: dropTime(e), ...(layer ? { layer } : {}) },
-                    })
+                  const o = draggedOccurrence(data, e.dataTransfer)
+                  if (o)
+                    edit({ occ: o, patch: { date, start: dropTime(e), ...(layer ? { layer } : {}) } })
                 }}
               >
+                <DayMarkers data={data} actions={props.actions} day={date} free={gaps} />
+                {minGap > 0 &&
+                  remaining
+                    .filter(([a, b]) => b - a >= minGap)
+                    .map(([a, b]) => (
+                      <div
+                        key={a}
+                        className="free-gap"
+                        style={{ top: a * scale + 1, height: Math.max(9, (b - a) * scale - 2) }}
+                      >
+                        <button
+                          title={spanLabel(a, b)}
+                          aria-label={t('Free time ', 'Свободное время ') + spanLabel(a, b)}
+                          onClick={() => props.planner(date, a)}
+                        >
+                          {b - a} {t('min', 'мин')}
+                        </button>
+                      </div>
+                    ))}
                 {blocks.back.map((b) => (
                   <div
                     className="block faded"
@@ -544,17 +852,42 @@ export default function Grid(props: Props) {
                     {s.occ.title}
                   </div>
                 ))}
+                {bands.map(({ block: b, start, end, left, width }, i) => (
+                  <div
+                    key={b.id + '-' + i}
+                    className={'band' + (movingKeys.has(b.id) ? ' moving' : '')}
+                    aria-hidden="true"
+                    data-mark={b.mark || mark(b.list)}
+                    style={{
+                      top: start * scale,
+                      height: (end - start) * scale,
+                      left: 'calc(' + left * 100 + '% + 2px)',
+                      width: 'calc(' + width * 100 + '% - 4px)',
+                    }}
+                    onPointerDown={(e) => {
+                      e.stopPropagation()
+                      startDrag(e, { date, zone: b })
+                    }}
+                  />
+                ))}
                 {groups.map(({ item: b, left, width }) => {
+                  const compact = compactHeads.has(b.id)
+                  const side = inherited.get(b.id) || 0
                   return (
                     <div
                       key={b.id}
-                      className={'block ' + (active?.key === b.id ? 'moving' : '')}
+                      className={
+                        'block ' +
+                        (compact ? 'side-heading ' : '') +
+                        (b.depth ? 'nested ' : '') +
+                        (active?.key === b.id ? 'moving' : '')
+                      }
                       data-mark={b.mark || mark(b.list)}
                       style={{
                         top: b.start * scale,
                         height: (b.end - b.start) * scale,
-                        left: 'calc(' + left * 100 + '% + 2px)',
-                        width: 'calc(' + width * 100 + '% - 4px)',
+                        left: 'calc(' + left * 100 + '% + ' + (2 + side) + 'px)',
+                        width: 'calc(' + width * 100 + '% - ' + (4 + side) + 'px)',
                       }}
                     >
                       <button
@@ -577,36 +910,46 @@ export default function Grid(props: Props) {
                     </div>
                   )
                 })}
-                {cards.map(({ item: s, left, width, group }) => {
+                {cards.map(({ item: s, left, width, group, nesting }) => {
                   const o = s.occ
                   const header = group ? Math.max(0, 19 - (s.start - group.start) * scale) : 0
                   const full = (s.end - s.start) * scale
-                  const inset = full - header >= 13 ? header : 0
+                  const inset = group && !compactHeads.has(group.id) && full - header >= 13 ? header : 0
                   const short = full - inset < 40
                   const label = o.title + ' · ' + clock(o.start!) + '–' + clock(o.start! + o.duration)
-                  const indent = group ? (header && !inset ? 20 : 5) : 2
+                  const indent = group
+                    ? (inherited.get(group.id) || 0) + (compactHeads.has(group.id) ? 21 : 5)
+                    : 2
                   return (
                     <div
                       key={o.key}
                       data-key={o.key}
+                      onContextMenu={(e) => {
+                        e.preventDefault()
+                        props.actions.menu(o, e.clientX, e.clientY)
+                      }}
                       className={
                         'event ' +
+                        (props.selection.has(o.key) ? 'picked ' : '') +
                         (short ? 'brief ' : '') +
                         (o.done ? 'completed ' : '') +
-                        (active?.key === o.key ? 'moving ' : '') +
+                        (movingKeys.has(o.key) ? 'moving ' : '') +
                         (full - inset <= 19 ? 'tiny ' : '') +
                         (full - inset >= 58 ? 'tall ' : '')
                       }
                       data-mark={mark(o.list)}
+                      data-nesting={nesting?.type}
                       style={{
+                        ...nestingStyle(nesting, scale, inset),
                         top: s.start * scale + inset + 1,
-                        height: Math.max(10, full - inset - 2),
+                        height: Math.max(14, full - inset - 2),
                         left: 'calc(' + left * 100 + '% + ' + indent + 'px)',
                         width: 'calc(' + width * 100 + '% - ' + (indent + (group ? 5 : 3)) + 'px)',
                       }}
                     >
                       <button
                         className="event-body"
+                        aria-pressed={props.selection.has(o.key)}
                         aria-label={label}
                         title={label}
                         onPointerDown={(e) => {
@@ -614,7 +957,14 @@ export default function Grid(props: Props) {
                           startDrag(e, { s, date })
                         }}
                         onClick={(e) => {
-                          if (e.detail === 0) open(o)
+                          if (e.detail === 0) {
+                            if (e.metaKey || e.ctrlKey || props.editMode) {
+                              const keys = new Set(props.selection)
+                              if (keys.has(o.key)) keys.delete(o.key)
+                              else keys.add(o.key)
+                              props.chooseMany(keys)
+                            } else open(o)
+                          }
                         }}
                       >
                         <span className="event-title">
@@ -662,26 +1012,34 @@ export default function Grid(props: Props) {
                   )
                 })}
                 {date === now.date && <div className="now-line" style={{ top: now.time * scale }} />}
-                {active?.date === date && (
-                  <div
-                    className="ghost"
-                    data-mark={active.mark}
-                    style={{
-                      top: Math.max(0, active.start) * scale,
-                      height: Math.max(12, (active.end - active.start) * scale),
-                    }}
-                  >
-                    <strong>
-                      {clock(active.start)} – {clock(active.end)}
-                    </strong>
-                    <span>{active.title}</span>
-                    {!!overlapsNow && (
-                      <small>
-                        {t('Overlap', 'Совпадение')} · {overlapsNow} {t('min', 'мин')}
-                      </small>
-                    )}
-                  </div>
-                )}
+                {parts.map((part, index) => {
+                  const overlapsNow = conflictMinutes(front, part, movingKeys)
+                  const width = part.width ?? 1,
+                    left = part.left ?? 0
+                  return (
+                    <div
+                      key={part.key || index}
+                      className={'ghost' + (part.key !== active?.key ? ' secondary-ghost' : '')}
+                      data-mark={part.mark}
+                      style={{
+                        top: part.begin * scale,
+                        left: 'calc(' + left * 100 + '% + 1px)',
+                        width: 'calc(' + width * 100 + '% - 2px)',
+                        height: Math.max(12, (part.finish - part.begin) * scale),
+                      }}
+                    >
+                      <strong>
+                        {clock(((part.start % 1440) + 1440) % 1440)} – {clock(part.end)}
+                      </strong>
+                      <span>{part.title}</span>
+                      {!!overlapsNow && (
+                        <small>
+                          {t('Overlap', 'Совпадение')} · {overlapsNow} {t('min', 'мин')}
+                        </small>
+                      )}
+                    </div>
+                  )
+                })}
               </div>
             )
           })}

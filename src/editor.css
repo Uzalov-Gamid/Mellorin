@@ -1,0 +1,383 @@
+.editor-members {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.editor-saved-blocks .editor-child {
+  display: flex;
+  width: 100%;
+  margin-top: 5px;
+}
+.editor-saved-blocks .editor-child small {
+  white-space: nowrap;
+  color: var(--muted);
+}
+.editor-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+.editor-kind,
+.editor-field,
+.editor-parent,
+.editor-month,
+.editor-preview header,
+.editor-tree-head,
+.editor-name,
+.editor-confirm,
+.editor-child {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+.editor-month,
+.editor-kind,
+.editor-child {
+  justify-content: space-between;
+}
+.editor-kind .segmented {
+  min-width: 0;
+}
+.editor-indent {
+  margin-left: 126px;
+}
+@media (min-width: 491px) {
+  .editor-form .field-pair {
+    grid-template-columns: 116px minmax(0, 1fr);
+  }
+}
+.editor-field {
+  position: relative;
+  gap: 0;
+}
+.editor-field input::-webkit-calendar-picker-indicator {
+  display: none;
+}
+.editor-field input[type='date'],
+.editor-field input[type='time'] {
+  padding-inline: 9px 31px;
+  font-size: 13px;
+}
+.editor-field input[type='time'] {
+  width: 91px;
+}
+.editor-field .editor-picker-toggle {
+  position: absolute;
+  right: 3px;
+  width: 27px;
+  height: 28px;
+  color: var(--muted);
+}
+.editor-schedule .number {
+  width: 66px;
+}
+.editor-schedule .field-pair > span,
+.editor-schedule .field-pair > label {
+  white-space: normal;
+  line-height: 1.28;
+}
+.editor-schedule .field-pair > span svg {
+  flex: none;
+}
+.editor-picker {
+  width: min(100%, 324px);
+  align-self: flex-end;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  background: var(--soft);
+}
+.editor-picker label {
+  font-size: 13px;
+}
+.editor-picker > .text-button {
+  display: block;
+  margin-left: auto;
+}
+.editor-days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 2px;
+  font-size: 13px;
+  align-items: center;
+  text-align: center;
+  padding: 6px 0;
+}
+.editor-days button,
+.editor-weekdays button {
+  min-height: 32px;
+}
+.editor-days button:hover,
+.editor-weekdays button:hover,
+.editor-tags button:hover,
+.editor-library button:hover,
+.editor-child:hover {
+  background: var(--hover);
+}
+.editor-days button.outside,
+.editor-days span {
+  color: var(--muted);
+}
+.editor-weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 3px;
+}
+.editor-weekdays button,
+.editor-tags button {
+  font-size: 12px;
+  background: var(--faint);
+  color: var(--ink);
+}
+.editor-weekdays button[aria-pressed='true'],
+.editor-tags button[aria-pressed='true'],
+.editor-days button[aria-pressed='true'] {
+  background: var(--accent);
+  color: var(--accent-label);
+}
+.editor-schedule .editor-add-end {
+  min-height: 23px;
+  margin-top: -9px;
+  align-self: flex-start;
+  text-align: left;
+  font-size: 12px;
+  font-weight: 450;
+  color: var(--muted);
+  padding: 3px 0;
+}
+.editor-checks,
+.editor-subtasks,
+.editor-tag-picker {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.editor-checks .check-input,
+.editor-subtasks .check-input {
+  gap: 4px;
+  min-width: 0;
+}
+.editor-checks .check-input input[type='checkbox'] {
+  margin-right: 5px;
+}
+.editor-checks .check-input input[type='text'],
+.editor-subtasks .check-input input[type='text'] {
+  flex: 1;
+}
+.editor-checks .check-input .icon,
+.editor-subtasks .check-input .icon {
+  width: 27px;
+  height: 28px;
+}
+.editor-tags,
+.editor-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  text-align: left;
+}
+.editor-tags {
+  max-height: 160px;
+  overflow: auto;
+}
+.editor-tags button {
+  padding: 6px 9px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.editor-tag-picker .text-button {
+  padding: 2px 0;
+  justify-self: start;
+  min-height: 24px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.editor-parent select {
+  flex: 1;
+}
+.editor-parent .icon {
+  flex: none;
+}
+.editor-subtasks {
+  font-size: 13px;
+  border-top: 1px solid var(--line);
+  padding-top: 7px;
+}
+.editor-tree-head b {
+  font-weight: 550;
+}
+.editor-child {
+  padding: 6px 8px;
+  text-align: left;
+  font-size: 13px;
+}
+.editor-child span,
+.editor-wrap,
+.editor-library span,
+.editor-preview {
+  overflow-wrap: anywhere;
+}
+.editor-finished {
+  text-decoration: line-through;
+  color: var(--muted);
+}
+.editor-message {
+  margin: 0 12px 10px;
+  padding: 8px 10px;
+  max-height: 110px;
+  overflow: auto;
+}
+.editor-shelf {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: 10px;
+  font-size: 13px;
+}
+.editor-shelf > p {
+  grid-column: 1/-1;
+}
+.editor-library,
+.editor-preview {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  min-height: 0;
+  gap: 5px;
+  max-height: 270px;
+  overflow: auto;
+}
+.editor-library button {
+  padding: 8px 10px;
+  text-align: left;
+  justify-content: flex-start;
+  flex-shrink: 0;
+}
+.editor-library button[aria-pressed='true'] {
+  background: var(--tint);
+  font-weight: 570;
+}
+.editor-preview,
+.editor-confirm {
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--soft);
+  border: 1px solid var(--line);
+}
+.editor-preview header,
+.editor-preview small {
+  color: var(--muted);
+}
+.editor-preview p {
+  white-space: pre-wrap;
+  margin: 0;
+}
+.editor-preview .text-button {
+  margin-top: 5px;
+  align-self: flex-start;
+}
+.editor-templates .editor-name {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.editor-name input {
+  flex: 1;
+  min-width: 120px;
+}
+.editor-confirm {
+  justify-content: flex-end;
+}
+.editor-confirm p {
+  margin: 0;
+  width: 100%;
+  font-size: 13px;
+}
+.editor-form select,
+.editor-controls select {
+  min-width: 0;
+  -webkit-appearance: none;
+  appearance: none;
+  background-image:
+    linear-gradient(45deg, transparent 49%, var(--muted) 50% 68%, transparent 69%),
+    linear-gradient(-45deg, transparent 49%, var(--muted) 50% 68%, transparent 69%);
+  background-repeat: no-repeat;
+  background-size: 5px 5px;
+  background-position:
+    right 15px center,
+    right 10px center;
+}
+@media (forced-colors: active) {
+  .editor-form select,
+  .editor-controls select {
+    appearance: auto;
+    background-image: none;
+  }
+}
+.editor-templates .hint:empty {
+  display: none;
+}
+@media (max-width: 448px) {
+  .editor-controls .editor-block-time {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    gap: 6px;
+  }
+  .editor-controls .editor-block-time input[type='date'] {
+    grid-column: 1/-1;
+    width: 100%;
+  }
+  .editor-controls .dialog-content .editor-block-time input[type='time'] {
+    width: 100%;
+  }
+}
+@media (max-width: 490px) {
+  .editor-indent {
+    margin-left: 0;
+  }
+  .editor-kind .kinds button {
+    font-size: 12px;
+    gap: 4px;
+  }
+  .editor-kind .kinds button > svg {
+    display: none;
+  }
+  .editor-shelf {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .editor-library {
+    max-height: 132px;
+  }
+  .editor-preview {
+    max-height: 210px;
+  }
+  .editor-picker {
+    align-self: center;
+  }
+  .editor-form footer .icon {
+    width: 27px;
+    min-width: 27px;
+  }
+  .editor-form footer .plain,
+  .editor-form footer .primary {
+    padding: 7px;
+  }
+  .editor-form footer .plain svg {
+    display: none;
+  }
+  .editor-form footer .spacer {
+    display: none;
+  }
+  dialog .editor-form .dialog-content {
+    padding-inline: 14px;
+  }
+  .editor-form .segmented {
+    max-width: 100%;
+  }
+}
+@media (max-width: 385px) {
+  .editor-form footer:has(.remove) .editor-cancel {
+    display: none;
+  }
+}

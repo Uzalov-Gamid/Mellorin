@@ -1,3 +1,4 @@
+import type { Countdown, Session, Journal, Marker, Timer } from './deskData'
 import { RRule } from 'rrule'
 
 export type Day = string
@@ -5,14 +6,46 @@ export type Layer = 1 | 2 | 3
 export type LayerView = 0 | Layer
 export type Mode = 'day' | 'week' | 'multi' | 'month'
 export type Role = 'regular' | 'english' | 'college' | 'sport' | 'routine'
-export type Kind = 'task' | 'event'
+export type Kind = 'task' | 'event' | 'note'
+export type ListMode = 'list' | 'board' | 'timeline'
+export type Arrangement = {
+  by: 'list' | 'tag' | 'priority'
+  list?: string
+  priority?: string
+  tag?: string
+  hideNotes?: boolean
+  flat?: boolean
+  overdue?: boolean
+}
+export type ListOptions = {
+  mode?: ListMode
+  group?: 'section' | 'date' | 'priority' | 'created' | 'tag' | 'none'
+  sort?: 'manual' | 'priority' | 'date' | 'title' | 'created' | 'modified'
+  descending?: boolean
+  width?: number
+  input?: boolean
+  details?: boolean
+  completed?: boolean
+  folded?: string[]
+  timelineStart?: Day
+  timelineLeft?: number
+}
+export type Section = { id: string; title: string }
+export type Area = 'calendar' | 'lists' | 'countdowns' | 'focus' | 'planner'
+export type Smart =
+  'all' | 'today' | 'tomorrow' | 'week' | 'undated' | 'overdue' | 'completed' | 'abandoned'
 export type List = {
   id: string
   title: string
+  provisionalTitle?: string
   mark: Mark
   role: Role
   hidden?: boolean
   archived?: boolean
+  folder?: string
+  sections?: Section[]
+  view?: ListOptions
+  order?: number
 }
 export type Check = { id: string; title: string; done: boolean }
 export type Fields = {
@@ -29,18 +62,27 @@ export type Fields = {
   tags: string[]
   checks: Check[]
   reminder: boolean
+  remindBefore?: number
+  section?: string
+  rank?: number
+  parent?: string
+  abandoned?: boolean
+  completedOn?: Day
+  completedUndated?: boolean
+  repeatFrom?: 'due' | 'completion'
 }
 export type Task = Fields & {
+  templateName?: string
   id: string
   rule: string
   skip: Record<Day, Partial<Fields> | null>
   source?: string
   uid?: string
   created: number
+  modified?: number
   until?: Day
   timeZone?: string
   extra?: Day[]
-  parent?: string
 }
 export type Occurrence = Fields & {
   id: string
@@ -59,6 +101,7 @@ export type Block = {
   list: string
   layer: Layer
   members: string[] | null
+  allLists?: boolean
   replaces?: string
   hidden?: boolean
   mark?: Mark
@@ -71,18 +114,41 @@ export type Source = {
   list: string
   url?: string
 }
+export type CalendarPosition = {
+  day: Day
+  recorded: Day
+  scroll: number
+  left: number
+  selected?: string
+}
 export type Prefs = {
   id: 'ui'
   language: 'ru' | 'en'
   mode: Mode
   count: number
   zoom: number
+  allDayHeight?: number
+  compactAllDay?: boolean
   layer: LayerView
   names: [string, string, string]
   onscreen: boolean
   showDone: boolean
   sidebar: boolean
   drawer: boolean
+  arrange?: Arrangement
+  selectedList?: string
+  selectedFolder?: string
+  viewport?: CalendarPosition
+  listViews?: Record<string, ListOptions>
+  listView?: ListOptions
+  area?: Area
+  smart?: Smart
+  collapsed?: string[]
+  minGap?: number
+  showCountdowns?: boolean
+  showMarkers?: boolean
+  timer?: Timer
+  recurrence?: 'due' | 'completion'
 }
 export function defaults(ru = false): Prefs {
   return {
@@ -105,6 +171,11 @@ export type Snapshot = {
   blocks: Block[]
   sources: Source[]
   settings: Prefs[]
+  templates: Task[]
+  countdowns: Countdown[]
+  sessions: Session[]
+  journal: Journal[]
+  markers: Marker[]
 }
 export type Scope = 'one' | 'following' | 'all'
 export type Patch = Partial<Fields & { rule: string }>
@@ -182,11 +253,16 @@ export const empty = (ru = false): Snapshot => ({
   tasks: [],
   blocks: [],
   sources: [],
+  templates: [],
+  countdowns: [],
+  sessions: [],
+  journal: [],
+  markers: [],
   settings: [defaults(ru)],
   lists: [
-    { id: 'inbox', title: ru ? 'Личные' : 'Personal', mark: MARKS[0], role: 'regular' },
-    { id: 'work', title: ru ? 'Работа' : 'Work', mark: MARKS[1], role: 'regular' },
-    { id: 'study', title: ru ? 'Учёба' : 'Study', mark: MARKS[2], role: 'regular' },
+    { id: 'inbox', order: 0, title: ru ? 'Входящие' : 'Inbox', mark: MARKS[0], role: 'regular' },
+    { id: 'work', order: 1, title: ru ? 'Работа' : 'Work', mark: MARKS[1], role: 'regular' },
+    { id: 'study', order: 2, title: ru ? 'Учёба' : 'Study', mark: MARKS[2], role: 'regular' },
   ],
 })
 export const keyFor = (task: Task, date: Day | null) => task.id + (task.rule && date ? '@' + date : '')
@@ -206,6 +282,14 @@ export function occurrence(task: Task, original: Day | null = task.date): Occurr
     checks,
     reminder,
     source,
+    section,
+    rank,
+    parent,
+    abandoned,
+    completedOn,
+    completedUndated,
+    repeatFrom,
+    remindBefore,
   } = task
   return {
     id,
@@ -222,17 +306,27 @@ export function occurrence(task: Task, original: Day | null = task.date): Occurr
     checks,
     reminder,
     source,
+    section,
+    rank,
+    parent,
+    abandoned,
+    completedOn,
+    completedUndated,
+    repeatFrom,
+    remindBefore,
     original,
     key: keyFor(task, original),
     recurring: !!task.rule,
     date: original,
     ...(original ? task.skip[original] : {}),
+    ...(original && task.skip[original]?.section === '' ? { section: undefined } : {}),
+    ...(original && task.skip[original]?.parent === '' ? { parent: undefined } : {}),
   }
 }
 
 // Local dates stay civil: adding one day must not drift an hour at a DST boundary.
 const zoned = new Map<string, Intl.DateTimeFormat>()
-export function inDeviceTime(date: Day, start: number, zone: string) {
+function zoneFormatter(zone: string) {
   if (!zoned.has(zone))
     zoned.set(
       zone,
@@ -246,15 +340,27 @@ export function inDeviceTime(date: Day, start: number, zone: string) {
         hourCycle: 'h23',
       }),
     )
+  return zoned.get(zone)!
+}
+
+export function deviceToZone(date: Day, start: number, zone: string) {
+  const instant = new Date(date + 'T' + clock(start) + ':00')
+  const parts = Object.fromEntries(
+    zoneFormatter(zone)
+      .formatToParts(instant)
+      .map((p) => [p.type, p.value]),
+  )
+  return {
+    date: parts.year + '-' + parts.month + '-' + parts.day,
+    start: +parts.hour * 60 + +parts.minute,
+  }
+}
+export function inDeviceTime(date: Day, start: number, zone: string) {
+  const format = zoneFormatter(zone)
   const target = Date.parse(date + 'T' + clock(start) + ':00Z')
   let stamp = target
   for (let n = 0; n < 3; n++) {
-    const parts = Object.fromEntries(
-      zoned
-        .get(zone)!
-        .formatToParts(new Date(stamp))
-        .map((p) => [p.type, p.value]),
-    )
+    const parts = Object.fromEntries(format.formatToParts(new Date(stamp)).map((p) => [p.type, p.value]))
     const delta =
       target - Date.UTC(+parts.year, +parts.month - 1, +parts.day, +parts.hour, +parts.minute)
     if (!delta) break
@@ -285,6 +391,15 @@ export function parseRule(day: Day, rule: string) {
   ruleCache.set(key, r)
   return r
 }
+// Exceptions moved in the editor store device-local coordinates, other dates
+// still use the wall clock in the original calendar's timezone.
+export function localOccurrence(task: Task, original = task.date): Occurrence {
+  const o = occurrence(task, original)
+  if (o.date && o.start != null && task.timeZone && original && task.skip[original]?.start === undefined)
+    Object.assign(o, inDeviceTime(o.date, o.start, task.timeZone))
+  return o
+}
+
 export function expand(tasks: Task[], first: Day, last: Day): Occurrence[] {
   const results: Occurrence[] = []
   const starts = new Map<number, Day>()
@@ -302,18 +417,17 @@ export function expand(tasks: Task[], first: Day, last: Day): Occurrence[] {
       if (t.date <= cut && cut >= left) {
         for (const d of parseRule(t.date, t.rule).between(new Date(left), new Date(cut), true))
           dates.add(iso(d))
-        for (const d of t.extra ?? []) if (d >= left && d <= cut) dates.add(d)
       }
+      // A detached RDATE can precede the next patterned date after a split.
+      for (const d of t.extra ?? []) if (d >= left && d <= cut) dates.add(d)
       // A detached instance may have been moved into the window from much earlier.
       for (const [d, patch] of Object.entries(t.skip))
         if (patch && (patch.date || patch.duration) && (!t.until || d <= t.until)) dates.add(d)
     } else dates.add(t.date)
     for (const d of dates) {
       if (t.skip[d] === null) continue
-      const o = occurrence(t, d)
+      const o = localOccurrence(t, d)
       if (!o.date) continue
-      if (t.timeZone && o.start != null && t.skip[d]?.start === undefined)
-        Object.assign(o, inDeviceTime(o.date, o.start, t.timeZone))
       if (o.date > last) continue
       if (
         distance(o.date, first) * 1440 >=
@@ -355,32 +469,137 @@ export function splitDays(items: Occurrence[], days: Day[]) {
   return byDay
 }
 
+export function firstOpen(t: Task | undefined, day: Day | null): boolean {
+  if (!day || !t?.date || !t.rule || day <= t.date) return true
+  const open = (d: Day) => d < day && t.skip[d] !== null && !t.skip[d]?.done && !t.skip[d]?.abandoned
+  if (t.extra?.some(open)) return false
+  const rule = parseRule(t.date, t.rule)
+  let d = rule.after(new Date(t.date), true)
+  while (d && iso(d) < day) {
+    if (open(iso(d))) return false
+    d = rule.after(d)
+  }
+  return true
+}
 function countTail(t: Task, from: Day) {
   if (!t.date || !t.rule.includes('COUNT=')) return t.rule
   const used = parseRule(t.date, t.rule).between(new Date(t.date), new Date(from), true).length - 1
   return t.rule.replace(/COUNT=(\d+)/, (_, n) => 'COUNT=' + Math.max(1, +n - used))
 }
-function shiftedRule(rule: string, delta: number) {
+export class UnsupportedShift extends Error {}
+function shiftedRule(rule: string, delta: number, from: Day) {
+  if (!delta) return rule
+  const to = sumDays(from, delta)
   const names = ['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU']
-  return rule.replace(
-    /BYDAY=([A-Z,]+)/,
-    (_, days: string) =>
-      'BYDAY=' +
-      days
-        .split(',')
-        .map((d) => names[(names.indexOf(d) + (delta % 7) + 7) % 7])
-        .join(','),
-  )
+  const parts = (date: Day) => {
+    const [year, month, day] = date.split('-').map(Number)
+    const length = new Date(Date.UTC(year, month, 0)).getUTCDate()
+    const week = Math.floor((day - 1) / 7) + 1
+    const reverse = Math.floor((length - day) / 7) + 1
+    return { month, day, week, reverse, length }
+  }
+  const old = parts(from),
+    target = parts(to)
+  const moveValues = (list: string, move: (value: number) => number) => {
+    const values = list.split(',').map((v) => move(Number(v)))
+    if (new Set(values).size !== values.length) throw new UnsupportedShift()
+    return values.join(',')
+  }
+  return rule
+    .split(';')
+    .map((part) => {
+      const [field, values] = part.split('=')
+      if (field === 'UNTIL')
+        return part.replace(
+          /UNTIL=(\d{4})(\d{2})(\d{2})/,
+          (_match, y, m, d) => 'UNTIL=' + sumDays(y + '-' + m + '-' + d, delta).replaceAll('-', ''),
+        )
+      if (field === 'BYMONTH')
+        return (
+          field + '=' + moveValues(values, (n) => 1 + ((n - 1 + target.month - old.month + 12) % 12))
+        )
+      if (field === 'BYMONTHDAY')
+        return (
+          field +
+          '=' +
+          moveValues(values, (n) => {
+            const relative =
+              n > 0 ? target.day - old.day : target.day - target.length - (old.day - old.length)
+            return n > 0
+              ? 1 + ((((n + relative - 1) % 31) + 31) % 31)
+              : -1 - ((((-n - relative - 1) % 31) + 31) % 31)
+          })
+        )
+      if (field === 'BYDAY')
+        return (
+          field +
+          '=' +
+          values
+            .split(',')
+            .map((code) => {
+              const m = /^([+-]?\d+)?(MO|TU|WE|TH|FR|SA|SU)$/.exec(code)
+              if (!m) throw new UnsupportedShift()
+              const name = names[(names.indexOf(m[2]) + (delta % 7) + 7) % 7]
+              if (!m[1]) return name
+              const ordinal = +m[1]
+              const n =
+                ordinal > 0 ? ordinal + target.week - old.week : ordinal - target.reverse + old.reverse
+              if (!n || Math.abs(n) > 5) throw new UnsupportedShift()
+              return n + name
+            })
+            .join(',')
+        )
+      return part
+    })
+    .join(';')
 }
+function closedCopy(task: Task, day: Day): Fields {
+  const { id: _, key, recurring, source, original, ...fields } = localOccurrence(task, day)
+  return fields
+}
+
+// Shift a detached occurrence by the change to the master, not to the
+// occurrence clicked. A deliberate 15-minute offset stays 15 minutes.
+function shiftedException(
+  t: Task,
+  d: Day,
+  p: Partial<Fields>,
+  delta: number,
+  wall: number | null,
+  changeTime: boolean,
+): Partial<Fields> {
+  const keep = { ...p }
+  if (!changeTime) return keep
+  if (p.start === undefined && p.date === undefined) return keep
+  if (wall === null || p.start === null || t.start === null) {
+    if (p.date) keep.date = sumDays(p.date, delta)
+    if (wall === null) keep.start = null
+    return keep
+  }
+  const old =
+    t.timeZone && p.start != null
+      ? deviceToZone(p.date || d, p.start, t.timeZone)
+      : { date: p.date || d, start: p.start ?? t.start }
+  const minutes = old.start + wall - t.start
+  const next = {
+    date: sumDays(old.date, delta + Math.floor(minutes / 1440)),
+    start: (minutes + 1440) % 1440,
+  }
+  const local = t.timeZone ? inDeviceTime(next.date, next.start, t.timeZone) : next
+  return { ...keep, ...local }
+}
+
 export function editTasks(data: Snapshot, edits: Edit[], scope: Scope = 'one'): Snapshot {
   if (!edits.length) return data
-  let tasks = data.tasks.slice()
+  const tasks = data.tasks.slice()
+  const byId = edits.length > 3 ? new Map(tasks.map((t, i) => [t.id, i])) : null
+  const removed = new Set<number>()
   for (const { occ, patch } of edits) {
-    const i = tasks.findIndex((t) => t.id === occ.id)
-    if (i < 0) continue
+    const i = byId ? (byId.get(occ.id) ?? -1) : tasks.findIndex((t) => t.id === occ.id)
+    if (i < 0 || removed.has(i)) continue
     const t = tasks[i]
     if (!t.rule || !t.date || !occ.original) {
-      if (patch === null) tasks.splice(i, 1)
+      if (patch === null) removed.add(i)
       else
         tasks[i] = {
           ...t,
@@ -407,6 +626,11 @@ export function editTasks(data: Snapshot, edits: Edit[], scope: Scope = 'one'): 
       }
       const fields = { ...patch }
       delete fields.rule
+      // An absent override inherits the series. Use an explicit empty link to detach just one date.
+      if (patch && ('parent' in patch || (patch.list && patch.list !== t.list)))
+        fields.parent = patch.parent || ''
+      if (patch && ('section' in patch || (patch.list && patch.list !== t.list)))
+        fields.section = patch.section || ''
       tasks[i] = {
         ...t,
         skip: {
@@ -422,29 +646,75 @@ export function editTasks(data: Snapshot, edits: Edit[], scope: Scope = 'one'): 
         ...t,
         until: sumDays(original, -1),
         skip: Object.fromEntries(Object.entries(t.skip).filter(([d]) => d < original)),
+        extra: t.extra?.filter((d) => d < original),
       }
+    const frozen = (p: Partial<Fields> | null, d: Day) => p && (p.done || p.abandoned) && d !== original
+    const detachHistory = () => {
+      for (const [d, p] of Object.entries(t.skip)) {
+        if ((split && d < original) || !frozen(p, d)) continue
+        const fields = closedCopy(t, d)
+        tasks.push({ ...newTask(fields.list), ...fields, created: t.created })
+      }
+    }
     if (patch === null) {
-      if (!split) tasks.splice(i, 1)
+      detachHistory()
+      if (!split) removed.add(i)
       continue
     }
-    const base = split ? original : t.date
-    const delta = patch.date ? distance(original, patch.date) : 0
+    let base = split ? original : t.date
+    let tail = t.rule
+    if (split && (!patch.rule || patch.rule === t.rule)) {
+      // RDATE is additional. It consumes no COUNT and must not reset a weekly
+      // or monthly rule to the weekday of the manually inserted occurrence.
+      const following = t.extra?.includes(original)
+        ? parseRule(t.date, t.rule).after(new Date(original), true)
+        : new Date(original)
+      if (following && (!t.until || iso(following) <= t.until)) {
+        base = iso(following)
+        tail = countTail(t, base)
+      } else tail = 'FREQ=DAILY;COUNT=1'
+    }
+    const changing = 'date' in patch || 'start' in patch
+    const requested = patch.date === undefined ? occ.date : patch.date
+    const desired = patch.start === undefined ? occ.start : patch.start
+    const zone = desired === null && changing ? undefined : t.timeZone
+    // A drag is expressed on the device's calendar. Resolve it back to
+    // the series zone before moving the rule through a DST boundary.
+    const dest =
+      zone && requested && desired != null && changing ? deviceToZone(requested, desired, zone) : null
+    const delta = dest ? distance(original, dest.date) : patch.date ? distance(original, patch.date) : 0
+    const wall = dest?.start ?? (patch.start === undefined ? t.start : patch.start)
     const nextDate = patch.date === null ? null : sumDays(base, delta)
-    const rule = nextDate
-      ? (patch.rule ?? shiftedRule(split ? countTail(t, original) : t.rule, delta))
-      : ''
+    const changeRule = patch.rule !== undefined && patch.rule !== t.rule
+    const rule = nextDate ? (changeRule ? patch.rule! : shiftedRule(tail, delta, original)) : ''
+    if (nextDate && rule && delta && !changeRule && !t.extra?.includes(original)) {
+      const target = new Date(sumDays(original, delta))
+      // Reject a complex imported rule that cannot express the requested
+      // occurrence. Never drop it or silently substitute a different day.
+      if (!parseRule(nextDate, rule).between(target, target, true).length) throw new UnsupportedShift()
+    }
     const skip: Task['skip'] = {}
+    if (!rule || changeRule) detachHistory()
     if (rule) {
       for (const [d, p] of Object.entries(t.skip)) {
         if (split && d < original) continue
         const shifted = sumDays(d, delta)
+        if (frozen(p, d)) {
+          if (!changeRule) skip[shifted] = closedCopy(t, d)
+          continue
+        }
         if (!p) {
           skip[shifted] = null
           continue
         }
-        const keep = { ...p }
+        const keep = shiftedException(t, d, p, delta, wall, changing)
         for (const k of Object.keys(patch) as (keyof Fields)[])
-          if (d === original || !['date', 'start', 'done', 'checks'].includes(k)) delete keep[k]
+          if (d === original || !['date', 'start', 'done', 'checks', 'completedOn'].includes(k))
+            delete keep[k]
+        if (d === original && changing) {
+          delete keep.date
+          delete keep.start
+        }
         if (Object.keys(keep).length) skip[shifted] = keep
       }
     }
@@ -452,18 +722,22 @@ export function editTasks(data: Snapshot, edits: Edit[], scope: Scope = 'one'): 
       ...t,
       ...patch,
       id: split ? id() : t.id,
+      uid: split ? undefined : t.uid,
       date: nextDate,
+      start: wall,
       rule,
       skip,
       until: rule && t.until ? sumDays(t.until, delta) : undefined,
-      extra: t.extra?.filter((d) => !split || d >= original).map((d) => sumDays(d, delta)),
-      timeZone: 'start' in patch || 'date' in patch ? undefined : t.timeZone,
+      extra: rule
+        ? t.extra?.filter((d) => !split || d >= original).map((d) => sumDays(d, delta))
+        : undefined,
+      timeZone: zone,
     }
     if (!nextDate) updated.start = null
     if (split) tasks.push(updated)
     else tasks[i] = updated
   }
-  return { ...data, tasks }
+  return { ...data, tasks: removed.size ? tasks.filter((_t, i) => !removed.has(i)) : tasks }
 }
 
 export const hasDate = (o: Occurrence) => o.date !== null
@@ -484,6 +758,14 @@ export function difference(before: Occurrence, after: Fields): Patch {
     'tags',
     'checks',
     'reminder',
+    'remindBefore',
+    'section',
+    'rank',
+    'parent',
+    'abandoned',
+    'completedOn',
+    'completedUndated',
+    'repeatFrom',
   ] as const) {
     if (differs(before[k], after[k])) Object.assign(patch, { [k]: after[k] })
   }

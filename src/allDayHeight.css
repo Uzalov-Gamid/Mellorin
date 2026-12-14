@@ -1,0 +1,44 @@
+/* Start from the first card even if several rows overflow a short viewport. */
+.all-head[data-resizable] .all-cell {
+  --cell-height: min(var(--all-day-height, 34px), var(--all-day-limit, 117px));
+  min-height: min(34px, var(--cell-height));
+  height: var(--all-day-height, auto);
+  max-height: min(var(--all-day-limit, 117px), var(--all-day-height, 117px));
+  padding-block: clamp(1px, calc((var(--cell-height) - 22px) / 2), 4px);
+  justify-content: flex-start;
+}
+.all-day-handle {
+  display: flex;
+  align-items: center;
+  height: 8px;
+  cursor: row-resize;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.all-day-handle::after {
+  position: sticky;
+  left: var(--all-day-center, 50%);
+  transform: translateX(-50%);
+  content: '';
+  width: 32px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--quiet);
+}
+.all-day-handle:is(:hover, :focus-visible, [data-resizing])::after {
+  background: var(--ink);
+}
+.all-day-handle:focus-visible {
+  outline: 1px solid var(--quiet);
+  outline-offset: -1px;
+  background: var(--faint);
+}
+@media (pointer: coarse) {
+  .all-day-handle {
+    height: 16px;
+  }
+  .all-day-handle::after {
+    height: 3px;
+  }
+}

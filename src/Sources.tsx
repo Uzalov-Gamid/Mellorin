@@ -3,6 +3,7 @@ import { ArrowRight, CalendarCheck2, Download, FileText, FolderOpen, Globe2 } fr
 import { type Snapshot, clock } from './model'
 import { type ImportPreview, importSource, readSource, restore, feed, exportFile } from './imports'
 import { native } from './storage'
+import { previewLegacy, type LegacyPreview } from './toolsLegacy'
 import { Sheet, useText } from './ui'
 
 type Shared = { data: Snapshot; close: () => void }
@@ -14,6 +15,22 @@ export default function Sources({
   const { t } = useText()
   const [preview, setPreview] = useState<ImportPreview | null>(null)
   const [recovery, setRecovery] = useState<Snapshot | null>(null)
+  const [legacy, setLegacy] = useState<LegacyPreview | null>(null)
+  const [sourceText, setText] = useState('')
+  const baseline = useRef(data)
+  const changed = !!(legacy || recovery) && baseline.current !== data
+  function inspect(text: string) {
+    // A damaged backup must not accidentally be treated as an additive import.
+    const raw = JSON.parse(text)
+    if (raw && 'version' in Object(raw) && 'data' in Object(raw)) setRecovery(restore(text))
+    else {
+      const view = previewLegacy(data, text)
+      if (!view) throw Error('format')
+      setLegacy(view)
+    }
+    setText(text)
+    baseline.current = data
+  }
   const [url, setUrl] = useState(''),
     [msg, setMsg] = useState(''),
     [busy, setBusy] = useState(false)
@@ -23,9 +40,9 @@ export default function Sources({
     setMsg('')
     setBusy(true)
     try {
-      if (f.size > 60 * 1024 * 1024) throw Error('too big')
+      if (f.size > (/\.json$/i.test(f.name) ? 256 : 12) * 1024 * 1024) throw Error('too big')
       const body = await f.text()
-      if (f.name.endsWith('.json')) setRecovery(restore(body))
+      if (/\.json$/i.test(f.name)) inspect(body.replace(/^\uFEFF/, ''))
       else setPreview(readSource(body, f.name))
     } catch {
       setMsg(
@@ -72,7 +89,7 @@ export default function Sources({
   return (
     <Sheet title={t('Sources and backups', 'Источники и копии')} close={close}>
       <div className="dialog-content">
-        {!preview && !recovery && (
+        {!preview && !legacy && !recovery && (
           <>
             <p className="hint">
               {t(
@@ -97,8 +114,8 @@ export default function Sources({
                 <b>{t('Choose a file', 'Выбрать файл')}</b>
                 <small>
                   {t(
-                    'iCalendar (.ics), Markdown tasks or a Mellorin backup',
-                    'iCalendar (.ics), задачи Markdown или резервная копия Mellorin',
+                    'iCalendar, Markdown, an Obsidian calendar snapshot or a Mellorin backup',
+                    'iCalendar, задачи Markdown, снимок календаря Obsidian или копия Mellorin',
                   )}
                 </small>
               </span>
@@ -185,12 +202,127 @@ export default function Sources({
             )}
           </>
         )}
+        {changed && (
+          <div role="alert" className="warning">
+            {t(
+              'Calendar data has changed since your preview.',
+              'Пока вы смотрели файл, данные изменились.',
+            )}
+            <button className="secondary" onClick={() => inspect(sourceText)}>
+              {t('Update preview', 'Обновить просмотр')}
+            </button>
+          </div>
+        )}
+        {legacy && (
+          <>
+            <strong>{t('Import from Obsidian', 'Перенос из Obsidian')}</strong>
+            <p>
+              {t('New entries', 'Новые записи')} {legacy.added} · {t('Lists', 'Списки')} {legacy.lists} ·{' '}
+              {t('Blocks', 'Блоки')} {legacy.blocks}
+            </p>
+            {!!(legacy.countdowns + legacy.sessions + legacy.journal) && (
+              <p>
+                {t('Countdowns', 'Отсчёты')} {legacy.countdowns} · {t('Focus sessions', 'Сеансы фокуса')}{' '}
+                {legacy.sessions} · {t('Days', 'Дни')} {legacy.journal}
+              </p>
+            )}
+            <p>
+              {t('Already imported', 'Уже добавлено')} {legacy.existing} · {t('Skipped', 'Пропущено')}{' '}
+              {legacy.skipped}
+            </p>
+            {legacy.listUpdates.length ? (
+              <>
+                <strong>
+                  {t('Lists to update', 'Обновления списков')} · {legacy.listUpdates.length}
+                </strong>
+                <p className="hint">
+                  {t(
+                    'This import can replace temporary names and add missing sections once. Your local edits, existing sections and archive settings will be preserved.',
+                    'При этом импорте можно один раз уточнить временные названия и добавить недостающие секции. Ваши правки, существующие секции и статус архива сохранятся.',
+                  )}
+                </p>
+                <div
+                  className="members"
+                  role="group"
+                  aria-label={t('List updates', 'Изменения списков')}
+                >
+                  {legacy.listUpdates.map(({ id, previousTitle, title, sections }) => (
+                    <div key={id}>
+                      <div className="preview-row">
+                        <b>{previousTitle === title ? title : previousTitle + ' → ' + title}</b>
+                        {previousTitle === title && (
+                          <small>{t('Name kept', 'Название сохранится')}</small>
+                        )}
+                      </div>
+                      {!!sections.length && (
+                        <div className="preview-row">
+                          <b>
+                            {t('New sections', 'Новые секции')} ({sections.length}) ·{' '}
+                            {sections.join(', ')}
+                          </b>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </>
+            ) : (
+              <p className="hint">
+                {t(
+                  'Only missing entries will be added to this device. The original files stay untouched.',
+                  'На этом устройстве добавятся только недостающие записи. Исходные файлы останутся без изменений.',
+                )}
+              </p>
+            )}
+            {legacy.warnings.map((w) => (
+              <p key={w} className="warning">
+                {w}
+              </p>
+            ))}
+            <div className="members" hidden={!legacy.lists && !legacy.added && !legacy.blocks}>
+              {!!legacy.lists &&
+                legacy.data.lists
+                  .slice(-legacy.lists)
+                  .slice(0, 20)
+                  .map((l) => (
+                    <div key={'list:' + l.id} className="preview-row">
+                      <b>{l.title}</b>
+                      <small>{t('List', 'Список')}</small>
+                    </div>
+                  ))}
+              {!!legacy.added &&
+                legacy.data.tasks
+                  .slice(-legacy.added)
+                  .slice(0, 50)
+                  .map((o) => (
+                    <div key={o.id} className="preview-row">
+                      <b>{o.title}</b>
+                      <small>
+                        {o.date} {o.start !== null && clock(o.start)}
+                      </small>
+                    </div>
+                  ))}
+              {!!legacy.blocks &&
+                legacy.data.blocks
+                  .slice(-legacy.blocks)
+                  .slice(0, 20)
+                  .map((b) => (
+                    <div key={'block:' + b.id} className="preview-row">
+                      <b>{b.title}</b>
+                      <small>
+                        {b.date} {clock(b.start)}
+                      </small>
+                    </div>
+                  ))}
+            </div>
+          </>
+        )}
         {recovery && (
           <>
             <strong>{t('Restore backup', 'Восстановить копию')}</strong>
             <p>
-              {recovery.tasks.length} {t('entries', 'записей')} · {recovery.lists.length}{' '}
-              {t('calendars', 'календарей')} · {recovery.blocks.length} {t('blocks', 'блоков')}
+              {t('Entries', 'Записи')} {recovery.tasks.length} · {t('Lists', 'Списки')}{' '}
+              {recovery.lists.length} · {t('Blocks', 'Блоки')} {recovery.blocks.length}
             </p>
             <p className="warning">
               {t(
@@ -208,22 +340,46 @@ export default function Sources({
         <button
           className="plain"
           onClick={() => {
-            if (preview || recovery) {
+            if (preview || recovery || legacy) {
+              setLegacy(null)
+              setText('')
               setPreview(null)
               setRecovery(null)
               setMsg('')
             } else close()
           }}
         >
-          {preview || recovery ? t('Back', 'Назад') : t('Close', 'Закрыть')}
+          {preview || recovery || legacy ? t('Back', 'Назад') : t('Close', 'Закрыть')}
         </button>
         {preview && plan && (
           <button className="primary" disabled={!plan.added} onClick={() => save(plan.data, false)}>
             {t('Import', 'Добавить')} {plan.added}
           </button>
         )}
+        {legacy && (
+          <button
+            className="primary"
+            disabled={
+              changed ||
+              !(
+                legacy.added +
+                legacy.lists +
+                legacy.listUpdates.length +
+                legacy.blocks +
+                legacy.countdowns +
+                legacy.sessions +
+                legacy.journal
+              )
+            }
+            onClick={() => save(legacy.data, false)}
+          >
+            {legacy.listUpdates.length
+              ? t('Apply import', 'Применить импорт')
+              : t('Import new records', 'Добавить новые записи')}
+          </button>
+        )}
         {recovery && (
-          <button className="danger" onClick={() => save(recovery, true)}>
+          <button className="danger" disabled={changed || busy} onClick={() => save(recovery, true)}>
             {t('Replace and restore', 'Заменить и восстановить')}
           </button>
         )}

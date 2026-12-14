@@ -2,10 +2,28 @@
 
 ## Unreleased
 
+### 1.0.0-alpha.3
+
+- Zoom around the pointer or use the keyboard. Adjust the all-day row with the pointer or arrow keys, retain its height and see remaining free time for each day.
+- Read short entries inside longer ones without losing access to either. Keep a single continuous swipe from paging more than once.
+- Preserve intermediate dates when completing several instances of one series. Dismiss stale task menus before an action can replace another window's edit.
+- Keep the original day of a late completion during history import. Preview missing list names and sections when full records follow a history-only file.
+
+### 1.0.0-alpha.2
+
+- Open lists and folders by name. Use the eye to control calendar visibility. Keep an independent list, board or timeline layout for each view.
+- Add tasks, events, notes, nested tasks, sections, checklists and templates. Arrange unscheduled work, search across lists, edit selections and open a task or calendar in a separate window.
+- Move and resize entries, preview groups, keep the target visible during the recurrence prompt and move nested blocks without moving unrelated work. Preserve completed instances and account for time zone changes.
+- Plan a day with free intervals, countdowns, personal time markers, a journal and a focus timer. Store these records in an additive upgrade to SQLite schema 2.
+- Preview a selected Obsidian snapshot and merge confirmed records once. Read version 1 backups. Improve iCalendar identities, reminders and exceptions. Protect conflicting drafts in separate windows.
+- Keep the interface monochrome and load optional views from local assets on demand.
+
+### 1.0.0-alpha.1
+
 - Begin the standalone calendar with an offline-first design and a separate application database.
-- Open a monochrome day, week, month or custom 1–14 day view with optional task and calendar panels. Explore a temporary example week in English or Russian.
+- Open a monochrome day, week, month or custom 1–14 day view with optional task and list panels. Explore a temporary example week in English or Russian.
 - Capture and schedule tasks and events. Move or resize by dragging, select the date and time from an editor, undo changes and handle exceptions to repeating entries.
-- Group entries with editable blocks, calendar markers and three focus layers. Markers remain distinguishable without color.
+- Group entries with editable blocks, list markers and three focus layers. Markers remain distinguishable without color.
 - Preview a local calendar file, Markdown checklist or one-time calendar link. Export iCalendar or restore a validated full JSON backup.
 - Save related changes in one SQLite transaction. Refuse stale writes and unsupported newer databases. Keep development data separate from the installed application.
 

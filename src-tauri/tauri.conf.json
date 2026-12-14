@@ -1,6 +1,6 @@
 {
   "productName": "Mellorin",
-  "version": "1.0.0-alpha.1",
+  "version": "1.0.0-alpha.3",
   "identifier": "dev.mellorin.calendar",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -17,6 +17,9 @@
       "devCsp":"default-src 'self'; connect-src 'self' ipc: http://ipc.localhost ws://127.0.0.1:1433; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-src 'none'; form-action 'none'",
       "csp":"default-src 'self'; connect-src ipc: http://ipc.localhost; img-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-src 'none'; form-action 'none'"
     }
+  },
+  "plugins": {
+    "deep-link": { "desktop": { "schemes": ["mellorin"] } }
   },
   "bundle": {
     "active": true,

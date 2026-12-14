@@ -1,0 +1,1456 @@
+import {
+  useState,
+  useRef,
+  useMemo,
+  useEffect,
+  useLayoutEffect,
+  type DragEvent,
+  type RefObject,
+} from 'react'
+import {
+  ArrowDownUp,
+  CalendarDays,
+  Check,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Columns3,
+  Ellipsis,
+  FileText,
+  GanttChart,
+  GripVertical,
+  List as ListIcon,
+  PanelLeft,
+  PanelRight,
+  Plus,
+  Search,
+  X,
+  Redo2,
+  Undo2,
+} from 'lucide-react'
+import {
+  type Snapshot,
+  type Day,
+  type Occurrence,
+  type ListOptions,
+  type Section,
+  type ListMode,
+  type Task,
+  range,
+  distance,
+  today,
+  sumDays,
+  id,
+  newTask,
+  clock,
+  occurrence,
+} from './model'
+import { type TaskActions } from './taskActions'
+import {
+  catalogue,
+  closed,
+  columnsFor,
+  hierarchy,
+  removeSection,
+  reorder,
+  replaceList,
+  saveSection,
+  searchKey,
+  searchable,
+  smartLabels,
+  transfer,
+  type Column,
+} from './lists'
+import { Sheet, IconButton, MarkSample, useText } from './ui'
+
+// Only limit the rows mounted in the DOM. Search, counts, selection and
+// reordering always operate on the complete list.
+const pageSize = 200
+const defaultView: ListOptions = {}
+
+function useBatches(scope: string) {
+  const [state, setState] = useState({ scope, extra: new Map<string, number>() })
+  const extra = (id: string) => (state.scope === scope ? state.extra.get(id) || 0 : 0)
+  function more(id: string) {
+    setState((previous) => {
+      const next = new Map(previous.scope === scope ? previous.extra : undefined)
+      next.set(id, (next.get(id) || 0) + pageSize)
+      return { scope, extra: next }
+    })
+  }
+  return { extra, more }
+}
+function ShowMore({
+  count,
+  total,
+  onClick,
+  groups = false,
+}: {
+  count: number
+  total: number
+  onClick: () => void
+  groups?: boolean
+}) {
+  const { t } = useText()
+  if (count >= total) return null
+  return (
+    <div className="list-more">
+      <button className="secondary" type="button" onClick={onClick}>
+        {groups ? t('Show more groups', 'Показать ещё группы') : t('Show more', 'Показать ещё')}
+      </button>
+      <span>
+        {count} / {total}
+      </span>
+    </div>
+  )
+}
+
+type Props = { data: Snapshot; actions: TaskActions; initialQuery: string; reset: number }
+const modes: ListMode[] = ['list', 'board', 'timeline']
+const columnsMime = 'application/x-mellorin-section',
+  cardsMime = 'application/x-mellorin-card'
+
+function ViewSettings({
+  view,
+  change,
+  close,
+  editing,
+  edit,
+  chronological,
+}: {
+  view: ListOptions
+  change: (v: ListOptions) => void
+  close: () => void
+  editing: boolean
+  edit: () => void
+  chronological: boolean
+}) {
+  const { t } = useText()
+  return (
+    <Sheet title={t('View options', 'Вид списка')} close={close} small>
+      <div className="dialog-content editor-controls">
+        <label>
+          {t('Group by', 'Группировка')}
+          <select
+            aria-label={t('Group by', 'Группировка')}
+            value={view.group || 'section'}
+            onChange={(e) => change({ group: e.target.value as ListOptions['group'] })}
+          >
+            <option value="section">
+              {editing ? t('Sections', 'Секции') : t('Lists and sections', 'Списки и секции')}
+            </option>
+            <option value="none">{t('None', 'Без группировки')}</option>
+            <option value="date">{t('Date', 'Дата')}</option>
+            <option value="created">{t('Created', 'Создание')}</option>
+            <option value="priority">{t('Priority', 'Приоритет')}</option>
+            <option value="tag">{t('Tag', 'Тег')}</option>
+          </select>
+        </label>
+        <label>
+          {t('Sort by', 'Сортировка')}
+          <select
+            aria-label={t('Sort by', 'Сортировка')}
+            value={view.sort || (chronological ? '' : 'manual')}
+            onChange={(e) =>
+              change({
+                sort: (e.target.value || undefined) as ListOptions['sort'],
+                descending: ['priority', 'created', 'modified'].includes(e.target.value),
+              })
+            }
+          >
+            {chronological && <option value="">{t('Start time', 'Время начала')}</option>}
+            <option value="manual">{t('Custom', 'Вручную')}</option>
+            <option value="date">{t('Date', 'Дата')}</option>
+            <option value="priority">{t('Priority', 'Приоритет')}</option>
+            <option value="title">{t('Title', 'Название')}</option>
+            <option value="created">{t('Created', 'Создание')}</option>
+            <option value="modified">{t('Modified', 'Изменение')}</option>
+          </select>
+        </label>
+        {view.sort && view.sort !== 'manual' && (
+          <label className="toggle">
+            <input
+              type="checkbox"
+              checked={view.descending ?? ['created', 'priority', 'modified'].includes(view.sort)}
+              onChange={(e) => change({ descending: e.target.checked })}
+            />
+            {t('Descending', 'По убыванию')}
+          </label>
+        )}
+        <label className="toggle">
+          <input
+            type="checkbox"
+            checked={!!view.completed}
+            onChange={(e) => change({ completed: e.target.checked })}
+          />
+          {t('Show completed', 'Показать выполненные')}
+        </label>
+        <label className="toggle">
+          <input
+            type="checkbox"
+            checked={view.details !== false}
+            onChange={(e) => change({ details: e.target.checked })}
+          />
+          {t('Show details', 'Показать подробности')}
+        </label>
+        <label className="toggle">
+          <input
+            type="checkbox"
+            checked={view.input !== false}
+            onChange={(e) => change({ input: e.target.checked })}
+          />
+          {t('Show input box', 'Быстрый ввод')}
+        </label>
+        {view.mode === 'board' && (
+          <label>
+            {t('Column width', 'Ширина колонок')}
+            <select
+              aria-label={t('Column width', 'Ширина колонок')}
+              value={view.width || 272}
+              onChange={(e) => change({ width: +e.target.value })}
+            >
+              <option value={216}>{t('Narrow', 'Узкие')}</option>
+              <option value={272}>{t('Standard', 'Обычные')}</option>
+              <option value={352}>{t('Wide', 'Широкие')}</option>
+            </select>
+          </label>
+        )}
+        {editing && (
+          <button className="secondary" onClick={edit}>
+            {t('List settings', 'Настройки списка')}
+          </button>
+        )}
+      </div>
+      <footer>
+        <button className="primary" onClick={close}>
+          {t('Done', 'Готово')}
+        </button>
+      </footer>
+    </Sheet>
+  )
+}
+
+const firstTimelineDay = '1900-01-01',
+  lastTimelineDay = '2200-12-18'
+function timelineDay(value: Day) {
+  return value < firstTimelineDay ? firstTimelineDay : value > lastTimelineDay ? lastTimelineDay : value
+}
+function occupiedDays(o: Occurrence) {
+  return Math.max(1, Math.ceil(((o.start ?? 0) + o.duration) / 1440))
+}
+function timelineOrigin(items: Occurrence[], selected: Set<string>) {
+  const day = today()
+  let next: Day | undefined, previous: Day | undefined
+  for (const item of items) {
+    if (!item.date) continue
+    if (selected.has(item.key)) return timelineDay(sumDays(item.date, -2))
+    const end = sumDays(item.date, occupiedDays(item) - 1)
+    if (end < day) {
+      if (!previous || end > previous) previous = end
+    } else {
+      const from = item.date < day ? day : item.date
+      if (!next || from < next) next = from
+    }
+  }
+  return timelineDay(sumDays(next || previous || day, -2))
+}
+function Timeline({
+  items,
+  query,
+  open,
+  choose,
+  selected,
+  view,
+  change,
+  scroll,
+}: {
+  items: Occurrence[]
+  query: string
+  open: (o: Occurrence) => void
+  choose: (d: Day) => void
+  selected: Set<string>
+  view: ListOptions
+  change: (patch: ListOptions) => void
+  scroll: RefObject<HTMLDivElement | null>
+}) {
+  const { t, format } = useText()
+  const [origin] = useState(() => timelineOrigin(items, selected))
+  const start = timelineDay(view.timelineStart || origin)
+  const days = range(start, 14)
+  const now = today()
+  const { extra, more } = useBatches(JSON.stringify([start, query]))
+  const scheduledLimit = pageSize + extra('scheduled')
+  const undatedLimit = pageSize + extra('undated')
+  const scheduled = useMemo(
+    () =>
+      items
+        .flatMap((o) => {
+          if (!o.date) return []
+          const offset = distance(start, o.date)
+          const end = offset + occupiedDays(o)
+          return end > 0 && offset < 14
+            ? [
+                {
+                  o,
+                  from: Math.max(0, offset),
+                  to: Math.min(14, end),
+                  first: o.date,
+                  last: sumDays(o.date, occupiedDays(o) - 1),
+                },
+              ]
+            : []
+        })
+        .sort((a, b) => a.first.localeCompare(b.first) || (a.o.start ?? -1) - (b.o.start ?? -1)),
+    [items, start],
+  )
+  const unscheduled = useMemo(() => items.filter((o) => !o.date), [items])
+  const persist = useRef(change)
+  const timer = useRef(0)
+  useLayoutEffect(() => {
+    persist.current = change
+  })
+  useLayoutEffect(() => {
+    if (scroll.current) scroll.current.scrollLeft = view.timelineLeft || 0
+    return () => clearTimeout(timer.current)
+  }, [scroll])
+  function move(day: Day) {
+    clearTimeout(timer.current)
+    change({ timelineStart: timelineDay(day), timelineLeft: scroll.current?.scrollLeft || 0 })
+  }
+  const dates = new Map<Day, string>()
+  function short(d: Day) {
+    if (!dates.has(d)) dates.set(d, format(d, { month: 'short', day: 'numeric' }))
+    return dates.get(d)
+  }
+  return (
+    <div className="timeline">
+      <div className="timeline-controls">
+        <IconButton
+          label={t('Previous two weeks', 'Предыдущие две недели')}
+          disabled={start <= firstTimelineDay}
+          onClick={() => move(sumDays(start, -14))}
+        >
+          <ChevronLeft />
+        </IconButton>
+        <button className="secondary" onClick={() => move(sumDays(today(), -2))}>
+          {t('Today', 'Сегодня')}
+        </button>
+        <IconButton
+          label={t('Next two weeks', 'Следующие две недели')}
+          disabled={start >= lastTimelineDay}
+          onClick={() => move(sumDays(start, 14))}
+        >
+          <ChevronRight />
+        </IconButton>
+        <b aria-live="polite">
+          {short(start)} – {format(days[13], { month: 'short', day: 'numeric', year: 'numeric' })}
+        </b>
+      </div>
+      <div
+        className="time-scroll"
+        ref={scroll}
+        onScroll={(e) => {
+          const left = Math.round(Math.max(0, e.currentTarget.scrollLeft))
+          clearTimeout(timer.current)
+          if (left !== (view.timelineLeft || 0))
+            timer.current = window.setTimeout(
+              () => persist.current({ timelineLeft: left, timelineStart: start }),
+              180,
+            )
+        }}
+      >
+        <div className="time-axis">
+          <strong>{t('Task', 'Задача')}</strong>
+          {days.map((d) => (
+            <button
+              key={d}
+              title={short(d)}
+              aria-current={d === now ? 'date' : undefined}
+              onClick={() => choose(d)}
+            >
+              {format(d, { weekday: 'short' })}
+              <b>{+d.slice(8)}</b>
+            </button>
+          ))}
+        </div>
+        {scheduled.slice(0, scheduledLimit).map(({ o, from, to, first, last }) => (
+          <div key={o.key} className={'time-row' + (selected.has(o.key) ? ' marked' : '')}>
+            <button
+              className="time-name"
+              title={o.title}
+              aria-pressed={selected.has(o.key)}
+              onClick={() => open(o)}
+            >
+              <span className="ellipsis">{o.title}</span>
+            </button>
+            {days.map((d, i) => (
+              <i key={d} style={{ gridColumn: i + 2 }} className={d === now ? 'now' : ''} />
+            ))}
+            <button
+              className="time-bar"
+              title={o.title + ' · ' + short(first) + (last === first ? '' : ' – ' + short(last))}
+              aria-label={o.title}
+              aria-pressed={selected.has(o.key)}
+              style={{ gridColumn: from + 2 + ' / ' + (to + 2) }}
+              onClick={() => open(o)}
+            >
+              <span className="ellipsis">{o.start == null ? o.title : clock(o.start)}</span>
+            </button>
+          </div>
+        ))}
+        <ShowMore count={scheduledLimit} total={scheduled.length} onClick={() => more('scheduled')} />
+        {!scheduled.length && (
+          <p className="hint">
+            {t('No entries in these two weeks.', 'На эти две недели пока ничего не запланировано.')}
+          </p>
+        )}
+      </div>
+      {unscheduled.length > 0 && (
+        <div className="time-unscheduled">
+          <strong>{t('No date', 'Без даты')}</strong>
+          {unscheduled.slice(0, undatedLimit).map((o) => (
+            <button
+              key={o.key}
+              className="side-btn"
+              aria-pressed={selected.has(o.key)}
+              onClick={() => open(o)}
+            >
+              {o.title}
+            </button>
+          ))}
+          <ShowMore count={undatedLimit} total={unscheduled.length} onClick={() => more('undated')} />
+        </div>
+      )}
+    </div>
+  )
+}
+
+// Browsers that turn Shift + wheel into a horizontal gesture already handle it.
+// Only translate the remaining vertical form, while the board can still move.
+function boardScroll(this: HTMLDivElement, e: WheelEvent) {
+  if (
+    e.defaultPrevented ||
+    !e.cancelable ||
+    !e.shiftKey ||
+    e.altKey ||
+    e.metaKey ||
+    e.ctrlKey ||
+    e.deltaX ||
+    !e.deltaY
+  )
+    return
+  if (
+    e.target instanceof HTMLElement &&
+    (e.target.isContentEditable ||
+      e.target.closest('input,textarea,select,[popover],[role="dialog"],[role="menu"]'))
+  )
+    return
+  if (this.scrollWidth <= this.clientWidth) return
+  const style = getComputedStyle(this)
+  const unit =
+    e.deltaMode === 1
+      ? parseFloat(style.lineHeight) || parseFloat(style.fontSize) || 16
+      : e.deltaMode === 2
+        ? this.clientWidth
+        : 1
+  const left = this.scrollLeft
+  this.scrollLeft += e.deltaY * unit
+  if (this.scrollLeft !== left) e.preventDefault()
+}
+type DragSource =
+  | { type: 'section'; id: string }
+  | { type: 'card'; id: string; nested: boolean; list: string; section?: string }
+type DropTarget = { mark: string; before?: string }
+type Draft = { title: string; notes: string }
+type SectionDialog = { before?: string; edit?: Section; position?: number }
+export default function Lists({ data, actions: a, initialQuery, reset }: Props) {
+  const { t, ru, when } = useText()
+  const prefs = data.settings[0]
+  const list = data.lists.find((l) => l.id === prefs.selectedList && !l.archived)
+  const folder =
+    !list &&
+    prefs.selectedFolder &&
+    data.lists.some((l) => !l.archived && l.folder === prefs.selectedFolder)
+      ? prefs.selectedFolder
+      : undefined
+  const smart = list || folder ? 'all' : prefs.smart || 'all'
+  const key = list ? 'list:' + list.id : folder ? 'folder:' + folder : 'smart:' + smart
+  const view =
+    (list
+      ? list.view
+      : (prefs.listViews?.[key] ?? (smart === 'all' && !folder ? prefs.listView : undefined))) ||
+    defaultView
+  const mode = view.mode || 'list',
+    board = mode === 'board'
+  const custom = view.sort === 'manual' || (!view.sort && smart !== 'today')
+  const sections = !view.group || view.group === 'section'
+  const heading = list?.title || folder || t(...smartLabels[smart])
+  const [settings, setSettings] = useState(false)
+  const [section, setSection] = useState<SectionDialog | null>(null)
+  const [name, setName] = useState('')
+  const [query, setQuery] = useState(initialQuery)
+  const fold = useMemo(() => new Set(view.folded || []), [view.folded])
+  const [picked, pick] = useState(new Set<string>())
+  const [recent, setRecent] = useState(new Map<string, Occurrence>())
+  const [editing, setEditing] = useState(false)
+  const [drafts, setDrafts] = useState<Record<string, Draft>>({})
+  const [input, setInput] = useState<string | null>(null)
+  const [drop, setDrop] = useState('')
+  const drag = useRef<DragSource | null>(null)
+  const timelineScroll = useRef<HTMLDivElement>(null)
+  const vertical = useRef(new Map<string, number>())
+  const scroller = useRef<HTMLDivElement>(null)
+  const scroll = useRef(new Map<string, [number, number]>())
+  const single = useRef(0)
+  const filter = useRef<HTMLInputElement>(null)
+  const activeLists = useMemo(
+    () => data.lists.filter((l) => !l.archived && (!folder || l.folder === folder)),
+    [data.lists, folder],
+  )
+  const titleIndex = useMemo(() => new Map(activeLists.map((l) => [l.id, l])), [activeLists])
+  const generated = useMemo(() => {
+    const items = catalogue(data, smart)
+    if (!recent.size) return items
+    const tasks = new Map(data.tasks.map((task) => [task.id, task]))
+    const held = new Map<string, Occurrence>()
+    // A just-completed entry can be reopened until the user leaves this scope.
+    // Reload its status from the current snapshot so undo, other windows and
+    // removed occurrences all take precedence over this local display state.
+    for (const entry of recent.values()) {
+      const task = tasks.get(entry.id)
+      if (!task || task.list !== entry.list || (entry.original && task.skip[entry.original] === null))
+        continue
+      const current = occurrence(task, task.rule ? entry.original : task.date)
+      if (current.done) held.set(current.key, current)
+    }
+    const ids = new Set([...held.values()].map((item) => item.id))
+    return [
+      ...items.filter((item) => !held.has(item.key) && !(smart === 'all' && ids.has(item.id))),
+      ...held.values(),
+    ]
+  }, [data.tasks, data.lists, smart, recent])
+  const needle = searchKey(query.startsWith('#') ? query.slice(1) : query)
+  const rows = useMemo(
+    () =>
+      generated.filter(
+        (o) =>
+          (!list || o.list === list.id) &&
+          titleIndex.has(o.list) &&
+          (view.completed ||
+            smart === 'completed' ||
+            smart === 'abandoned' ||
+            !closed(o) ||
+            recent.has(o.key)) &&
+          (!query ||
+            (query.startsWith('#')
+              ? o.tags.some((tag) => searchKey(tag) === needle)
+              : query.startsWith('folder:')
+                ? titleIndex.get(o.list)?.folder === query.slice(7)
+                : searchable(o).includes(needle))),
+      ),
+    [generated, list, view.completed, smart, query, needle, titleIndex, recent],
+  )
+  const columns = useMemo(
+    () => (mode === 'timeline' ? [] : columnsFor(data, rows, list, view, ru, today(), folder)),
+    [data.tasks, data.lists, rows, list, view, mode, ru, folder],
+  )
+  const selected = useMemo(
+    () => (picked.size ? rows.filter((o) => picked.has(o.key)) : []),
+    [rows, picked],
+  )
+  const shown = useMemo(() => {
+    if (query && columns.length > pageSize) return columns.filter((c) => c.items.length)
+    return board ? columns : columns.filter((c) => c.items.length || (!!list && sections))
+  }, [board, columns, list, sections, query])
+  const lineKey = JSON.stringify([key, mode, view.group || 'section'])
+  const { extra, more } = useBatches(
+    JSON.stringify([lineKey, query, view.sort, view.descending, view.completed]),
+  )
+  const groupLimit = pageSize + extra('groups')
+  const listLimit = pageSize + extra('list')
+  const sectionIndex = useMemo(
+    () => new Map(list?.sections?.map((section) => [section.id, section])),
+    [list?.sections],
+  )
+  const { groups, total, boardLimit } = useMemo(() => {
+    let total = 0
+    const groups = shown.slice(0, groupLimit).map((c) => {
+      const token = foldKey(c)
+      const collapsed = fold.has(token)
+      const tree = collapsed ? [] : hierarchy(c.items, !c.items.some((item) => item.parent))
+      const visible: Array<{ o: Occurrence; depth: number; hasChildren: boolean }> = []
+      let hiddenDepth = Infinity
+      for (let index = 0; index < tree.length; index++) {
+        const { o, depth } = tree[index]
+        if (depth > hiddenDepth) continue
+        const hasChildren = (tree[index + 1]?.depth ?? -1) > depth
+        hiddenDepth = hasChildren && fold.size && fold.has(foldKey(c, o.key)) ? depth : Infinity
+        visible.push({ o, depth, hasChildren })
+      }
+      const count =
+        view.completed || smart === 'completed' || smart === 'abandoned'
+          ? c.items.length
+          : c.items.reduce((n, o) => (closed(o) ? n : n + 1), 0)
+      const offset = total
+      total += visible.length
+      return { c, token, collapsed, count, visible, offset }
+    })
+    // Cap a wide board as well. Loading extra groups should never take
+    // previously mounted cards away from the earlier columns.
+    const occupied = shown.reduce((n, c) => (c.items.length ? n + 1 : n), 0)
+    const boardLimit =
+      rows.length <= pageSize || occupied <= 3
+        ? pageSize
+        : Math.max(1, Math.floor((3 * pageSize) / occupied))
+    return { groups, total, boardLimit }
+  }, [shown, fold, view.group, view.completed, smart, groupLimit, rows.length])
+  function saveView(patch: ListOptions) {
+    const changed = {
+      ...view,
+      ...(timelineScroll.current && patch.mode
+        ? { timelineLeft: Math.max(0, Math.round(timelineScroll.current.scrollLeft)) }
+        : {}),
+      ...patch,
+    }
+    a.update(
+      list
+        ? replaceList(data, { ...list, view: changed })
+        : { ...data, settings: [{ ...prefs, listViews: { ...prefs.listViews, [key]: changed } }] },
+    )
+  }
+  function toggleFold(token: string) {
+    const next = new Set(fold)
+    if (next.has(token)) next.delete(token)
+    else next.add(token)
+    saveView({ folded: [...next] })
+  }
+  function foldKey(c: Column, task?: string) {
+    return JSON.stringify([view.group || 'section', c.id, task])
+  }
+  function draftKey(c?: Column) {
+    return JSON.stringify([key, view.group || 'section', c?.id])
+  }
+  useEffect(() => {
+    pick((previous) => (previous.size ? new Set() : previous))
+    setRecent((previous) => (previous.size ? new Map() : previous))
+    setEditing(false)
+    setInput(null)
+    setQuery(initialQuery)
+    setSection(null)
+    setSettings(false)
+  }, [key, reset])
+  useLayoutEffect(() => {
+    const target = scroller.current
+    if (!target) return
+    const saved = scroll.current.get(lineKey) || [0, 0]
+    target.scrollTop = saved[0]
+    target.scrollLeft = saved[1]
+    if (board) target.addEventListener('wheel', boardScroll, { passive: false })
+    return () => {
+      scroll.current.set(lineKey, [target.scrollTop, target.scrollLeft])
+      target.removeEventListener('wheel', boardScroll)
+      clearTimeout(single.current)
+    }
+  }, [lineKey, board])
+  useLayoutEffect(() => {
+    if (!board) return
+    for (const element of scroller.current?.querySelectorAll<HTMLElement>('.card-stream[data-column]') ||
+      []) {
+      const value = vertical.current.get(lineKey + element.dataset.column)
+      if (value !== undefined) element.scrollTop = value
+    }
+  }, [lineKey, board, fold])
+  useEffect(() => {
+    const handle = (e: KeyboardEvent) => {
+      if (e.isComposing || document.querySelector('dialog[open]')) return
+      if (e.key === 'Escape' && e.target instanceof HTMLElement && e.target.closest('.list-capture'))
+        return
+      if (e.key === 'Escape') {
+        if (editing || picked.size) {
+          setEditing(false)
+          pick(new Set())
+        } else if (query) setQuery('')
+        else return
+        e.preventDefault()
+      }
+      if (e.target instanceof HTMLElement && e.target.closest('input,textarea,select')) return
+      if (e.code === 'KeyA' && (e.ctrlKey || e.metaKey)) {
+        e.preventDefault()
+        setEditing(true)
+        pick(new Set(rows.map((o) => o.key)))
+      }
+    }
+    window.addEventListener('keydown', handle, true)
+    return () => window.removeEventListener('keydown', handle, true)
+  })
+  function complete(item: Occurrence) {
+    const held = new Map(recent)
+    if (closed(item)) held.delete(item.key)
+    else held.set(item.key, item)
+    setRecent(held)
+    a.complete(item)
+  }
+  function toggle(key: string) {
+    const next = new Set(picked)
+    if (next.has(key)) next.delete(key)
+    else next.add(key)
+    pick(next)
+  }
+  function showSection(opts: SectionDialog) {
+    setName(opts.edit?.title || '')
+    setSection(opts)
+  }
+  const staleSection = section?.edit && sectionIndex.get(section.edit.id)?.title !== section.edit.title
+  function save() {
+    if (!name.trim() || !section || !list || staleSection) return
+    const changed = saveSection(
+      list,
+      { id: section.edit?.id || id(), title: name.trim() },
+      section.before,
+    )
+    if (section.edit && section.position !== undefined) {
+      const sections = changed.sections.slice()
+      const current = sections.findIndex((item) => item.id === section.edit?.id)
+      const item = sections.splice(current, 1)[0]
+      sections.splice(section.position, 0, item)
+      changed.sections = sections
+    }
+    a.commit(replaceList(data, changed), t('Section saved', 'Секция сохранена'))
+    setSection(null)
+  }
+  const editingSections = list && sections
+  function initial(c?: Column): Partial<Task> {
+    const listId = list?.id || c?.list || activeLists[0].id
+    const patch: Partial<Task> = { list: listId }
+    if (!c && query.startsWith('#') && query.slice(1).trim()) patch.tags = [query.slice(1).trim()]
+    if (c) {
+      if (sections && c.section) patch.section = c.section
+      if (view.group === 'priority') patch.priority = +c.id
+      if (view.group === 'tag' && c.id) patch.tags = [c.id]
+      if (view.group === 'date' && ['1', '2', '3', '4'].includes(c.id))
+        patch.date = sumDays(today(), c.id === '4' ? 8 : +c.id - 1)
+    }
+    if (!list && ['today', 'tomorrow', 'week'].includes(smart))
+      patch.date = sumDays(today(), smart === 'tomorrow' ? 1 : 0)
+    return patch
+  }
+  function capture(c?: Column) {
+    const which = draftKey(c)
+    if (view.input === false && input !== which) return null
+    const draft = drafts[which] || { title: '', notes: '' }
+    const set = (v: Partial<Draft>) => setDrafts((d) => ({ ...d, [which]: { ...draft, ...v } }))
+    const expanded = board && (input === which || !!draft.notes)
+    function cancel() {
+      set({ title: '', notes: '' })
+      setInput(null)
+    }
+    return (
+      <form
+        data-draft={which}
+        className={'capture list-capture' + (expanded ? ' expanded' : '')}
+        onKeyDown={(e) => {
+          if (e.nativeEvent.isComposing) return
+          if (e.key === 'Escape') {
+            e.preventDefault()
+            e.stopPropagation()
+            ;(e.target as HTMLElement).blur()
+            cancel()
+          }
+          if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+            e.preventDefault()
+            e.stopPropagation()
+            if (!e.repeat) e.currentTarget.requestSubmit()
+          }
+        }}
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (!draft.title.trim()) return
+          const init = initial(c)
+          a.capture({
+            ...newTask(init.list!, null, null, draft.title.trim(), prefs.layer || 1),
+            ...init,
+            notes: draft.notes,
+          })
+          set({ title: '', notes: '' })
+          setQuery('')
+          if (board || view.input === false) {
+            if (
+              document.activeElement instanceof HTMLElement &&
+              e.currentTarget.contains(document.activeElement)
+            )
+              document.activeElement.blur()
+            setInput(null)
+          } else e.currentTarget.querySelector('input')?.focus()
+        }}
+      >
+        <Plus size={16} />
+        <input
+          maxLength={500}
+          aria-label={c ? t('Add to ', 'Добавить в ') + c.title : t('Quick add', 'Быстрая задача')}
+          placeholder={t('Add a task', 'Добавить задачу')}
+          value={draft.title}
+          onFocus={() => setInput(which)}
+          onChange={(e) => set({ title: e.target.value })}
+        />
+        {!expanded && (
+          <button
+            className="icon"
+            aria-label={t('Save task', 'Сохранить задачу')}
+            disabled={!draft.title.trim()}
+          >
+            <Check />
+          </button>
+        )}
+        {expanded && (
+          <>
+            <textarea
+              rows={2}
+              maxLength={100000}
+              aria-label={t('Description', 'Описание')}
+              placeholder={t('Description', 'Описание')}
+              value={draft.notes}
+              onFocus={() => setInput(which)}
+              onChange={(e) => set({ notes: e.target.value })}
+            />
+            <div className="draft-actions">
+              <button type="button" className="plain" onClick={cancel}>
+                {t('Cancel task', 'Отменить ввод')}
+              </button>
+              <button
+                type="submit"
+                className="primary"
+                aria-label={t('Save task', 'Сохранить задачу')}
+                disabled={!draft.title.trim()}
+              >
+                {t('Add', 'Добавить')}
+              </button>
+            </div>
+          </>
+        )}
+      </form>
+    )
+  }
+  function makeInput(c: Column) {
+    const which = draftKey(c)
+    setInput(which)
+    requestAnimationFrame(() => {
+      for (const form of scroller.current?.querySelectorAll<HTMLFormElement>('.list-capture') || []) {
+        if (form.dataset.draft === which) {
+          form.querySelector('input')?.focus()
+          break
+        }
+      }
+    })
+  }
+  function stopDrag() {
+    drag.current = null
+    setDrop('')
+  }
+  function destination(e: DragEvent<HTMLElement>, c: Column): DropTarget | undefined {
+    const source = drag.current
+    if (!source || e.altKey || !sections) return
+    if (source.type === 'section') {
+      if (!editingSections || !c.section || source.id === c.section) return
+      const rect = e.currentTarget.getBoundingClientRect()
+      const after = board
+        ? e.clientX >= rect.left + rect.width / 2
+        : e.clientY >= rect.top + rect.height / 2
+      const all = list.sections || []
+      const anchor = all.findIndex((section) => section.id === c.section)
+      return {
+        mark: (after ? 'right:' : 'left:') + c.id,
+        before: after ? all[anchor + 1]?.id : c.section,
+      }
+    }
+    if (!c.list) return
+    const same = source.list === c.list && source.section === c.section
+    if (same && (source.nested || !custom)) return
+    const target = e.target instanceof Element ? e.target.closest<HTMLElement>('.list-card') : null
+    if (!custom || !target) return { mark: 'col:' + c.id }
+    // Children travel with their parent. Never leave a root drop point between them.
+    let top = target
+    while (top.dataset.depth !== '0' && top.previousElementSibling instanceof HTMLElement)
+      top = top.previousElementSibling
+    if (top.dataset.id === source.id) return
+    const rect = top.getBoundingClientRect()
+    if (e.clientY < rect.top + rect.height / 2)
+      return { mark: 'before:' + top.dataset.key, before: top.dataset.id }
+    let end = top
+    while (
+      end.nextElementSibling instanceof HTMLElement &&
+      end.nextElementSibling.classList.contains('list-card') &&
+      end.nextElementSibling.dataset.depth !== '0'
+    )
+      end = end.nextElementSibling
+    const next = end.nextElementSibling as HTMLElement | null
+    return {
+      mark: 'after:' + end.dataset.key,
+      before: next?.dataset.id ?? end.parentElement?.dataset.nextId,
+    }
+  }
+  function dropAt(e: DragEvent<HTMLElement>, c: Column) {
+    const source = drag.current
+    const target = destination(e, c)
+    stopDrag()
+    if (!target || !source) return
+    e.preventDefault()
+    e.stopPropagation()
+    if (source.type === 'section') {
+      const section = sectionIndex.get(source.id)
+      if (
+        !section ||
+        !list ||
+        target.before === section.id ||
+        e.dataTransfer.getData(columnsMime) !== source.id
+      )
+        return
+      const sections = reorder(list.sections || [], section, target.before)
+      a.commit(
+        replaceList(data, { ...list, sections }),
+        t('Sections reordered', 'Порядок секций изменён'),
+      )
+      return
+    }
+    if (!c.list || e.dataTransfer.getData(cardsMime) !== source.id) return
+    const items = selected.some((x) => x.id === source.id)
+      ? selected.filter((o) => !o.recurring).map((o) => o.id)
+      : [source.id]
+    const next = transfer(data, items, c.list, c.section, target.before, !custom)
+    if (next !== data) a.commit(next, t('Task moved', 'Задача перенесена'))
+    pick(new Set())
+  }
+  function allow(e: DragEvent<HTMLElement>, column: Column) {
+    const target = destination(e, column)
+    if (!target) {
+      setDrop('')
+      return
+    }
+    e.preventDefault()
+    e.stopPropagation()
+    e.dataTransfer.dropEffect = 'move'
+    setDrop(target.mark)
+  }
+  const dates = new Map<Day, string>()
+  function dayLabel(day: Day) {
+    if (!dates.has(day)) dates.set(day, when(day))
+    return dates.get(day)
+  }
+  function card(o: Occurrence, depth: number, hasChildren: boolean, token: string) {
+    const l = titleIndex.get(o.list)
+    const details = view.details !== false
+    const checked = picked.has(o.key)
+    const title = o.title
+    return (
+      <article
+        key={o.key}
+        data-key={o.key}
+        data-id={o.id}
+        data-depth={depth}
+        className={
+          'list-card' +
+          (closed(o) ? ' finished' : '') +
+          (checked ? ' marked' : '') +
+          (drop === 'before:' + o.key ? ' insert' : drop === 'after:' + o.key ? ' insert-after' : '')
+        }
+        style={{ marginInlineStart: Math.min(depth, 5) * 14 }}
+        draggable
+        onDragStart={(e) => {
+          if (e.altKey || (e.target as HTMLElement).closest('.tick,.icon,input,textarea')) {
+            e.preventDefault()
+            return
+          }
+          drag.current = null
+          e.dataTransfer.effectAllowed = 'move'
+          e.dataTransfer.setData('application/x-mellorin', o.id)
+          e.dataTransfer.setData('application/x-mellorin-key', o.key)
+          if (sections && !o.recurring) {
+            drag.current = {
+              type: 'card',
+              id: o.id,
+              nested: depth > 0,
+              list: o.list,
+              section: o.section,
+            }
+            e.dataTransfer.setData(cardsMime, o.id)
+          }
+        }}
+        onDragEnd={stopDrag}
+        onContextMenu={(e) => {
+          e.preventDefault()
+          a.menu(o, e.clientX, e.clientY)
+        }}
+      >
+        {hasChildren && (
+          <IconButton
+            className="fold-children"
+            label={
+              (fold.has(token)
+                ? t('Expand subtasks of ', 'Раскрыть подзадачи · ')
+                : t('Collapse subtasks of ', 'Свернуть подзадачи · ')) + title
+            }
+            aria-expanded={!fold.has(token)}
+            onClick={() => toggleFold(token)}
+          >
+            {fold.has(token) ? <ChevronRight /> : <ChevronDown />}
+          </IconButton>
+        )}
+        {editing ? (
+          <input
+            type="checkbox"
+            checked={checked}
+            aria-label={t('Select ', 'Выбрать ') + title}
+            onChange={() => toggle(o.key)}
+          />
+        ) : o.kind === 'task' ? (
+          <button
+            className={'tick' + (closed(o) ? ' done' : '')}
+            aria-label={
+              (closed(o) ? t('Reopen ', 'Открыть снова ') : t('Complete ', 'Завершить ')) + title
+            }
+            aria-pressed={closed(o)}
+            onClick={() => complete(o)}
+          >
+            {o.done ? <Check /> : o.abandoned ? <X /> : null}
+          </button>
+        ) : o.kind === 'note' ? (
+          <FileText size={16} />
+        ) : (
+          <CalendarDays size={16} />
+        )}
+        <button
+          className="card-title"
+          aria-label={title}
+          onClick={(e) => {
+            if (editing || e.ctrlKey || e.metaKey || e.shiftKey) {
+              setEditing(true)
+              toggle(o.key)
+              return
+            }
+            clearTimeout(single.current)
+            if (e.detail === 0) a.open(o)
+            else if (e.detail === 1) single.current = window.setTimeout(() => a.open(o), 235)
+          }}
+          onDoubleClick={() => {
+            clearTimeout(single.current)
+            if (!editing) a.inspect(o)
+          }}
+        >
+          <span className="card-line">{title}</span>
+          {details && o.notes && <span className="card-notes">{o.notes}</span>}
+          {details && (
+            <span className="card-meta">
+              {!list && l && (
+                <span>
+                  <MarkSample mark={l.mark} /> {l.title}
+                </span>
+              )}
+              {!!o.date && (
+                <span>
+                  {dayLabel(o.date)} {o.start !== null ? clock(o.start) : ''}
+                </span>
+              )}
+              {o.recurring && <span>↻</span>}
+              {o.checks.length > 0 && (
+                <span>
+                  ✓ {o.checks.filter((c) => c.done).length}/{o.checks.length}
+                </span>
+              )}
+              {o.tags.map((tag) => (
+                <span key={tag}>#{tag}</span>
+              ))}
+              {!!o.priority && <b>{'!'.repeat(o.priority)}</b>}
+            </span>
+          )}
+        </button>
+        <IconButton
+          className="card-more"
+          label={t('Actions for ', 'Действия · ') + title}
+          onClick={(e) => {
+            const b = e.currentTarget.getBoundingClientRect()
+            a.menu(o, b.left, b.bottom)
+          }}
+        >
+          <Ellipsis />
+        </IconButton>
+      </article>
+    )
+  }
+  function column({ c, token, collapsed, count, visible, offset }: (typeof groups)[number], n: number) {
+    const limit = board ? boardLimit + extra('column:' + c.id) : Math.max(0, listLimit - offset)
+    if (!limit && visible.length) return null
+    const section = c.section ? sectionIndex.get(c.section) : undefined
+    const cards = visible
+      .slice(0, limit)
+      .map(({ o, depth, hasChildren }) => card(o, depth, hasChildren, foldKey(c, o.key)))
+    // Dropping below the last mounted card must insert before the next
+    // unmounted root, even if the page boundary splits a subtree.
+    let next = limit
+    while (next < visible.length && visible[next].depth > 0) next++
+    const showHeading = board || !list || !sections || !!list.sections?.length
+    const acceptsInput =
+      sections ||
+      view.group === 'none' ||
+      view.group === 'tag' ||
+      view.group === 'priority' ||
+      (view.group === 'date' && ['1', '2', '3', '4', '9'].includes(c.id)) ||
+      (view.group === 'created' && c.id === '0')
+    return (
+      <section
+        className={
+          'list-group' +
+          (drop === 'col:' + c.id
+            ? ' dropping'
+            : drop === 'left:' + c.id
+              ? ' drop-left'
+              : drop === 'right:' + c.id
+                ? ' drop-right'
+                : '')
+        }
+        key={c.id}
+        aria-label={c.title}
+        onDragOver={(e) => allow(e, c)}
+        onDrop={(e) => dropAt(e, c)}
+        onDragLeave={(e) => {
+          if (!(e.relatedTarget instanceof Node) || !e.currentTarget.contains(e.relatedTarget))
+            setDrop('')
+        }}
+      >
+        {showHeading && (
+          <header
+            className="column-heading"
+            draggable={!!(editingSections && section)}
+            onDragStart={(e) => {
+              if (!section || e.altKey || (e.target as HTMLElement).closest('button,input,textarea')) {
+                e.preventDefault()
+                return
+              }
+              drag.current = { type: 'section', id: section.id }
+              e.dataTransfer.setData(columnsMime, section.id)
+              e.dataTransfer.effectAllowed = 'move'
+            }}
+            onDragEnd={stopDrag}
+          >
+            {editingSections && !!section && <GripVertical size={13} />}
+            <IconButton
+              label={t('Collapse or expand ', 'Свернуть или раскрыть ') + c.title}
+              aria-expanded={!collapsed}
+              onClick={() => toggleFold(token)}
+            >
+              {collapsed ? <ChevronRight /> : <ChevronDown />}
+            </IconButton>
+            <strong
+              className="ellipsis"
+              title={c.title}
+              onDoubleClick={() => {
+                if (section) showSection({ edit: section })
+              }}
+            >
+              {c.title}
+            </strong>
+            <small>{count}</small>
+            <span className="spacer" />
+            {editingSections && section && (
+              <IconButton
+                label={t('Edit section ', 'Изменить секцию ') + c.title}
+                onClick={() => showSection({ edit: section })}
+              >
+                <Ellipsis />
+              </IconButton>
+            )}
+            {acceptsInput && (
+              <IconButton
+                label={t('New task in ', 'Новая задача · ') + c.title}
+                onClick={() => {
+                  if (collapsed) toggleFold(token)
+                  makeInput(c)
+                }}
+              >
+                <Plus />
+              </IconButton>
+            )}
+          </header>
+        )}
+        {board && editingSections && n > 0 && (
+          <IconButton
+            className="insert-section"
+            label={t('Insert before ', 'Вставить перед ') + c.title}
+            onClick={() => showSection({ before: c.id })}
+          >
+            <Plus />
+          </IconButton>
+        )}
+        {!collapsed && (
+          <>
+            {acceptsInput && (board || input === draftKey(c)) && capture(c)}
+            <div
+              className="card-stream"
+              data-column={c.id}
+              data-next-id={visible[next]?.o.id}
+              onScroll={(e) => {
+                if (board) vertical.current.set(lineKey + c.id, e.currentTarget.scrollTop)
+              }}
+            >
+              {cards}
+              {board && (
+                <ShowMore count={limit} total={visible.length} onClick={() => more('column:' + c.id)} />
+              )}
+              {!visible.length && <p className="hint">{t('No entries', 'Нет записей')}</p>}
+            </div>
+          </>
+        )}
+      </section>
+    )
+  }
+  return (
+    <main className="list-workspace">
+      <header className="toolbar ws-toolbar">
+        <IconButton label={t('Toggle sidebar', 'Боковая панель')} onClick={a.toggleSide}>
+          <PanelLeft />
+        </IconButton>
+        <h1 className="ellipsis" title={heading}>
+          {heading}
+        </h1>
+        <span className="spacer" />
+        <div className="extras">
+          <IconButton label={t('Undo', 'Отменить действие')} onClick={a.undo}>
+            <Undo2 />
+          </IconButton>
+          <IconButton label={t('Redo', 'Повторить действие')} onClick={a.redo}>
+            <Redo2 />
+          </IconButton>
+        </div>
+        <IconButton label={t('Search', 'Поиск')} onClick={a.find}>
+          <Search />
+        </IconButton>
+        {list && (
+          <IconButton label={t('Arrange this list', 'Разобрать список')} onClick={() => a.arrange(list)}>
+            <PanelRight />
+          </IconButton>
+        )}
+        <button
+          className="primary add-main"
+          aria-label={t('Create', 'Создать')}
+          onClick={() => a.quickCreate(initial())}
+        >
+          <Plus />
+          <span>{t('Create', 'Создать')}</span>
+        </button>
+      </header>
+      <div className="list-tools">
+        <div className="segmented" aria-label={t('View', 'Представление')}>
+          {modes.map((m, i) => {
+            const label = [t('List', 'Список'), t('Board', 'Доска'), t('Timeline', 'Шкала времени')][i]
+            const Icon = [ListIcon, Columns3, GanttChart][i]
+            return (
+              <button
+                key={m}
+                title={label}
+                aria-label={label}
+                aria-pressed={mode === m}
+                className={mode === m ? 'on' : ''}
+                onClick={() => saveView({ mode: m })}
+              >
+                <Icon />
+                <span>{label}</span>
+              </button>
+            )
+          })}
+        </div>
+        <div className="field-search list-find">
+          <Search />
+          <input
+            ref={filter}
+            value={query}
+            aria-label={t('Filter tasks', 'Фильтр по тексту')}
+            placeholder={t('Filter tasks', 'Найти в списке')}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+          {query && (
+            <IconButton label={t('Clear filter', 'Снять фильтр')} onClick={() => setQuery('')}>
+              <X />
+            </IconButton>
+          )}
+        </div>
+        <span className="spacer" />
+        <IconButton
+          label={t('Group and sort', 'Группировка и сортировка')}
+          onClick={() => setSettings(true)}
+        >
+          <ArrowDownUp />
+        </IconButton>
+        {editingSections && mode !== 'timeline' && (
+          <IconButton
+            label={t('Add section', 'Добавить секцию')}
+            onClick={() => showSection({ before: list.sections?.[0]?.id })}
+          >
+            <Plus />
+          </IconButton>
+        )}
+        <button
+          className={editing ? 'primary' : 'secondary'}
+          aria-pressed={editing}
+          onClick={() => {
+            setEditing(!editing)
+            pick(new Set())
+          }}
+        >
+          {editing ? t('Done', 'Готово') : t('Select', 'Выбрать')}
+        </button>
+      </div>
+      {editing && (
+        <div className="selection-strip">
+          <button
+            className="plain"
+            onClick={() => pick(new Set(selected.length === rows.length ? [] : rows.map((o) => o.key)))}
+          >
+            {t('Select all', 'Выбрать всё')}
+          </button>
+          <span>
+            {selected.length} / {rows.length}
+          </span>
+          <button className="primary" disabled={!selected.length} onClick={() => a.bulk(selected)}>
+            {t('Edit selected', 'Изменить выбранные')}
+          </button>
+        </div>
+      )}
+      {!board && mode !== 'timeline' && capture()}
+      <div
+        className={'list-scroll ' + mode}
+        ref={scroller}
+        style={{ '--column-size': (view.width || 272) + 'px' } as React.CSSProperties}
+      >
+        {mode === 'timeline' ? (
+          <Timeline
+            key={key}
+            items={rows}
+            query={query}
+            open={(o) => (editing ? toggle(o.key) : a.open(o))}
+            choose={a.selectDate}
+            selected={picked}
+            view={view}
+            change={saveView}
+            scroll={timelineScroll}
+          />
+        ) : (
+          <>
+            {groups.map(column)}
+            {!board && <ShowMore count={listLimit} total={total} onClick={() => more('list')} />}
+            <ShowMore groups count={groupLimit} total={shown.length} onClick={() => more('groups')} />
+            {editingSections && (
+              <button className="plain new-section" onClick={() => showSection({})}>
+                <Plus />
+                {t('Add section at end', 'Добавить секцию в конце')}
+              </button>
+            )}
+            {!shown.length && (
+              <p className="hint list-empty">
+                {query
+                  ? t('No matches', 'Ничего не найдено')
+                  : t('This list is empty.', 'Пока нет задач.')}
+              </p>
+            )}
+          </>
+        )}
+      </div>
+      {settings && (
+        <ViewSettings
+          view={view}
+          chronological={smart === 'today'}
+          editing={!!list}
+          edit={() => {
+            setSettings(false)
+            a.editList(list)
+          }}
+          change={saveView}
+          close={() => setSettings(false)}
+        />
+      )}
+      {section && list && (
+        <Sheet
+          title={section.edit ? t('Edit section', 'Изменить секцию') : t('New section', 'Новая секция')}
+          close={() => setSection(null)}
+          small
+        >
+          <form
+            className="editor-controls"
+            onSubmit={(e) => {
+              e.preventDefault()
+              save()
+            }}
+          >
+            <div className="dialog-content">
+              <label>
+                {t('Section name', 'Название секции')}
+                <input
+                  data-focus
+                  required
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  maxLength={160}
+                />
+              </label>
+              {staleSection && (
+                <p role="alert" className="warning">
+                  {t(
+                    'This section changed in another window. Reopen it before saving.',
+                    'Секция изменилась в другом окне. Откройте её заново перед сохранением.',
+                  )}
+                </p>
+              )}
+              {section.edit && !staleSection && (
+                <label>
+                  {t('Position', 'Позиция')}
+                  <select
+                    aria-label={t('Position', 'Позиция')}
+                    value={
+                      section.position ?? list.sections?.findIndex((c) => c.id === section.edit?.id)
+                    }
+                    onChange={(e) => setSection({ ...section, position: +e.target.value })}
+                  >
+                    {list.sections?.map((s, i) => (
+                      <option key={s.id} value={i}>
+                        {i + 1}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              {section.edit && !staleSection && (
+                <details>
+                  <summary>{t('Remove section', 'Убрать секцию')}</summary>
+                  <p className="hint">
+                    {t(
+                      'Tasks will stay in this list without a section.',
+                      'Задачи останутся в этом списке без секции.',
+                    )}
+                  </p>
+                  <button
+                    type="button"
+                    className="danger"
+                    onClick={() => {
+                      a.commit(
+                        removeSection(data, list, section.edit!.id),
+                        t('Section removed', 'Секция убрана'),
+                      )
+                      setSection(null)
+                    }}
+                  >
+                    {t('Remove and keep tasks', 'Убрать, сохранив задачи')}
+                  </button>
+                </details>
+              )}
+            </div>
+            <footer>
+              <button type="button" className="plain" onClick={() => setSection(null)}>
+                {t('Cancel', 'Отмена')}
+              </button>
+              <button className="primary" disabled={!!staleSection || !name.trim()}>
+                {t('Save', 'Сохранить')}
+              </button>
+            </footer>
+          </form>
+        </Sheet>
+      )}
+    </main>
+  )
+}
