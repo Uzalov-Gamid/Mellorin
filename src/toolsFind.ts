@@ -82,8 +82,8 @@ export function findEntries(s: Snapshot, q: string, ru = false, day = today()) {
   }
   if (!needle) return groups
   const lists = new Map(s.lists.filter((l) => !l.archived).map((l) => [l.id, l]))
-  const tags = new Set<string>(),
-    folders = new Set<string>()
+  const tags = new Set(s.settings[0].savedTags),
+    folders = new Set(s.settings[0].savedFolders)
   for (const o of catalogue(s, 'all', day)) {
     o.tags.forEach((v) => tags.add(v))
     // Completed entries stay reachable by name in a local calendar.
@@ -134,7 +134,7 @@ export function arrangeGroups(
   const by = prefs.by
   const choice = prefs[by]
   const groups: ArrangeGroup[] = []
-  const tags = new Set<string>()
+  const tags = new Set(s.settings[0].savedTags)
   const rows = catalogue(s, 'all', day)
   const words = matchText(q).split(' ')
   const map = new Map<string, Occurrence[]>()

@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, useLayoutEffect } from 'react'
+import { useMemo, useReducer, useRef, useState, useLayoutEffect } from 'react'
 import {
   CalendarClock,
   CalendarDays,
@@ -11,6 +11,10 @@ import {
 import {
   type Day,
   type Occurrence,
+  type Scope,
+  type Task,
+  UnsupportedShift,
+  firstOpen,
   asDate,
   distance,
   monday,
@@ -23,6 +27,8 @@ import {
   weekday,
 } from './model'
 import { IconButton, Sheet, useText } from './ui'
+import { ScopeEditor } from './Editors'
+import { sameRecord } from './storage'
 import { type Base, asDuration, ConfirmButtons, useClock, SnapshotInput, useDraft } from './deskShared'
 import { readJournal, mergeJournal } from './deskHistory'
 import { MarkerPanel } from './deskMarkers'
@@ -43,6 +49,55 @@ import {
 import { DailyLog } from './deskJournal'
 import { useDateNavigation } from './dateNavigation'
 
+type Booking = {
+  item: Occurrence
+  original: Task
+  target: NonNullable<ReturnType<typeof fitTask>>
+  parent?: string
+  estimate?: number
+}
+
+function BookingPreview({
+  timed,
+  title,
+  target,
+}: {
+  timed: ReturnType<typeof dayPlan>['timed']
+  title: string
+  target: Booking['target']
+}) {
+  const { t } = useText()
+  // Compare the actual ends: an earlier start can outlast several overlapping entries.
+  let previous: (typeof timed)[number] | undefined
+  let next: (typeof timed)[number] | undefined
+  const inside: typeof timed = []
+  for (const item of timed) {
+    if (item.start === item.end && item.start >= target.start && item.start < target.end) {
+      inside.push(item)
+      continue
+    }
+    if (item.end <= target.start && (!previous || previous.end < item.end)) previous = item
+    if (item.start >= target.end && (!next || next.start > item.start)) next = item
+  }
+  const neighbor = (item: (typeof timed)[number]) => (
+    <li key={item.occ.key} title={item.occ.title}>
+      <span>{spanLabel(item.start, item.end)}</span>
+      <span className="ellipsis">{item.occ.title}</span>
+    </li>
+  )
+  return (
+    <ol className="desk-preview" aria-label={t('Schedule preview', 'Предпросмотр плана')}>
+      {previous && neighbor(previous)}
+      <li className="desk-proposal">
+        <b>{spanLabel(target.start, target.end)}</b>
+        <strong>{title}</strong>
+      </li>
+      {inside.map(neighbor)}
+      {next && neighbor(next)}
+    </ol>
+  )
+}
+
 function TaskPlan({
   data,
   actions,
@@ -51,17 +106,28 @@ function TaskPlan({
   slot,
   earliest,
   changeStart,
+  refreshPlan,
 }: Base & {
   day: Day
   plan: ReturnType<typeof dayPlan>
   slot?: number
   earliest: number
   changeStart: (v: number) => void
+  refreshPlan: () => void
 }) {
   const { t, ru } = useText()
   const { gaps, candidates } = plan
-  const [picked, setPicked] = useState<{ at: number; parent?: string }>({ at: slot ?? -1 })
+  const [picked, setPicked] = useState<{ at: number; parent?: string }>(() => {
+    // The grid includes the current minute. The planner starts at the next
+    // minute, so keep the clicked interval by its end as its start advances.
+    if (slot === undefined) return { at: -1 }
+    const at = Math.max(slot, planFrom(day, earliest))
+    const gap = gaps.find((g) => !g.parent && g.start <= at && g.end > at)
+    return { at: gap ? gap.end - 1 : at }
+  })
   const [choice, choose] = useState('')
+  const [pending, confirmBooking] = useState<Booking | null>(null)
+  const [remind, setRemind] = useState(true)
   const [error, setError] = useState('')
   const pref = journalRow(data, 'preferences')
   const labels = new Map(data.lists.map((l) => [l.id, l.title]))
@@ -79,18 +145,63 @@ function TaskPlan({
   const available = candidates.filter((o) => !!fit(o))
   const taskNames = new Map(data.tasks.map((t) => [t.id, t.title]))
   function schedule(item: Occurrence) {
-    if (!target || !current) return
-    const next = book(data, day, item.key, target, current.parent, planFrom(day, earliest))
-    if (!next) {
-      setError(
-        t('The slot has changed. Choose another time.', 'Это окно изменилось. Выберите время заново.'),
-      )
+    const original = data.tasks.find((t) => t.id === item.id)
+    if (!target || !current || !original) return
+    const request = { item, original, target, parent: current.parent, estimate: estimate(pref, item) }
+    if (item.recurring) confirmBooking(request)
+    else saveBooking(request, 'one')
+  }
+  function saveBooking(request: Booking, scope: Scope) {
+    // The chosen occurrence and interval must stay fixed while the user picks a
+    // scope, even when the clock advances or another window changes the plan.
+    const { item, original, target, parent } = request
+    confirmBooking(null)
+    if (
+      !sameRecord(
+        original,
+        data.tasks.find((t) => t.id === item.id),
+      ) ||
+      estimate(pref, item) !== request.estimate
+    ) {
+      setError(t('The task changed. Choose it again.', 'Задача изменилась. Выберите её заново.'))
       choose('')
       return
     }
-    actions.commit(next, t('Task scheduled', 'Время назначено'))
-    choose('')
-    setError('')
+    const remindAtStart = !item.recurring && !item.reminder && remind
+    try {
+      const next = book(data, day, item.key, target, parent, planFrom(day, earliest), {
+        scope,
+        remindAtStart,
+      })
+      if (!next) {
+        // Refresh the proposed interval immediately after resume from sleep,
+        // before the next minute tick reaches the day view.
+        refreshPlan()
+        setError(
+          t('The slot has changed. Choose another time.', 'Это окно изменилось. Выберите время заново.'),
+        )
+        choose('')
+        return
+      }
+      // In compact windows Arrange sits over the grid and would cover the new card.
+      const ui = next.settings[0]
+      const overlay = ui.drawer && window.matchMedia('(max-width: 1150px)').matches
+      actions.commit(
+        overlay ? { ...next, settings: [{ ...ui, drawer: false }] } : next,
+        t('Task scheduled', 'Время назначено'),
+      )
+      if (remindAtStart) actions.notifyPermission?.()
+      choose('')
+      setError('')
+    } catch (e) {
+      if (!(e instanceof UnsupportedShift)) throw e
+      setError(
+        t(
+          'This rule cannot include that date. Move this occurrence only.',
+          'Правило не включает эту дату. Перенесите только этот повтор.',
+        ),
+      )
+    }
   }
   return (
     <section className="desk-box desk-planning">
@@ -206,6 +317,7 @@ function TaskPlan({
               {available.map((o) => (
                 <button
                   key={o.key}
+                  tabIndex={0}
                   aria-pressed={choice === o.key}
                   onClick={() => {
                     choose(choice === o.key ? '' : o.key)
@@ -229,31 +341,52 @@ function TaskPlan({
           )}
           {selection && (
             <div className="desk-booking">
-              <strong>{selection.title}</strong>
               {target ? (
                 <>
-                  <b>{spanLabel(target.start, target.end)}</b>
+                  <BookingPreview timed={plan.timed} title={selection.title} target={target} />
                   <small>
                     {t('Time left', 'Останется')} · {asDuration(current.end - target.end, ru)}
-                    {selection.recurring ? t(' · This occurrence only', ' · Только этот повтор') : ''}
                   </small>
+                  {selection.recurring ? (
+                    <small>
+                      {t(
+                        'You can choose which repeats to change.',
+                        'Дальше можно выбрать, какие повторы изменить.',
+                      )}
+                    </small>
+                  ) : !selection.reminder ? (
+                    <label className="toggle desk-reminder">
+                      <input
+                        type="checkbox"
+                        checked={remind}
+                        onChange={(e) => setRemind(e.target.checked)}
+                      />
+                      {t(
+                        'Remind at the start while Mellorin is open',
+                        'Напомнить в начале, пока Mellorin открыт',
+                      )}
+                    </label>
+                  ) : null}
                 </>
               ) : (
-                <p>{t('Choose a longer window.', 'Выберите окно подлиннее.')}</p>
+                <>
+                  <strong>{selection.title}</strong>
+                  <p>{t('Choose a longer window.', 'Выберите окно подлиннее.')}</p>
+                </>
               )}
               <div className="desk-controls">
                 {target && (
-                  <button className="primary" onClick={() => schedule(selection)}>
+                  <button tabIndex={0} className="primary" onClick={() => schedule(selection)}>
                     {t('Schedule here', 'Запланировать')}
                   </button>
                 )}
-                <button className="plain" onClick={() => setEditing('duration')}>
+                <button tabIndex={0} className="plain" onClick={() => setEditing('duration')}>
                   {t('Duration', 'Длительность')}
                 </button>
-                <button className="plain" onClick={() => actions.open(selection)}>
+                <button tabIndex={0} className="plain" onClick={() => actions.open(selection)}>
                   {t('Task details', 'Открыть задачу')}
                 </button>
-                <button className="plain" onClick={() => choose('')}>
+                <button tabIndex={0} className="plain" onClick={() => choose('')}>
                   {t('Deselect', 'Снять выбор')}
                 </button>
               </div>
@@ -321,6 +454,22 @@ function TaskPlan({
         </p>
       )}
       {error && <p role="alert">{error}</p>}
+      {pending && (
+        <ScopeEditor
+          first={firstOpen(pending.original, pending.item.original)}
+          close={() => confirmBooking(null)}
+          edit={{
+            occ: {
+              ...pending.item,
+              date: day,
+              start: pending.target.start,
+              duration: pending.target.duration,
+            },
+            patch: { date: day, start: pending.target.start, duration: pending.target.duration },
+          }}
+          apply={(scope) => saveBooking(pending, scope)}
+        />
+      )}
     </section>
   )
 }
@@ -493,6 +642,7 @@ export function DayPlanner({ data, actions, anchor, slot }: Base & { anchor: Day
   const [start, setStart] = useState<number>()
   const earliest = start ?? (chosen === anchor && slot != null ? Math.min(slot, 480) : 480)
   useClock(60_000)
+  const [, refreshPlan] = useReducer((n) => n + 1, 0)
   const day = validDay(chosen) ? chosen : today()
   const from = planFrom(day, earliest)
   const plan = useMemo(
@@ -547,6 +697,7 @@ export function DayPlanner({ data, actions, anchor, slot }: Base & { anchor: Day
           plan={plan}
           earliest={earliest}
           changeStart={setStart}
+          refreshPlan={refreshPlan}
           slot={day === anchor ? slot : undefined}
         />
         <MarkerPanel {...common} key={'marks' + day} free={free} go={setChosen} />

@@ -33,6 +33,7 @@ export type BulkSchedule = {
   to?: Day
   start?: number
   end?: number
+  noEnd?: boolean
   allDay?: boolean
   zone?: string
   reminder?: number
@@ -74,6 +75,15 @@ export function selectionGroups(items: Occurrence[]) {
   return [...groups.values()].map((group) =>
     [...group.values()].sort((a, b) => (a.original || '').localeCompare(b.original || '')),
   )
+}
+
+export function principal(group: Occurrence[], action: BulkAction | null, source?: Task): Occurrence {
+  if (action?.kind === 'status') {
+    if (action.value === 'abandoned') return group.find((o) => !closed(o)) ?? group[0]
+    if (action.value === 'open' && source?.abandoned)
+      return group.find((o) => o.original === (source.abandonedOn || source.date)) ?? group[0]
+  }
+  return group[0]
 }
 
 function dateOK(day: Day) {
@@ -143,13 +153,18 @@ function wallStamp(day: Day, minute: number, zone: string) {
 export function scheduleValues(o: Occurrence, change: BulkSchedule) {
   const date = change.from ?? o.date
   const allDay =
-    change.allDay ?? (change.start === undefined && change.end === undefined && o.start === null)
+    change.allDay ??
+    (change.start === undefined && change.end === undefined && !change.noEnd && o.start === null)
   const start = allDay ? null : (change.start ?? o.start ?? 540)
+  const noEnd =
+    !allDay &&
+    (change.noEnd ?? (!o.duration && o.start !== null && change.end === undefined && !change.to))
+  if (noEnd) return { date, start, end: null, to: null }
   const duration = allDay
     ? o.start === null
       ? Math.max(o.duration, 1440)
       : 1440
-    : o.start === null && o.duration >= 1440
+    : !o.duration || (o.start === null && o.duration >= 1440)
       ? 60
       : o.duration
   const finish = (start ?? 0) + duration
@@ -170,6 +185,7 @@ export function timing(o: Occurrence, change: BulkSchedule): Patch {
     change.to !== undefined ||
     change.start !== undefined ||
     change.end !== undefined ||
+    change.noEnd !== undefined ||
     change.allDay !== undefined ||
     change.zone !== undefined
   ) {
@@ -183,13 +199,15 @@ export function timing(o: Occurrence, change: BulkSchedule): Patch {
       patch.reminder = false
       patch.remindBefore = 0
       if (change.to) patch.duration = distance(date, dateOK(change.to)) * 1440
-      else if (o.start !== null) patch.duration = 1440
-    } else if (change.to || change.end !== undefined) {
-      patch.duration = (wallStamp(dateOK(to!), minuteOK(end!), zone) - stamp) / 60000
-    } else if (o.start === null && o.duration >= 1440) patch.duration = 60
+      else if (o.start !== null) patch.duration = o.duration ? 1440 : 60
+    } else if (end === null) patch.duration = 0
+    else if (change.to || change.end !== undefined) {
+      patch.duration = (wallStamp(dateOK(to!), minuteOK(end), zone) - stamp) / 60000
+    } else if (!o.duration || (o.start === null && o.duration >= 1440)) patch.duration = 60
     if (patch.duration !== undefined)
       requireTrue(
-        patch.duration > 0 && patch.duration <= 1440 * 366,
+        (patch.duration > 0 || (patch.duration === 0 && start !== null && end === null)) &&
+          patch.duration <= 1440 * 366,
         'End must be after start and within one year.',
         'Конец должен быть позже начала, в пределах года.',
       )
@@ -251,6 +269,7 @@ export function bulkPatch(o: Occurrence, action: BulkAction, first: Day, day = t
       return {
         date: null,
         start: null,
+        ...(!o.duration ? { duration: 60 } : {}),
         reminder: false,
         remindBefore: 0,
         rule: '',
@@ -265,7 +284,11 @@ export function bulkPatch(o: Occurrence, action: BulkAction, first: Day, day = t
       requireTrue([0, 1, 2, 3].includes(action.value), 'Check the priority.', 'Проверьте приоритет.')
       return { priority: action.value }
     case 'list':
-      return { list: action.list, section: action.section, parent: undefined }
+      return {
+        list: action.list,
+        section: action.section,
+        parent: o.list === action.list ? o.parent : undefined,
+      }
     case 'tags': {
       const remove = new Set(action.remove)
       const tags = [
@@ -294,14 +317,38 @@ export function bulkPatch(o: Occurrence, action: BulkAction, first: Day, day = t
 
 export function permittedScopes(s: Snapshot, o: Occurrence, action: BulkAction): Scope[] {
   if (!o.recurring) return ['one']
+  if (action.kind === 'parent') return ['all']
+  if (action.kind === 'duplicate') return ['one', 'all']
+  if (action.kind === 'status') {
+    if (action.value === 'abandoned' && !closed(o)) return ['one', 'all']
+    if (action.value === 'open' && o.abandoned) {
+      const source = s.tasks.find((t) => t.id === o.id)
+      if (source?.abandoned && (source.abandonedOn || source.date) === o.original) return ['all']
+    }
+    return ['one']
+  }
   const first = firstOpen(
     s.tasks.find((t) => t.id === o.id),
     o.original,
   )
-  if (action.kind === 'parent') return ['all']
-  if (action.kind === 'status' || action.kind === 'duplicate') return ['one']
   const rule = action.kind === 'schedule' && action.changes.repeat !== undefined
   return [...(rule ? [] : (['one'] as const)), ...(first ? [] : (['following'] as const)), 'all']
+}
+
+// Keep the rule and moved dates intact so reopening a stopped series is lossless.
+// Closed exceptions are history and must not inherit the new master status.
+export function setSeriesAbandoned(task: Task, original: Day | null, day = today()): Task {
+  if (!original) return { ...task, abandoned: false, abandonedOn: undefined, completedOn: undefined }
+  const skip: Task['skip'] = {}
+  for (const [at, patch] of Object.entries(task.skip)) {
+    if (!patch || patch.done || patch.abandoned) {
+      skip[at] = patch?.done ? { ...patch, abandoned: false } : patch
+      continue
+    }
+    const { done, abandoned, completedOn, completedUndated, ...rest } = patch
+    if (Object.keys(rest).length) skip[at] = rest
+  }
+  return { ...task, abandoned: true, abandonedOn: original, completedOn: day, skip }
 }
 
 function restoreOffsets(
@@ -395,11 +442,28 @@ export function applyBulk(
   const day = today()
   const first = rows.flatMap((o) => (o.date ? [o.date] : [])).sort()[0] || day
   if (action.kind === 'duplicate') {
-    let next = duplicate(
+    const whole = new Set<string>()
+    for (const [o] of groups) {
+      const scope = Object.hasOwn(scopes, o.id) ? scopes[o.id] : 'one'
+      requireTrue(
+        permittedScopes(data, o, action).includes(scope),
+        'Choose which occurrences to copy.',
+        'Выберите повторы для копирования.',
+      )
+      if (scope === 'all') whole.add(o.id)
+    }
+    const next = duplicate(
       data,
-      groups.map((g) => g[0]),
+      groups.map(([o]) => o),
+      whole,
     )
-    for (const group of groups) for (const o of group.slice(1)) next = duplicate(next, [o])
+    const extra = groups.flatMap((g) => (whole.has(g[0].id) ? [] : g.slice(1)))
+    if (!extra.length) return next
+    // A selected child series already copied in full must not be copied a
+    // second time as part of another occurrence of its parent.
+    const original = whole.size ? { ...data, tasks: data.tasks.filter((t) => !whole.has(t.id)) } : data
+    for (const o of extra)
+      next.tasks.push(...duplicate(original, [o]).tasks.slice(original.tasks.length))
     return next
   }
   if (action.kind === 'parent') {
@@ -424,20 +488,36 @@ export function applyBulk(
   const plain = new Map<string, Task | null>()
   // A single transfer keeps a selected parent and its descendants together even
   // when the same selection contains exceptions from a repeating series.
-  const roots = action.kind === 'list' ? rows.filter((o) => !o.recurring).map((o) => o.id) : []
+  const roots =
+    action.kind === 'list'
+      ? groups.filter(([o]) => !o.recurring || scopes[o.id] === 'all').map(([o]) => o.id)
+      : []
   let next =
     action.kind === 'list' && roots.length ? transfer(data, roots, action.list, action.section) : data
+  const movedParents = roots.length ? new Map(next.tasks.map((t) => [t.id, t.parent])) : null
   for (const group of groups) {
-    const row = group[0]
-    const source = sources.get(row.id)!
+    const source = sources.get(group[0].id)!
+    const row: Occurrence = principal(group, action, source)
     if (!row.recurring && action.kind === 'list') continue
-    const scope = (Object.hasOwn(scopes, row.id) ? scopes[row.id] : undefined) || 'one'
+    const allowed = permittedScopes(data, row, action)
+    const scope: Scope =
+      (Object.hasOwn(scopes, row.id) ? scopes[row.id] : undefined) ||
+      (action.kind === 'status' ? allowed[0] : 'one')
     requireTrue(
-      permittedScopes(data, row, action).includes(scope),
+      allowed.includes(scope),
       'Choose which occurrences to change.',
       'Выберите область изменения повтора.',
     )
-    const broad = row.recurring && scope !== 'one'
+    const broad: boolean = row.recurring && scope !== 'one'
+    if (broad && action.kind === 'status') {
+      requireTrue(
+        row.kind === 'task' && row.original,
+        'Choose a recurring task.',
+        'Выберите повторяющуюся задачу.',
+      )
+      plain.set(row.id, setSeriesAbandoned(source, action.value === 'open' ? null : row.original, day))
+      continue
+    }
     if (
       group.length > 1 &&
       ((action.kind === 'date' && !action.keepGaps) ||
@@ -458,6 +538,7 @@ export function applyBulk(
             (action.kind === 'date' && action.keepGaps))
         const base = preservingOffset ? localOccurrence({ ...source, skip: {} }, o.original) : o
         const patch = bulkPatch(base, action, first, day)
+        if (action.kind === 'list' && scope === 'all' && patch) patch.parent = movedParents?.get(o.id)
         if (source.timeZone && patch?.date && !('start' in patch)) patch.start = o.start
         if (action.kind === 'schedule' && action.changes.zone && patch?.date && patch.start != null) {
           if (o.recurring && !broad)
@@ -492,7 +573,7 @@ export function applyBulk(
     }
     const length = next.tasks.length
     next = applyEdits(next, edits, scope, day)
-    const split = broad && scope === 'following' && next.tasks.length > length
+    const split: boolean = broad && scope === 'following' && next.tasks.length > length
     const index = split ? next.tasks.length - 1 : next.tasks.findIndex((t) => t.id === row.id)
     let target = next.tasks[index]
     if (!target || action.kind === 'remove') continue

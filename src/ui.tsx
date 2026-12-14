@@ -7,7 +7,17 @@ import {
   type ButtonHTMLAttributes,
 } from 'react'
 import { X, Check, CalendarDays, Clock3, FileText } from 'lucide-react'
-import { type Mark, type Occurrence, type Day, type List, asDate, clock, today, sumDays } from './model'
+import {
+  type Mark,
+  type Occurrence,
+  type Day,
+  type List,
+  asDate,
+  clock,
+  timeLabel,
+  today,
+  sumDays,
+} from './model'
 
 export const Language = createContext(false)
 export function useText() {
@@ -191,7 +201,7 @@ export function TaskTime({ item }: { item: Occurrence }) {
       {item.date &&
         (item.start == null
           ? ' · ' + t('All day', 'Весь день')
-          : ' · ' + clock(item.start) + '–' + clock(item.start + item.duration))}
+          : ' · ' + timeLabel(item.start, item.duration))}
     </span>
   )
 }

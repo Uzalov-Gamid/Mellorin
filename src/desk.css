@@ -22,6 +22,10 @@
   border-bottom: 1px solid var(--line);
 }
 .desk-bar h1 {
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
   margin-left: 6px;
 }
 .desk-scroll {
@@ -497,8 +501,35 @@
 .desk-candidates button[aria-pressed='true'] {
   border-color: var(--ink);
 }
+.desk-preview {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  min-width: 0;
+  font-size: 13px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.desk-preview li {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 12px;
+  padding: 6px 9px;
+  line-height: 1.4;
+}
+.desk-preview .desk-proposal {
+  color: var(--ink);
+  background: var(--faint);
+  border-radius: 6px;
+}
+.desk-reminder {
+  font-size: 13px;
+  line-height: 1.4;
+  cursor: pointer;
+}
 .desk-booking {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 7px;
   border-top: 1px solid var(--line);
   padding-top: 13px;
@@ -745,6 +776,14 @@
     padding: 6px 10px;
   }
   .desk-history-buttons {
+    display: none;
+  }
+}
+@media (max-width: 500px) {
+  .desk-bar .secondary {
+    padding: 6px;
+  }
+  .desk-bar .secondary span {
     display: none;
   }
 }

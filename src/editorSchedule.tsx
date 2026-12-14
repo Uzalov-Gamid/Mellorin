@@ -462,11 +462,11 @@ export function EditorSchedule({
         start: null,
         reminder: false,
         remindBefore: undefined,
-        duration: Math.min(fields.duration, 1440),
+        duration: Math.min(fields.duration || 60, 1440),
       })
       setRule('')
     } else if (mode === 'day') {
-      patch({ date: date || today(), start: null, duration: Math.min(fields.duration, 1440) })
+      patch({ date: date || today(), start: null, duration: Math.min(fields.duration || 60, 1440) })
     } else
       patch({
         date: date || today(),
@@ -485,6 +485,12 @@ export function EditorSchedule({
     } else if (validDay(d)) patch({ date: d })
     setInvalidEnd(null)
     if (fromPicker || picker) close()
+  }
+  function setPoint(point: boolean) {
+    setInvalidEnd(null)
+    setPicker(null)
+    showEnd(false)
+    patch({ duration: point ? 0 : 60 })
   }
   function setTime(v: number, end = false) {
     patch(end ? { duration: editedEnd(fields, v) } : { start: v })
@@ -606,27 +612,41 @@ export function EditorSchedule({
               />
               {trigger('start', t('Choose start time', 'Выбрать начало'))}
             </div>
-            <span>–</span>
-            <div className="editor-field">
-              <input
-                aria-label={t('End', 'Конец')}
-                type="time"
-                required
-                value={clock(start + fields.duration)}
-                onChange={(e) => {
-                  if (e.target.value) setTime(mins(e.target.value), true)
-                }}
-              />
-              {trigger('end', t('Choose end time', 'Выбрать конец'))}
-            </div>
-            <small>
-              {daySpan(fields) === 1
-                ? t('Next day', 'След. день')
-                : daySpan(fields) > 1
-                  ? '+' + daySpan(fields) + t(' d', ' дн.')
-                  : fields.duration + t(' min', ' мин')}
-            </small>
+            {fields.duration > 0 && (
+              <>
+                <span>–</span>
+                <div className="editor-field">
+                  <input
+                    aria-label={t('End', 'Конец')}
+                    type="time"
+                    required
+                    value={clock(start + fields.duration)}
+                    onChange={(e) => {
+                      if (e.target.value) setTime(mins(e.target.value), true)
+                      else if (!e.target.validity.badInput) setPoint(true)
+                    }}
+                  />
+                  {trigger('end', t('Choose end time', 'Выбрать конец'))}
+                </div>
+                <small>
+                  {daySpan(fields) === 1
+                    ? t('Next day', 'След. день')
+                    : daySpan(fields) > 1
+                      ? '+' + daySpan(fields) + t(' d', ' дн.')
+                      : fields.duration + t(' min', ' мин')}
+                </small>
+              </>
+            )}
           </div>
+          <button
+            type="button"
+            className="text-button point-toggle"
+            onClick={() => setPoint(fields.duration !== 0)}
+          >
+            {fields.duration
+              ? t('No end time', 'Без времени окончания')
+              : t('Add end time', 'Указать окончание')}
+          </button>
         </div>
       )}
       {timed && (picker === 'start' || picker === 'end') && (
@@ -637,7 +657,7 @@ export function EditorSchedule({
           close={close}
         />
       )}
-      {date && last && (
+      {date && last && (!timed || fields.duration > 0) && (
         <>
           {rangeEnd || daySpan(fields) > 0 ? (
             <div className="field-pair">

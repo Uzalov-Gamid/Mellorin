@@ -1,3 +1,87 @@
+.sidebar-grip {
+  display: none;
+}
+@media (min-width: 980px) {
+  .workspace > .sidebar {
+    position: relative;
+    container-type: inline-size;
+  }
+  .workspace > .sidebar.sidebar-sized {
+    width: var(--sidebar-width);
+  }
+  .sidebar-grip {
+    display: block;
+    position: absolute;
+    inset-block: 0;
+    right: -4px;
+    width: 10px;
+    z-index: 4;
+    cursor: col-resize;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  .sidebar-grip:is(:focus-visible, :hover, :active)::before {
+    content: '';
+    position: absolute;
+    inset: 0 3px 0 4px;
+    background: var(--muted);
+  }
+}
+.sidebar .side-btn .list-count {
+  flex: none;
+}
+.sidebar .tag-nav .side-btn {
+  height: 30px;
+}
+.sidebar .side-btn,
+.sidebar .main-nav {
+  min-width: 0;
+}
+.sidebar .main-nav {
+  grid-template-columns: minmax(0, 1fr);
+}
+@container (max-width: 217px) {
+  .sidebar .side-scroll {
+    padding: 0 6px;
+  }
+  .sidebar .side-footer {
+    margin: 0 6px;
+  }
+  .sidebar .brand {
+    padding-inline: 14px;
+  }
+  .sidebar .side-btn,
+  .sidebar .connect-link {
+    gap: 5px;
+    padding-inline: 5px;
+    font-size: 12px;
+  }
+  .sidebar .main-nav .smart-link {
+    padding-left: 18px;
+  }
+  .sidebar .cal-list .list-toggle {
+    padding-inline: 1px 5px;
+    gap: 4px;
+  }
+  .sidebar .folder .cal-list {
+    margin-left: 4px;
+  }
+  .sidebar .mini-calendar {
+    margin-inline: 0;
+  }
+  .sidebar .mini-caption {
+    margin-left: 1px;
+    font-size: 12px;
+  }
+  .sidebar .mini-days {
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+  }
+  .sidebar .mini-days button > span {
+    width: min(100%, 24px);
+    height: 24px;
+  }
+}
 .main-nav {
   display: grid;
   gap: 2px;
@@ -29,7 +113,7 @@
   width: 4px;
   flex-shrink: 0;
 }
-.cal-list .list-count {
+.sidebar .list-count {
   font-size: 12px;
   color: var(--muted);
   margin-left: auto;
@@ -95,6 +179,17 @@
   flex: 1;
   min-width: 0;
   min-height: 0;
+}
+.section-insert-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.section-insert-actions button {
+  flex: 1 1 150px;
+  min-height: 34px;
+  height: auto;
+  white-space: normal;
 }
 .list-workspace {
   --pad: clamp(14px, 2.4vw, 36px);

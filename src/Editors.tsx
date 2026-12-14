@@ -23,6 +23,7 @@ import {
   type Mark,
   MARKS,
   clock,
+  timeLabel,
   mins,
   nextHour,
   difference,
@@ -61,7 +62,8 @@ export type EditorState = {
   task: Task
   instance?: Occurrence
   expanded?: boolean
-  draft?: { step: string; tags: string; children: string[] }
+  sourceDraft?: string
+  draft?: { step: string; tags: string; children: string[]; fields?: Fields; rule?: string }
 }
 export function TaskEditor({
   data,
@@ -79,7 +81,7 @@ export function TaskEditor({
   state: EditorState
   add: (t: Task, children?: Task[]) => void
   change: (edit: Edit) => void
-  clone: (t: Task) => void
+  clone: (t: Task, sourceDraft?: string) => void
   canNotify: boolean
   open: (o: Occurrence) => void
   compose: (initial: Partial<Task>) => void
@@ -89,7 +91,7 @@ export function TaskEditor({
   const { t } = useText()
   const { task, instance, draft } = state
   const prefs = data.settings[0]
-  const [fields, set] = useState<Fields>(() => initialFields(task, instance))
+  const [fields, set] = useState<Fields>(() => draft?.fields ?? initialFields(task, instance))
   const patch = (p: Partial<Fields>) => set((old) => ({ ...old, ...p }))
   const childrenExist = !!instance && data.tasks.some((t) => t.parent === task.id)
   const [more, setMore] = useState(
@@ -99,7 +101,7 @@ export function TaskEditor({
         !!fields.parent ||
         childrenExist),
   )
-  const [repeat, setRepeat] = useState(task.rule)
+  const [repeat, setRepeat] = useState(draft?.rule ?? task.rule)
   const [isRemoving, setRemoving] = useState(false)
   const [templates, setTemplates] = useState(false)
   const [step, setStep] = useState(draft?.step || '')
@@ -123,19 +125,33 @@ export function TaskEditor({
     if (draft) keepDraft(null)
     close()
   }
-  function outside() {
+  function stash() {
+    if (instance) {
+      if (Object.keys(difference(instance, result())).length || repeat !== task.rule || step.trim()) {
+        keepDraft({
+          task,
+          instance,
+          expanded: more,
+          draft: { step, tags, children, fields, rule: repeat },
+        })
+      } else if (draft) keepDraft(null)
+      return
+    }
     if (
-      !instance &&
-      (!emptyContent(withChecklist(fields, step, tags)) ||
-        fields.section ||
-        children.some((v) => v.trim()))
+      !emptyContent(withChecklist(fields, step, tags)) ||
+      fields.section ||
+      children.some((v) => v.trim())
     ) {
       keepDraft({
+        sourceDraft: state.sourceDraft,
         task: { ...task, ...fields, rule: repeat },
         expanded: more,
         draft: { step, tags, children },
       })
     } else if (draft) keepDraft(null)
+  }
+  function outside() {
+    stash()
     close()
   }
   function valid(result: Fields) {
@@ -224,9 +240,11 @@ export function TaskEditor({
       if (rule !== task.rule) diff.rule = rule
       if (status) Object.assign(diff, completion({ ...instance, ...value }, status))
       if (!Object.keys(diff).length) {
-        close()
+        cancel()
         return
       }
+      // A repeat may need a second decision. Keep edits until it is applied.
+      if (instance.recurring) stash()
       change({ occ: instance, patch: diff })
     } else {
       const next = { ...task, ...value, rule }
@@ -234,17 +252,7 @@ export function TaskEditor({
     }
   }
   function leave(action: () => void) {
-    const value = result()
-    if (instance && !!(Object.keys(difference(instance, value)).length || rule !== task.rule)) {
-      setError(
-        t(
-          'Save or cancel the current changes before opening another task.',
-          'Сохраните или отмените правки, прежде чем открывать другую задачу.',
-        ),
-      )
-      return
-    }
-    if (!instance && !emptyContent(value)) outside()
+    stash()
     action()
   }
   function useTemplate(template: Task) {
@@ -268,7 +276,7 @@ export function TaskEditor({
   }
   return (
     <>
-      <Sheet title={label + ' ' + suffix} close={cancel} onOutside={outside}>
+      <Sheet title={label + ' ' + suffix} close={instance ? outside : cancel} onOutside={outside}>
         <form
           className="editor-form"
           ref={form}
@@ -289,6 +297,14 @@ export function TaskEditor({
           }}
         >
           <div className="dialog-content">
+            {instance && draft && !stale && (
+              <p className="hint" role="status">
+                {t(
+                  'Unsaved draft restored. Cancel to discard it.',
+                  'Открыт черновик. «Отмена» сбросит изменения.',
+                )}
+              </p>
+            )}
             <div className="editor-kind">
               <div className="segmented kinds">
                 {(['task', 'note', 'event'] as const).map((v, i) => (
@@ -386,9 +402,7 @@ export function TaskEditor({
                 <select
                   aria-label={t('Section', 'Секция')}
                   value={fields.section || ''}
-                  onChange={(e) =>
-                    patch({ section: e.target.value || undefined, parent: undefined, rank: undefined })
-                  }
+                  onChange={(e) => patch({ section: e.target.value || undefined, rank: undefined })}
                 >
                   <option value="">{t('No section', 'Без секции')}</option>
                   {fields.section && !list?.sections?.some((s) => s.id === fields.section) && (
@@ -481,7 +495,7 @@ export function TaskEditor({
                     copy.parent = undefined
                     if (!list?.sections?.some((s) => s.id === copy.section)) copy.section = undefined
                   }
-                  clone({ ...copy, rule })
+                  clone({ ...copy, rule }, instance?.key)
                 }}
               >
                 {t('Save as copy', 'Сохранить как копию')}
@@ -506,7 +520,7 @@ export function TaskEditor({
                 </IconButton>
                 <IconButton
                   label={t('Duplicate', 'Дублировать')}
-                  onClick={() => clone(duplicateTask(result()))}
+                  onClick={() => leave(() => clone(duplicateTask(result())))}
                 >
                   <Copy />
                 </IconButton>
@@ -698,7 +712,12 @@ export function ListEditor({
               onChange={(e) => setItem({ ...item, folder: e.target.value })}
             />
             <datalist id="folders">
-              {Array.from(new Set(data.lists.flatMap((l) => (l.folder ? [l.folder] : [])))).map((f) => (
+              {Array.from(
+                new Set([
+                  ...(data.settings[0].savedFolders || []),
+                  ...data.lists.flatMap((l) => (l.folder ? [l.folder] : [])),
+                ]),
+              ).map((f) => (
                 <option key={f} value={f} />
               ))}
             </datalist>
@@ -811,7 +830,7 @@ export function BlockEditor({
     !!block.title.trim() && preview.safe && !!list && !stale && !(preview.shift && unavailable.length)
   function label(o: Occurrence) {
     const from = o.date !== block.date && o.date ? when(o.date) + ' · ' : ''
-    return from + clock(o.start!) + '–' + clock(o.start! + o.duration)
+    return from + timeLabel(o.start!, o.duration)
   }
   return (
     <Sheet

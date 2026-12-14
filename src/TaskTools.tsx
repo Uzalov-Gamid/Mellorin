@@ -742,7 +742,7 @@ export function TaskMenu({
       )
   }
   function commit(op: BulkAction) {
-    if (op.kind === 'remove' || (item.recurring && op.kind !== 'duplicate')) {
+    if (op.kind === 'remove' || item.recurring) {
       setBulk(op)
       return
     }

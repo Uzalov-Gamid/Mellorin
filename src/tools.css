@@ -1,3 +1,20 @@
+.tools-template-preview,
+.tools-directory-preview {
+  overflow-wrap: anywhere;
+}
+.tools-template-preview details {
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}
+.tools-template-preview summary,
+.tools-directory-preview summary {
+  cursor: pointer;
+  padding: 4px 0;
+}
+.tools-template-preview p {
+  white-space: pre-wrap;
+  margin: 6px 0;
+}
 .tools-arrange {
   gap: 9px;
   font-size: 13px;

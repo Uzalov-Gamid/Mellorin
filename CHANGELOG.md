@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### 1.0.0-alpha.5
+
+- Jump to a date from the month heading or with G. Schedule an entry at a single time, even at midnight, and keep it through moves and calendar exchange.
+- Pick up separate drafts when switching tasks or cancelling a repeat decision. Keep other windows’ changes safe. Copy one occurrence or the whole series, stop a series and reopen it with its history intact.
+- Resize the sidebar. Browse saved tags and folders, rearrange sections and recurring tasks, and keep parent links when moving within a list.
+- Preview a day plan with nearby tasks, choose the scope of a repeat and set a start reminder. Find tasks beyond the first 200 in Focus.
+- Import standalone task templates and empty folders and tags from the Obsidian utility. Keep restored views interactive when a notification is visible.
+
 ### 1.0.0-alpha.4
 
 - Start the first task without assigning a time. Find it immediately in the task panel. Keep unfinished text when pressing Escape and return focus to the control that opened a dialog.

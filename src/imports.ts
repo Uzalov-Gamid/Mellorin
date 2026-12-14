@@ -54,7 +54,7 @@ const fields = z.object({
   duration: z
     .number()
     .int()
-    .min(1)
+    .min(0)
     .max(1440 * 366),
   list: key,
   layer,
@@ -76,6 +76,7 @@ const fields = z.object({
 })
 const taskSchema = fields.extend({
   templateName: z.string().max(160).optional(),
+  abandonedOn: date.optional(),
   id: key,
   rule: z.string(),
   skip: z.record(
@@ -152,6 +153,10 @@ const schema = z.object({
         count: z.number().int().min(1).max(14),
         compactAllDay: z.boolean().optional(),
         allDayHeight: z.number().int().min(24).max(65535).optional(),
+        sidebarWidth: z.number().int().min(176).max(360).optional(),
+        selectedTag: z.string().max(120).optional(),
+        savedTags: z.array(z.string().trim().min(1).max(120)).optional(),
+        savedFolders: z.array(z.string().trim().min(1).max(120)).optional(),
         zoom: z
           .number()
           .int()
@@ -189,7 +194,7 @@ const schema = z.object({
           })
           .optional(),
         selectedFolder: z.string().max(120).optional(),
-        listViews: z.record(z.string().regex(/^(folder:|smart:).+/), view).optional(),
+        listViews: z.record(z.string().regex(/^(folder:|smart:|tag:).+/), view).optional(),
         area: z.enum(['calendar', 'lists', 'countdowns', 'focus', 'planner']).optional(),
         smart: z
           .enum(['all', 'today', 'tomorrow', 'week', 'undated', 'overdue', 'completed', 'abandoned'])
@@ -301,7 +306,11 @@ function metadata(c: Component, t: Task) {
   if (kind === 'task' || kind === 'note' || kind === 'event') t.kind = kind
   const state = val(c, 'x-mellorin-status').toUpperCase() || val(c, 'status').toUpperCase()
   t.done = state === 'COMPLETED'
-  if (state === 'ABANDONED') t.abandoned = true
+  if (state === 'ABANDONED') {
+    t.abandoned = true
+    const terminal = val(c, 'x-mellorin-abandoned-on')
+    if (validDay(terminal)) t.abandonedOn = terminal
+  }
   const finished = val(c, 'x-mellorin-completed-on')
   if (validDay(finished)) t.completedOn = finished
   if (val(c, 'x-mellorin-completed-undated') === 'TRUE') t.completedUndated = true
@@ -357,13 +366,17 @@ function event(c: Component, uid: string, base?: { task: Task; day: Day }) {
       ? elapsed(start, point(end))
       : dur instanceof ICAL.Duration
         ? Math.round(dur.toSeconds() / 60)
-        : base
-          ? base.task.duration
-          : start?.start === null
-            ? 1440
-            : 60
+        : val(c, 'x-mellorin-point') === 'TRUE'
+          ? 0
+          : base
+            ? base.task.duration
+            : !start
+              ? 60
+              : start.start === null
+                ? 1440
+                : 0
   if (!Number.isInteger(length) || length < 0 || length > 366 * 1440) throw Error('invalid duration')
-  t.duration = length || 15
+  t.duration = length || (t.start === null ? 1440 : 0)
   t.rule = localRule(val(c, 'rrule'), t.timeZone, t.start)
   if (t.rule && !t.date) throw Error('repeat without date')
   if (t.rule && t.date) {
@@ -674,6 +687,8 @@ export function exportIcs(s: Snapshot) {
     if (row.priority) lines.push('PRIORITY:' + [0, 9, 5, 1][row.priority])
     if (row.done) lines.push(row.date ? 'X-MELLORIN-STATUS:COMPLETED' : 'STATUS:COMPLETED')
     else if (row.abandoned) lines.push('X-MELLORIN-STATUS:ABANDONED')
+    if (!part && t.rule && t.abandoned && t.abandonedOn)
+      lines.push('X-MELLORIN-ABANDONED-ON:' + t.abandonedOn)
     if (row.completedOn) lines.push('X-MELLORIN-COMPLETED-ON:' + row.completedOn)
     if (row.completedUndated) lines.push('X-MELLORIN-COMPLETED-UNDATED:TRUE')
     if (row.repeatFrom === 'completion') lines.push('X-MELLORIN-REPEAT-FROM:COMPLETION')
@@ -684,10 +699,12 @@ export function exportIcs(s: Snapshot) {
         part && part.fields.start != null && zone
           ? deviceToZone(row.date, part.fields.start, zone)
           : { date: row.date, start: row.start }
-      lines.push(
-        textLine('DTSTART', start.date, start.start, zone),
-        endLine(start.date, start.start, row.duration, zone),
-      )
+      lines.push(textLine('DTSTART', start.date, start.start, zone))
+      if (row.duration || start.start === null)
+        lines.push(endLine(start.date, start.start, row.duration, zone))
+      else if (part)
+        // A detached occurrence can have a different length from its master.
+        lines.push('X-MELLORIN-POINT:TRUE')
       if (!part && t.rule) {
         lines.push('RRULE:' + ruleForExport(t))
         for (const [d, p] of Object.entries(t.skip))

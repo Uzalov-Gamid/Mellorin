@@ -39,6 +39,10 @@
 .editor-kind .segmented {
   min-width: 0;
 }
+.point-toggle {
+  grid-column: -2/-1;
+  justify-self: start;
+}
 .editor-indent {
   margin-left: 126px;
 }
