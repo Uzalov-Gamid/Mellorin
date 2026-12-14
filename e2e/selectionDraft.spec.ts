@@ -108,7 +108,7 @@ test('a midnight draft occupies both days only while its editor is open', async 
   await page.mouse.click(5, 5)
   await expect(dialog).toHaveCount(0)
   await expect(preview(page)).toHaveCount(0)
-  await button(page, 'Create').click()
+  await page.keyboard.press('n')
   await expect(dialog).toBeVisible()
   await expect(preview(page)).toHaveCount(0)
 })

@@ -11,7 +11,7 @@ test.beforeEach(async ({ page }) => {
 })
 
 async function task(p: Page) {
-  await button(p, 'Create').click()
+  await p.keyboard.press('n')
   const d = p.getByRole('dialog')
   await d.getByLabel('Title', { exact: true }).fill('Lunch')
   await expect(d.locator('select,datalist')).toHaveCount(0)
@@ -69,6 +69,7 @@ test('long menus stay reachable inside a small editor and typeahead skips emoji 
   }, '/src/storage.ts')
   await page.setViewportSize({ width: 360, height: 520 })
   await page.reload()
+  await expect(page.locator('.toolbar')).toBeVisible()
   const field = await task(page)
   const menu = await openChoices(field)
   await expect(menu.getByRole('option')).toHaveCount(38)

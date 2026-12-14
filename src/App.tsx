@@ -3,11 +3,9 @@ import { AppSelect, choiceOpen } from './AppSelect'
 import { TIME_BLOCKS_ENABLED } from './features'
 import { useEffect, useMemo, useRef, useState, lazy, Suspense } from 'react'
 import {
-  Bell,
-  CalendarDays,
+  Circle,
   CalendarPlus,
   Ellipsis,
-  Globe2,
   ListChecks,
   Check,
   ChevronDown,
@@ -26,9 +24,6 @@ import {
   Undo2,
   X,
   ZoomIn,
-  ExternalLink,
-  Maximize,
-  Minimize,
   ArrowRight,
 } from 'lucide-react'
 import {
@@ -50,6 +45,7 @@ import {
   firstOpen,
   UnsupportedShift,
   newTask,
+  newTaskMinutes,
   today,
   sumDays,
   monthAt,
@@ -71,7 +67,7 @@ import { Language, IconButton, useText, capital, Sheet } from './ui'
 import { TimerStatus } from './deskFocus'
 import './desk.css'
 import './layerPicker.css'
-import { applyBulk, BulkError, setSeriesAbandoned } from './toolsBulk'
+import { applyBulk, applyScopedEdit, BulkError, setSeriesAbandoned } from './toolsBulk'
 import { Sidebar } from './Panels'
 import { Preferences, type PreferenceSection } from './Preferences'
 import { UiPreferences, PopupOrigin, type PopupPoint } from './ui'
@@ -92,7 +88,7 @@ import { occurrence } from './model'
 import { dueAlerts, findInCalendar } from './projections'
 import { usePeriodItems } from './usePeriodItems'
 import { observeTaskLinks } from './links'
-import { applyEdits, closed, completion, normaliseTree, reorder, resolveRef } from './lists'
+import { closed, completion, normaliseTree, reorder, resolveRef } from './lists'
 import type { TaskActions } from './taskActions'
 import {
   TaskEditor,
@@ -510,14 +506,6 @@ function Calendar({
     () => frame(anchor, mode, plannerOpen ? 4 : prefs.count, prefs),
     [anchor, mode, prefs.count, prefs.weekStartsOn, prefs.showWeekends, plannerOpen],
   )
-  const timeZone = useMemo(() => {
-    if (menu !== 'more') return null
-    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
-    const short = new Intl.DateTimeFormat('en-GB', { timeZoneName: 'short' })
-      .formatToParts(new Date(anchor + 'T12:00:00'))
-      .find((v) => v.type === 'timeZoneName')?.value
-    return { zone, short: zone === 'Europe/Moscow' ? 'MSK' : short || zone }
-  }, [anchor, menu])
   function openSettings(section: PreferenceSection) {
     setSettingsSection(section)
     dismissPanels()
@@ -682,9 +670,9 @@ function Calendar({
     dismissPanels()
     setSheet(d)
   }
-  async function separate(o?: Occurrence) {
+  async function separate(o: Occurrence) {
     if (demo) {
-      if (o) open(o)
+      open(o)
       return
     }
     try {
@@ -778,7 +766,7 @@ function Calendar({
   function compose(patch: Partial<Task> = {}) {
     const task = {
       ...newTask(defaultList.id, null, null, '', prefs.layer || 1),
-      duration: patch.start == null ? 60 : (prefs.defaultDuration ?? 60),
+      duration: patch.start == null ? 60 : newTaskMinutes(prefs),
       ...(patch.date && patch.start != null ? newReminder(prefs) : {}),
       ...patch,
     }
@@ -807,7 +795,7 @@ function Calendar({
   function create(
     date: Day | null = anchor,
     start: number | null = nextHour(),
-    minutes = prefs.defaultDuration ?? 60,
+    minutes = newTaskMinutes(prefs),
   ) {
     const task = newTask(defaultList.id, date, start, '', prefs.layer || 1)
     task.duration = start === null ? 60 : minutes
@@ -930,8 +918,12 @@ function Calendar({
       const base = master
         ? { ...data, tasks: data.tasks.map((t) => (t === master ? setSeriesAbandoned(t, null) : t)) }
         : data
-      result = applyEdits(base, [edit], scope)
+      result = applyScopedEdit(base, edit, scope)
     } catch (e) {
+      if (e instanceof BulkError) {
+        warnScope(t(e.en, e.ru))
+        return
+      }
       if (!(e instanceof UnsupportedShift)) throw e
       warnScope(
         t(
@@ -1391,6 +1383,7 @@ function Calendar({
                 </span>
               </button>
             </h1>
+            <span className="spacer" />
             <div className="date-nav">
               <IconButton tabIndex={0} label={t('Previous period', 'Назад')} onClick={() => step(-1)}>
                 <ChevronLeft />
@@ -1402,14 +1395,12 @@ function Calendar({
                 aria-keyshortcuts="T"
                 label={t('Today', 'Сегодня')}
               >
-                <CalendarDays aria-hidden />
-                <span>{t('Today', 'Сегодня')}</span>
+                <Circle aria-hidden />
               </IconButton>
               <IconButton tabIndex={0} label={t('Next period', 'Вперёд')} onClick={() => step(1)}>
                 <ChevronRight />
               </IconButton>
             </div>
-            <span className="spacer" />
             {(history.length > 0 || future.length > 0) && (
               <div className="extras">
                 <IconButton
@@ -1651,31 +1642,9 @@ function Calendar({
                       {t('Layers', 'Слои')}
                     </button>
                   </div>
-                  <hr />
-                  <button tabIndex={0} onClick={() => openSettings('reminders')}>
-                    <Bell />
-                    {t('Reminder settings', 'Настройки напоминаний')}
-                  </button>
-                  <button tabIndex={0} title={timeZone?.zone} onClick={() => openSettings('general')}>
-                    <Globe2 />
-                    {t('Time zone', 'Часовой пояс')}
-                    <span className="zone-short">{timeZone?.short}</span>
-                  </button>
-                  <hr />
-                  <button tabIndex={0} onClick={() => void fullscreen()}>
-                    {expanded ? <Minimize /> : <Maximize />}
-                    {expanded
-                      ? t('Exit full screen', 'Выйти из полного экрана')
-                      : t('Fill window', 'На весь экран')}
-                  </button>
-                  {!demo && (
-                    <button tabIndex={0} onClick={() => void separate()}>
-                      <ExternalLink />
-                      {t('Open calendar in new window', 'Открыть календарь в новом окне')}
-                    </button>
-                  )}
                   {small && (
                     <>
+                      <hr />
                       <button tabIndex={0} onClick={() => dialog('sources')}>
                         <Link2 />
                         {t('Sources and backups', 'Источники и копии')}
@@ -1702,17 +1671,6 @@ function Calendar({
             >
               <ListChecks aria-hidden />
               <span>{t('Planner', 'Планировщик')}</span>
-            </button>
-            <button
-              tabIndex={0}
-              onClick={() => quickCreate()}
-              className="primary add-main"
-              aria-keyshortcuts="N"
-              title={t('Create', 'Создать') + ' (N)'}
-              aria-label={t('Create', 'Создать')}
-            >
-              <Plus />
-              <span>{t('Create', 'Создать')}</span>
             </button>
           </div>
           {(editing || picked.length > 0) && (

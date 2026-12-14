@@ -431,7 +431,7 @@ main {
   border-radius: 5px;
   flex: none;
   background: var(--tone);
-  color: var(--accent-label);
+  color: #fff;
   border: 1px solid var(--tone);
 }
 .list-check.hidden {
@@ -612,7 +612,6 @@ main {
   align-items: center;
   gap: 1px;
 }
-.today-btn,
 .view-button {
   border: 1px solid var(--border);
   font-size: 13px;
@@ -627,12 +626,8 @@ main {
   width: 13px;
 }
 .view-button:hover,
-.today-btn:hover,
 .toolbar button[aria-expanded='true'] {
   background: var(--faint);
-}
-.today-btn {
-  margin-right: 5px;
 }
 .extras {
   margin-right: 3px;

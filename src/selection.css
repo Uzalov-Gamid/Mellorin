@@ -52,7 +52,7 @@
 .free-gap button:hover,
 .free-gap button:focus-visible {
   color: var(--accent-label);
-  background: var(--accent);
+  background: var(--action);
 }
 .free-gap.chosen {
   border-color: var(--ink);

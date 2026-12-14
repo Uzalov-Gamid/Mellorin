@@ -299,7 +299,7 @@ export function removeSection(s: Snapshot, list: List, key: string): Snapshot {
     }),
   }
 }
-function sectionResolver(list: List) {
+export function sectionResolver(list: List) {
   const keys = new Set(list.sections?.map((s) => s.id))
   return (key?: string) => (key && keys.has(key) ? key : list.sections?.[0]?.id)
 }
@@ -357,7 +357,19 @@ function placeSeries(task: Task, move: boolean, across: boolean, preserveRank: b
   let skip = task.skip
   if (!task.rule) return skip
   for (const [day, patch] of Object.entries(task.skip)) {
-    if (!patch || patch.done || patch.abandoned) continue
+    if (!patch) continue
+    if (patch.done || patch.abandoned) {
+      // Closed dates can still inherit their placement from the master.
+      // Pin it before moving the series, keeping explicit exceptions intact.
+      if (!move && preserveRank) continue
+      if (skip === task.skip) skip = { ...task.skip }
+      skip[day] = {
+        ...(move && { list: task.list, section: task.section || '', parent: task.parent || '' }),
+        ...(!preserveRank && { rank: position(task) }),
+        ...patch,
+      }
+      continue
+    }
     if (
       !(move && ('section' in patch || 'list' in patch || (across && 'parent' in patch))) &&
       (preserveRank || !('rank' in patch))

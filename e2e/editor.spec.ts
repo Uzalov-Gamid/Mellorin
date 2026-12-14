@@ -1,5 +1,5 @@
 import { test, expect, type Locator, type Page } from '@playwright/test'
-import { choose } from './choose'
+import { choose, linkedCalendar } from './choose'
 import { TIME_BLOCKS_ENABLED } from '../src/features'
 
 const button = (surface: Page | Locator, name: string) =>
@@ -9,7 +9,7 @@ const editor = (p: Page) => p.getByRole('dialog').last()
 const card = (p: Page, title: string) => p.locator('.event-body').filter({ hasText: title })
 
 async function draft(p: Page, title: string, timed = false) {
-  await button(p, 'Create').click()
+  await p.keyboard.press('n')
   const d = editor(p)
   await expect(field(d, 'Title')).toBeFocused()
   await field(d, 'Title').fill(title)
@@ -241,7 +241,7 @@ test('compact Russian form remains usable with long text and a note spanning two
   await choose(field(d, 'Language'), 'ru')
   await button(d, 'Готово').click()
   await p.setViewportSize({ width: 360, height: 580 })
-  await button(p, 'Создать').click()
+  await p.keyboard.press('n')
   await button(d, 'Заметка').click()
   await field(d, 'Название').fill('Журнал'.repeat(60))
   await field(d, 'Текст заметки').fill('Очень длинное сообщение '.repeat(20))
@@ -370,7 +370,10 @@ test('children inherit their parent section and changing the list disconnects th
   await field(d, 'Section name').fill('Drafts')
   await button(d, 'Save').click()
   await saved(p)
-  await draft(p, 'Manuscript', true)
+  await button(p, 'Create').click()
+  await expect(field(d, 'Title')).toBeFocused()
+  await field(d, 'Title').fill('Manuscript')
+  await button(d, 'Set time').click()
   await choose(field(d, 'List'), { label: 'Drafts' })
   await button(d, 'Notes, checklist and more').click()
   await button(d, 'Add subtask').click()
@@ -434,7 +437,8 @@ test('expanding an overnight event respects the next focus change before paint',
     })
     observer.observe(dialog, { childList: true, subtree: true })
   })
-  await field(d, 'Start').fill('23:30')
+  // A 15-minute default must cross midnight to mount the end date.
+  await field(d, 'Start').fill('23:50')
   await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => done())))
   await expect(field(d, 'End')).toBeFocused()
   await page.keyboard.insertText('02:00')
@@ -514,10 +518,7 @@ test('a stale draft can be saved as a copy without overwriting the other window'
   const d = await draft(p, 'Shared entry', true)
   await button(d, 'Create').click()
   await saved(p)
-  await button(p, 'More options').click()
-  const popup = p.waitForEvent('popup')
-  await button(p, 'Open calendar in new window').click()
-  const other = await popup
+  const other = await linkedCalendar(p)
   await card(p, 'Shared entry').click()
   await field(d, 'Title').fill('My local copy')
   await button(d, 'Notes, checklist and more').click()
@@ -635,10 +636,7 @@ test('a new copy cannot use an imported BYMONTHDAY rule that never occurs in the
   page: p,
 }) => {
   const d = await importAdditionalDates(p)
-  await button(p, 'More options').click()
-  const popup = p.waitForEvent('popup')
-  await button(p, 'Open calendar in new window').click()
-  const other = await popup
+  const other = await linkedCalendar(p)
   await card(p, 'Sparse days').click()
   await field(d, 'Title').fill('My local item')
   await card(other, 'Sparse days').click()

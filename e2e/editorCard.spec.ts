@@ -40,7 +40,7 @@ test('a calendar click opens the short form, Tab goes straight to the descriptio
   await page.keyboard.press('Tab')
   await expect(field(d, 'Notes')).toBeFocused()
   await page.keyboard.insertText('First impressions\nFinal checklist')
-  await choose(field(d, 'Priority'), { label: 'High' })
+  await d.getByRole('radio', { name: 'High', exact: true }).click()
   await choose(field(d, 'List'), { label: 'Work' })
   await field(d, 'Notes').press('Control+Enter')
   await expect(d).toHaveCount(0)
@@ -49,7 +49,7 @@ test('a calendar click opens the short form, Tab goes straight to the descriptio
   await card(page, 'Gallery project').click()
   await expect(field(d, 'Notes')).toHaveValue('First impressions\nFinal checklist')
   await expect(field(d, 'List')).toHaveAttribute('value', 'work')
-  await expect(field(d, 'Priority')).toHaveAttribute('value', '3')
+  await expect(d.getByRole('radio', { name: 'High', exact: true })).toBeChecked()
   await expect(button(d, 'Complete')).toBeVisible()
   await title.fill('Gallery')
   await title.press('Enter')
@@ -59,7 +59,7 @@ test('a calendar click opens the short form, Tab goes straight to the descriptio
 
 test('the schedule opens on demand, returns focus and edits times in place', async ({ page }) => {
   const d = popup(page)
-  await button(page, 'Create').click()
+  await page.keyboard.press('n')
   await field(d, 'Title').fill('Essay')
   await button(d, 'Set time').press('Enter')
   await expect(field(d, 'Start')).toBeFocused()
@@ -96,7 +96,7 @@ test.describe('native time formats', () => {
   test.use({ locale: 'en-US' })
   test('the short form reserves the full width of a time with an AM/PM control', async ({ page }) => {
     const d = popup(page)
-    await button(page, 'Create').click()
+    await page.keyboard.press('n')
     await field(d, 'Title').fill('Review')
     await button(d, 'Set time').click()
     await field(d, 'Start').fill('15:35')

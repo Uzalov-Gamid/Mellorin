@@ -1,5 +1,5 @@
 import { test, expect, type Locator, type Page } from '@playwright/test'
-import { choose } from './choose'
+import { choose, linkedCalendar } from './choose'
 
 const day = '2030-04-15'
 const btn = (p: Page | Locator, name: string) => p.getByRole('button', { name, exact: true })
@@ -24,7 +24,7 @@ async function addSection(p: Page, title: string, action = 'Add section') {
   await ready(p)
 }
 async function plan(p: Page, title: string, start = '10:00', end = '10:30') {
-  await btn(p, 'Create').click()
+  await p.keyboard.press('n')
   const d = dlg(p)
   await field(d, 'Title').fill(title)
   await btn(d, 'Set time').click()
@@ -201,11 +201,7 @@ test('new calendar and task windows share changes but preserve the owner’s wor
   await plan(p, 'Original')
   const grid = p.locator('.grid-wrap')
   await grid.evaluate((el) => (el.scrollTop = 413))
-  await btn(p, 'More options').click()
-  const popup = p.waitForEvent('popup')
-  await btn(p, 'Open calendar in new window').click()
-  const cal = await popup
-  await expect(cal.locator('.grid-wrap')).toBeVisible()
+  const cal = await linkedCalendar(p)
   await expect.poll(() => cal.locator('.grid-wrap').evaluate((el) => el.scrollTop)).toBe(413)
   await expect(cal.locator('.event-body')).toContainText('Original')
   await btn(side(p), 'Inbox').click()

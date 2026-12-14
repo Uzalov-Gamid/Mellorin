@@ -1,12 +1,12 @@
 import { test, expect, type Locator, type Page } from '@playwright/test'
-import { choose } from './choose'
+import { choose, linkedCalendar } from './choose'
 
 const button = (root: Locator | Page, name: string) => root.getByRole('button', { name, exact: true })
 const field = (root: Locator, name: string) => root.getByLabel(name, { exact: true })
 const cards = (p: Page, name: string) => p.locator('.event-body').filter({ hasText: name })
 const editor = (p: Page) => p.getByRole('dialog')
 async function entry(p: Page, name: string, at = '10:00') {
-  await button(p, 'Create').click()
+  await p.keyboard.press('n')
   const d = editor(p)
   await field(d, 'Title').fill(name)
   await button(d, 'Set time').click()
@@ -57,7 +57,7 @@ test('a task without an end time can be moved to midnight, reloaded and extended
   await item.click()
   await expect(field(d, 'Start')).toHaveValue('00:00')
   await button(d, 'Add end time').click()
-  await expect(field(d, 'End')).toHaveValue('01:00')
+  await expect(field(d, 'End')).toHaveValue('00:15')
   await field(d, 'End').fill('00:11')
   await button(d, 'Save').click()
   await expect(item).toHaveAccessibleName('Check in · 00:00–00:11')
@@ -123,10 +123,7 @@ test('a restored draft cannot replace changes from another window', async ({ pag
   await cards(p, 'Source').click()
   await field(d, 'Title').fill('My draft')
   await p.keyboard.press('Escape')
-  await button(p, 'More options').click()
-  const popup = p.waitForEvent('popup')
-  await button(p, 'Open calendar in new window').click()
-  const other = await popup
+  const other = await linkedCalendar(p)
   await cards(other, 'Source').click()
   await field(editor(other), 'Title').fill('Changed elsewhere')
   await button(editor(other), 'Save').click()

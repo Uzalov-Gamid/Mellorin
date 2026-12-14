@@ -35,6 +35,7 @@ import {
   difference,
   distance,
   sumDays,
+  today,
   iso,
   validDay,
   parseRule,
@@ -604,50 +605,104 @@ export function TaskEditor({
   )
 }
 
+type ScopeRequest =
+  { edit: Edit; first: boolean } | { item: Occurrence; choices: Scope[]; title: string; detail?: string }
+
+function ScopeTimes({ occ, patch }: Edit) {
+  const { t, format, time, when } = useText()
+  const next = patch && { ...occ, ...patch }
+  if (!next || (occ.date === next.date && occ.start === next.start && occ.duration === next.duration))
+    return <TaskTime item={occ} />
+
+  const year = today().slice(0, 4)
+  const date = (day: string) =>
+    format(day, {
+      day: 'numeric',
+      month: 'short',
+      ...(day.slice(0, 4) !== year ? { year: 'numeric' } : {}),
+    })
+  function interval(fields: Fields) {
+    const { date: day, start, duration } = fields
+    if (!day) return when(null)
+    const last = endDate(fields)!
+    if (start === null)
+      return date(day) + (day === last ? '' : ' – ' + date(last)) + ' · ' + t('All day', 'Весь день')
+    const from = date(day) + ' · ' + time(start)
+    if (!duration) return from
+    const to = time(start + duration)
+    return day === last ? (
+      from + '–' + to
+    ) : (
+      <>
+        <span>{from}</span> –{' '}
+        <span>
+          {date(last)} · {to}
+        </span>
+      </>
+    )
+  }
+  return (
+    <dl className="scope-times">
+      <dt>{t('Before', 'Было')}</dt>
+      <dd>{interval(occ)}</dd>
+      <dt>{t('After', 'Стало')}</dt>
+      <dd>{interval(next)}</dd>
+    </dl>
+  )
+}
+
 export function ScopeEditor({
   warning,
-  edit,
   apply,
   close,
-  first,
-}: {
+  ...request
+}: ScopeRequest & {
   warning?: string
-  edit: Edit
   apply: (scope: Scope) => void
   close: () => void
-  first: boolean
 }) {
   const { t } = useText()
-  const canOne = edit.patch?.rule === undefined || edit.patch?.date === null
+  const quick = 'choices' in request
+  const item = quick ? request.item : request.edit.occ
+  const choices: [Scope, typeof Circle, string][] = [
+    ['one', Circle, t('Only this occurrence', 'Только этот повтор')],
+    ['following', ListEnd, t('This and following', 'Этот и следующие')],
+    ['all', Repeat2, t('Entire series', 'Вся серия')],
+  ]
+  const available = choices.filter(([scope]) => {
+    if (quick) return request.choices.includes(scope)
+    if (scope === 'following') return !request.first
+    if (scope === 'one')
+      return request.edit.patch?.rule === undefined || request.edit.patch.date === null
+    return true
+  })
   return (
-    <Sheet title={t('Change repeating entry', 'Изменение серии')} close={close} small>
+    <Sheet
+      title={quick ? request.title : t('Change repeating entry', 'Изменение серии')}
+      close={close}
+      small
+    >
       <div className="dialog-content editor-scope editor-sheet">
-        <b className="editor-wrap">{edit.occ.title}</b>
-        <TaskTime item={edit.occ} />
+        <b className="editor-wrap">{item.title}</b>
+        {quick ? <TaskTime item={item} absoluteDate /> : <ScopeTimes {...request.edit} />}
+        {quick && request.detail && <span className="editor-wrap">{request.detail}</span>}
         {warning && (
           <p role="alert" className="warning">
             {warning}
           </p>
         )}
-        {canOne && (
-          <button className="secondary" onClick={() => apply('one')}>
-            <Circle />
-            {t('Only this occurrence', 'Только этот повтор')}
+        {available.map(([scope, Icon, label], index) => (
+          <button
+            key={scope}
+            className="secondary"
+            data-focus={quick && index === 0 ? '' : undefined}
+            onClick={() => apply(scope)}
+          >
+            <Icon />
+            {label}
             <ChevronRight />
           </button>
-        )}
-        {!first && (
-          <button className="secondary" onClick={() => apply('following')}>
-            <ListEnd />
-            {t('This and following', 'Этот и следующие')}
-            <ChevronRight />
-          </button>
-        )}
-        <button className="secondary" onClick={() => apply('all')}>
-          <Repeat2 />
-          {t('Entire series', 'Вся серия')}
-          <ChevronRight />
-        </button>
+        ))}
       </div>
       <footer>
         <button className="plain" onClick={close}>

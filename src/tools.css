@@ -236,8 +236,7 @@
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  min-width: 210px;
-  width: max-content;
+  width: 248px;
   max-width: min(310px, calc(100vw - 12px));
   max-height: calc(100dvh - 12px);
   overflow: auto;
@@ -248,7 +247,7 @@
   box-shadow: var(--shadow);
   overscroll-behavior: contain;
 }
-.tools-menu button,
+.tools-menu > button,
 .tools-choices button,
 .tools-actions button {
   text-align: left;
@@ -267,38 +266,77 @@
 .tools-pills button[aria-pressed='true'] {
   background: var(--hover);
 }
-.tools-menu button {
+.tools-menu > button {
   border-radius: 5px;
   padding: 6px 9px;
   min-height: 31px;
 }
-.tools-menu button:is(:hover, :focus-visible):not(:disabled) {
+.tools-menu > button:is(:hover, :focus-visible):not(:disabled) {
   background: var(--menu-active);
 }
-.tools-menu button > svg[data-priority='3'] {
-  color: var(--danger);
-}
-.tools-menu button > svg[data-priority='2'] {
-  color: #ffbe5c;
-}
-.tools-menu button > svg[data-priority='1'] {
-  color: #7dbbff;
-}
-.tools-menu button > .priority-check {
-  color: var(--accent);
-  margin-left: auto;
-}
-.tools-menu button:focus-visible {
+.tools-menu > button:focus-visible {
   outline: 1px solid var(--accent);
   outline-offset: 0;
 }
-.tools-menu button > svg,
+.tools-menu > button > svg,
 .tools-actions button > svg {
   color: var(--muted);
 }
-.tools-menu button[aria-haspopup] svg:last-child,
+.tools-menu > button[aria-haspopup] svg:last-child,
 .tools-choices button[aria-pressed='true'] svg:last-child {
   margin-left: auto;
+}
+.quick-dates {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  flex: none;
+  gap: 2px;
+  margin-bottom: 2px;
+}
+.quick-dates button {
+  min-height: 31px;
+  border-radius: 6px;
+}
+.quick-dates b {
+  font-size: 13px;
+  font-weight: 600;
+}
+.quick-dates button:is(:hover, :focus-visible):enabled,
+.tools-menu .tools-tag button[aria-checked='true'] {
+  background: var(--menu-active);
+}
+.quick-dates button:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 0;
+}
+.tools-menu > .menu-delete,
+.tools-menu > .menu-delete > svg {
+  color: var(--danger);
+}
+.tools-menu > input {
+  flex: none;
+  margin: 3px 4px 5px;
+  width: auto;
+  font-size: 13px;
+}
+.tools-menu > .tools-choices {
+  overflow-y: auto;
+  max-height: min(280px, 50dvh);
+  padding: 3px;
+  gap: 1px;
+}
+.tools-menu .tools-tag button {
+  min-height: 30px;
+  padding: 6px;
+}
+.tools-menu > .apply-tags {
+  color: var(--accent);
+  justify-content: center;
+  margin-top: 4px;
+  background: var(--tint);
+}
+.tools-menu > .apply-tags > svg {
+  color: currentColor;
 }
 .tools-menu hr {
   margin: 4px;

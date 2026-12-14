@@ -1,52 +1,73 @@
+import { choose } from './choose'
 import { expect, test, type Locator } from '@playwright/test'
 
 const button = (parent: Locator, name: string) => parent.getByRole('button', { name, exact: true })
 
-test('calendar toolbar keeps Today and creation reachable at desktop and compact widths', async ({
+test('calendar uses a round Today control on the right and keeps creation on N', async ({
   page,
-}) => {
+}, info) => {
   await page.clock.setFixedTime(new Date('2030-04-15T10:27:00+03:00'))
   await page.goto('/')
   await page.getByRole('button', { name: 'Try an example week' }).click()
   const bar = page.locator('.calendar-main > .toolbar')
   const today = button(bar, 'Today')
-  await expect(today.locator('span')).toBeVisible()
-  await expect(button(bar, 'Create').locator('span')).toBeVisible()
+  await expect(today.locator('svg circle')).toHaveCount(1)
+  await expect(today).toHaveText('')
+  await expect(today).toHaveAttribute('aria-keyshortcuts', 'T')
   await expect(button(bar, 'Undo')).toHaveCount(0)
   await expect(button(bar, 'Redo')).toHaveCount(0)
   await button(bar, 'Next period').click()
   await expect(page.locator('.day-cell[data-day="2030-04-22"]')).toBeInViewport()
   await today.click()
   await expect(page.locator('.day-cell[data-day="2030-04-15"]')).toBeInViewport()
-  for (const width of [1024, 390, 320]) {
+  for (const width of [1380, 1024, 850, 610, 551, 540, 390, 320]) {
     await page.setViewportSize({ width, height: 700 })
-    await expect(today.locator('svg')).toBeVisible()
-    await expect(today.locator('span')).toBeHidden()
-    for (const name of ['Planner', 'Create', 'Today', 'More options'])
+    await expect(button(bar, 'Create')).toHaveCount(0)
+    for (const name of ['Planner', 'Previous period', 'Next period', 'Today', 'More options'])
       await expect(button(bar, name)).toBeInViewport({ ratio: 1 })
     expect(await bar.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+    const nav = await bar.locator('.date-nav').boundingBox()
+    const frame = await bar.boundingBox()
+    expect(nav!.x).toBeGreaterThan(frame!.x + frame!.width * 0.4)
+    if ([1380, 320].includes(width))
+      await bar.screenshot({ path: info.outputPath('bar-' + width + '.png') })
   }
+  await page.keyboard.press('n')
+  await expect(page.getByRole('dialog').getByLabel('Title', { exact: true })).toBeFocused()
 })
 
-test('calendar toolbar opens the right settings sections from More and restores focus', async ({
+test('More has no duplicated settings or legacy window commands, settings stay reachable', async ({
   page,
-}) => {
+}, info) => {
   await page.goto('/')
   const bar = page.locator('.calendar-main > .toolbar')
   const more = button(bar, 'More options')
   for (const width of [1380, 320]) {
     await page.setViewportSize({ width, height: 620 })
     await more.press('Enter')
-    const zone = bar.getByRole('button', { name: /^Time zone/ })
-    await expect(zone).toHaveAttribute('title', 'Europe/Moscow')
-    await zone.click()
-    await expect(page.getByRole('dialog')).toContainText('Time zone')
+    const options = bar.locator('.pop.options')
+    await expect(options).toBeInViewport({ ratio: 1 })
+    await expect(button(options, 'Arrange tasks')).toBeVisible()
+    await expect(
+      options.getByRole('button', {
+        name: /Reminder settings|Time zone|Fill window|Exit full screen|Open calendar in new window/,
+      }),
+    ).toHaveCount(0)
+    await expect(options.locator('[title="Europe/Moscow"]')).toHaveCount(0)
+    await options.screenshot({ path: info.outputPath('options-' + width + '.png') })
+    if (width === 320) await button(options, 'Settings').click()
+    else {
+      await page.keyboard.press('Escape')
+      await expect(more).toBeFocused()
+      await button(page.locator('.sidebar'), 'Settings').click()
+    }
+    const dialog = page.getByRole('dialog')
+    await expect(dialog).toContainText('Time zone')
+    await expect(dialog).toContainText('Europe/Moscow')
+    if (width === 320) await choose(dialog.getByLabel('Settings section', { exact: true }), 'reminders')
+    else await button(dialog, 'Reminders').click()
+    await expect(dialog).toContainText('Enable reminders')
     await page.keyboard.press('Escape')
-    await expect(more).toBeFocused()
-    await more.press('Enter')
-    await button(bar, 'Reminder settings').click()
-    await expect(page.getByRole('dialog')).toContainText('Enable reminders')
-    await page.keyboard.press('Escape')
-    await expect(more).toBeFocused()
+    await expect(dialog).toHaveCount(0)
   }
 })

@@ -1,5 +1,5 @@
 import { expect, test, type Page, type Locator } from '@playwright/test'
-import { choose } from './choose'
+import { choose, linkedCalendar } from './choose'
 
 const button = (host: Page | Locator, name: string) => host.getByRole('button', { name, exact: true })
 
@@ -83,7 +83,7 @@ test('protects the built-in list and confirms deletion of an empty list in a com
 test('a series cannot be moved into a list deleted while choosing its scope', async ({ page }) => {
   const d = page.getByRole('dialog')
   const field = (name: string) => d.getByLabel(name, { exact: true })
-  await button(page, 'Create').click()
+  await page.keyboard.press('n')
   await field('Title').fill('Rehearsal')
   await button(d, 'Set time').click()
   await field('Date').fill('2030-04-15')
@@ -95,10 +95,7 @@ test('a series cannot be moved into a list deleted while choosing its scope', as
   const entries = (title: string) => page.locator('.event-body').filter({ hasText: title })
   await expect(entries('Rehearsal')).toHaveCount(3)
   await expect(page.locator('.sr[aria-live]')).toBeEmpty()
-  await button(page, 'More options').click()
-  const opened = page.waitForEvent('popup')
-  await button(page, 'Open calendar in new window').click()
-  const other = await opened
+  const other = await linkedCalendar(page)
   await entries('Rehearsal').nth(1).click()
   await field('Title').fill('Unpublished draft')
   await choose(field('List'), 'work')

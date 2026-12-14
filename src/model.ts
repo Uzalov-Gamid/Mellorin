@@ -299,6 +299,10 @@ export function parseClock(text: string): string | undefined {
   const hours = period ? (hour % 12) + (period === 'pm' ? 12 : 0) : hour
   return pad(hours) + ':' + match[3]
 }
+// Only newly timed tasks inherit this value. Stored lengths and a range
+// explicitly drawn on the grid take precedence.
+export const newTaskMinutes = (prefs: Partial<Prefs>) => prefs.defaultDuration ?? 15
+
 export function newReminder(p: Partial<Prefs>) {
   return p.remindersEnabled !== false && p.defaultReminder !== undefined
     ? { reminder: true, remindBefore: p.defaultReminder }
@@ -575,9 +579,11 @@ export function splitDays(items: Occurrence[], days: Day[]) {
 }
 
 export function firstOpen(t: Task | undefined, day: Day | null): boolean {
-  if (!day || !t?.date || !t.rule || day <= t.date) return true
+  if (!day || !t?.date || !t.rule) return true
   const open = (d: Day) => d < day && t.skip[d] !== null && !t.skip[d]?.done && !t.skip[d]?.abandoned
+  // Splitting on an RDATE can leave open extra dates before the new DTSTART.
   if (t.extra?.some(open)) return false
+  if (day <= t.date) return true
   const rule = parseRule(t.date, t.rule)
   let d = rule.after(new Date(t.date), true)
   while (d && iso(d) < day) {
@@ -746,14 +752,20 @@ export function editTasks(data: Snapshot, edits: Edit[], scope: Scope = 'one'): 
       }
       continue
     }
-    const split = scope === 'following' && original > t.date
-    if (split)
+    const earlier = scope === 'following' ? t.extra?.filter((d) => d < original) : undefined
+    const split = scope === 'following' && (original > t.date || !!earlier?.length)
+    if (split) {
+      // When the head contains only RDATEs, anchor it to the first of them.
+      // Otherwise its UNTIL would precede DTSTART and the export could lose it.
+      const anchor = original <= t.date ? earlier?.sort()[0] : undefined
       tasks[i] = {
         ...t,
+        ...(anchor ? { date: anchor, rule: 'FREQ=DAILY;COUNT=1' } : {}),
         until: sumDays(original, -1),
         skip: Object.fromEntries(Object.entries(t.skip).filter(([d]) => d < original)),
-        extra: t.extra?.filter((d) => d < original),
+        extra: anchor ? earlier?.filter((d) => d !== anchor) : earlier,
       }
+    }
     const frozen = (p: Partial<Fields> | null, d: Day) => p && (p.done || p.abandoned) && d !== original
     const detachHistory = () => {
       for (const [d, p] of Object.entries(t.skip)) {
@@ -809,6 +821,8 @@ export function editTasks(data: Snapshot, edits: Edit[], scope: Scope = 'one'): 
           if (!changeRule) {
             const copy = closedCopy(t, d)
             if (!copy.color && (t.color || patch.color)) copy.color = ''
+            if (!copy.section && (t.section || patch.section)) copy.section = ''
+            if (!copy.parent && (t.parent || patch.parent)) copy.parent = ''
             skip[shifted] = copy
           }
           continue

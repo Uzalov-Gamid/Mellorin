@@ -37,3 +37,29 @@ export async function arrangeTasks(page: Page) {
   await page.getByRole('button', { name: 'More options', exact: true }).click()
   await page.locator('.pop.options').getByRole('button', { name: 'Arrange tasks', exact: true }).click()
 }
+
+// Use a second page in the same browser context with the real opener link.
+// An independent context.newPage() shares IndexedDB but receives no revisions.
+export async function linkedCalendar(page: Page) {
+  // Reuse Vite's exact module URL, including its hot-update query. A second
+  // copy would have a different registry of windows for revision messages.
+  const path = '/src/windows.ts'
+  const windows = (await page.requests()).find((r) => new URL(r.url()).pathname === path)?.url() || path
+  const [other] = await Promise.all([
+    page.waitForEvent('popup'),
+    page.evaluate(
+      async ({ windows, storage, model, view }) => {
+        const { native, load } = await import(storage)
+        if (native) throw new Error('Browser fixtures only')
+        const { openWorkspace, viewport } = await import(windows)
+        const { restorePosition } = await import(view)
+        const { today } = await import(model)
+        const saved = restorePosition((await load(false)).data)
+        await openWorkspace(viewport(saved?.day || today(), undefined, saved?.selected))
+      },
+      { windows, storage: '/src/storage.ts', model: '/src/model.ts', view: '/src/viewState.ts' },
+    ),
+  ])
+  await expect(other.locator('.grid-wrap, .month')).toBeVisible()
+  return other
+}

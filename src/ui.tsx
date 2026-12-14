@@ -2,7 +2,6 @@ import {
   createContext,
   useContext,
   useEffect,
-  useLayoutEffect,
   useRef,
   type ReactNode,
   type ButtonHTMLAttributes,
@@ -83,40 +82,9 @@ export function Sheet({
 }) {
   const r = useRef<HTMLDialogElement>(null)
   const origin = useContext(PopupOrigin)
-  useLayoutEffect(() => {
-    const dialog = r.current!
-    if (!origin || !dialog.querySelector(':scope > .editor-sheet')) return
-    const resize = () => {
-      if (innerWidth < 740) {
-        dialog.style.cssText = ''
-        return
-      }
-      const { width: w, height: h } = dialog.getBoundingClientRect()
-      if (!w || !h) return
-      let x = origin.x + w + 28 < innerWidth ? origin.x + 14 : origin.x - w - 14
-      if (origin.column?.isConnected) {
-        const { left, right } = origin.column.getBoundingClientRect()
-        if (right + w + 24 <= innerWidth) x = right + 12
-        else if (left >= w + 24) x = left - w - 12
-      }
-      const top = Math.max(macWindow ? 44 : 12, Math.min(innerHeight - h - 12, origin.y - 58))
-      Object.assign(dialog.style, {
-        margin: '0',
-        left: Math.max(12, Math.min(x, innerWidth - w - 12)) + 'px',
-        top: top + 'px',
-        right: 'auto',
-        bottom: 'auto',
-      })
-    }
-    const observer = new ResizeObserver(resize)
-    observer.observe(dialog)
-    window.addEventListener('resize', resize)
-    return () => {
-      observer.disconnect()
-      window.removeEventListener('resize', resize)
-    }
-  }, [origin])
   const { t } = useText()
+  // A menu restores its trigger in a layout effect. Capture that focus before
+  // the modal makes the rest of the window inert, then position it in the same turn.
   useEffect(() => {
     const dialog = r.current!
     const prev = document.activeElement
@@ -131,6 +99,44 @@ export function Sheet({
       if (prev instanceof HTMLElement && prev.isConnected) prev.focus({ preventScroll: true })
     }
   }, [])
+  useEffect(() => {
+    const dialog = r.current!
+    if (!origin || !dialog.querySelector(':scope > .editor-sheet')) return
+    const resize = () => {
+      if (innerWidth < 740) {
+        dialog.style.cssText = ''
+        delete dialog.dataset.from
+        return
+      }
+      const { width: w, height: h } = dialog.getBoundingClientRect()
+      if (!w || !h) return
+      let x = origin.x + w + 28 < innerWidth ? origin.x + 14 : origin.x - w - 14
+      if (origin.column?.isConnected) {
+        const { left, right } = origin.column.getBoundingClientRect()
+        if (right + w + 24 <= innerWidth) x = right + 12
+        else if (left >= w + 24) x = left - w - 12
+      }
+      const top = Math.max(macWindow ? 44 : 12, Math.min(innerHeight - h - 12, origin.y - 58))
+      const left = Math.max(12, Math.min(x, innerWidth - w - 12))
+      dialog.dataset.from = left >= origin.x ? 'left' : left + w <= origin.x ? 'right' : 'below'
+      Object.assign(dialog.style, {
+        margin: '0',
+        left: left + 'px',
+        top: top + 'px',
+        right: 'auto',
+        bottom: 'auto',
+      })
+    }
+    // Resolve the anchor before the first frame, even when the editor opens beside a card.
+    resize()
+    const observer = new ResizeObserver(resize)
+    observer.observe(dialog)
+    window.addEventListener('resize', resize)
+    return () => {
+      observer.disconnect()
+      window.removeEventListener('resize', resize)
+    }
+  }, [origin])
   return (
     <dialog
       ref={r}
@@ -234,12 +240,14 @@ export function Row({
     </div>
   )
 }
-export function TaskTime({ item }: { item: Occurrence }) {
-  const { when, t, time } = useText()
+export function TaskTime({ item, absoluteDate = false }: { item: Occurrence; absoluteDate?: boolean }) {
+  const { when, t, time, format } = useText()
   return (
     <span className="meta">
       <Clock3 size={14} />
-      {when(item.date)}
+      {absoluteDate && item.date
+        ? format(item.date, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })
+        : when(item.date)}
       {item.date &&
         (item.start == null
           ? ' · ' + t('All day', 'Весь день')

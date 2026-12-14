@@ -2,6 +2,33 @@
 
 ## Unreleased
 
+### 1.0.0-alpha.19
+
+- Switch actions, selected dates, menus, focus rings and settings to light blue. Use dark labels on filled controls and keep the preview distinct on the daily planner strip. List colors, task colors and priority flags stay unchanged.
+
+### 1.0.0-alpha.18
+
+- Keep the all-day separator inside the calendar header. On macOS, collapsing a resized row could leave a line across timed tasks at the old divider position.
+
+### 1.0.0-alpha.17
+
+- Use dark teal actions, selection backgrounds and focus accents across the calendar, lists, planner and settings. Existing list, card and priority colors are unchanged.
+- Open the editor with a short fade from the clicked card. Menus and their backdrops appear gradually. Typing works immediately. Reduce Motion in the app or system skips the animation.
+- Compare the original and proposed times before moving a repeating task. A range crossing midnight includes the end date.
+- Shift a series from a previously moved occurrence without copying its custom start or duration to other days. Keep edited titles, completed items and skipped days intact.
+- Include earlier open extra dates when deciding whether to offer This and following. Preserve them on a second series split and on export.
+
+### 1.0.0-alpha.16
+
+- A single click on the time grid starts a 15-minute task by default. Choose a different length in Settings → Tasks or drag to select an exact interval.
+- Return to today with the circle between the arrows on the right. Create tasks with N, a list’s plus button or by selecting time in the grid. The calendar toolbar no longer has a separate Create button.
+- Find the system time zone under General and notifications under Reminders. The calendar menu no longer duplicates those settings or offers window management commands.
+- Resize All day anywhere along the bottom edge without a permanent grip. Keep hour lines behind dimmed cards and avoid snapping back to the old height on release.
+- Right-click a task to pick today, tomorrow or seven days from today, open the date editor or clear the schedule with confirmation. Moving a timed task to a day preserves the displayed hour, duration, reminder and calendar time zone.
+- Set priority with four flags in the menu, editor and bulk actions. The selected flag has a separate check. Use left and right arrows to move along a row.
+- Choose several tags before applying them. Move a task to a list and section together, including another column in the current list. Moving a series preserves the old placement of completed occurrences.
+- Choose the affected occurrences once for a quick date, priority, tags, move or copy. The prompt shows the affected date and only offers valid choices. Escape returns focus to the task.
+
 ### 1.0.0-alpha.15
 
 - Resize a long task across the free part of either edge even when a short task appears inside it. Completed tasks keep the same hit area at the current-time line.

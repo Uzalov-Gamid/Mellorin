@@ -1,0 +1,20 @@
+.task-move-label {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 1px;
+}
+.task-move-label small {
+  color: var(--muted);
+  font-size: 11px;
+}
+.tools-menu > button > .task-move-check {
+  margin-left: auto;
+  color: var(--accent);
+}
+.tools-menu > button[data-move-list] > svg:first-child {
+  width: 13px;
+  height: 13px;
+  margin-inline: 1.5px;
+  stroke-width: 3;
+}

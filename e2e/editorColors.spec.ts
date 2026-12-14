@@ -53,7 +53,7 @@ test('keyboard navigation selects a swatch, Escape dismisses only the palette, i
   page,
 }) => {
   const d = editor(page)
-  await button(page, 'Create').click()
+  await page.keyboard.press('n')
   await field(d, 'Title').fill('Workshop')
   await button(d, 'Event').click()
   const color = button(d, 'Event color')
@@ -103,7 +103,7 @@ test('keyboard navigation selects a swatch, Escape dismisses only the palette, i
 
 test('resetting one occurrence keeps its siblings colored after restart', async ({ page }) => {
   const d = editor(page)
-  await button(page, 'Create').click()
+  await page.keyboard.press('n')
   await field(d, 'Title').fill('Stretch')
   const color = button(d, 'Task color')
   const original = await color.getAttribute('aria-description')
@@ -227,8 +227,9 @@ test('narrow Russian editor keeps the action row visible through long forms and 
   const d = editor(page)
   await choose(field(d, 'Language'), 'ru')
   await button(d, 'Готово').click()
+  await expect(d).toHaveCount(0)
   await page.setViewportSize({ width: 320, height: 480 })
-  await button(page, 'Создать').click()
+  await page.keyboard.press('n')
   await field(d, 'Название').fill('Текст '.repeat(60))
   await button(d, 'Ко времени').click()
   await choose(field(d, 'Повтор'), { label: 'Еженедельно' })

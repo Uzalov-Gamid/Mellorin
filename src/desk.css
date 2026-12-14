@@ -48,7 +48,7 @@
   color: var(--accent-label);
 }
 .calendar-desk .primary:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--action) 90%, black);
+  background: var(--accent-hover);
 }
 .calendar-desk :is(.desk-clock-options, .desk-controls) .segmented {
   padding: 2px;
@@ -480,7 +480,7 @@
 }
 .desk-time-strip {
   height: 8px;
-  background: var(--muted);
+  background: #5c5f65;
   position: relative;
   border-radius: 3px;
   overflow: hidden;
