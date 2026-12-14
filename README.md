@@ -2,6 +2,8 @@
 
 # Mellorin for Obsidian
 
+**Final Obsidian edition · [v0.5.0](https://github.com/Uzalov-Gamid/Mellorin/releases/tag/v0.5.0).** This branch preserves the plugin. Future development continues in the [Mellorin repository](https://github.com/Uzalov-Gamid/Mellorin) as a standalone application.
+
 Mellorin brings a weekly calendar, TickTick tasks and interactive study sessions into an existing Markdown vault. Open the dashboard in Obsidian, move between a task and its source notes, and see changes against the material you actually use.
 
 [Русский](README.ru.md) · [Development guide](docs/development.md) · [Architecture](docs/architecture.md) · [Changelog](CHANGELOG.md) · [Releases](https://github.com/Uzalov-Gamid/Mellorin/releases)

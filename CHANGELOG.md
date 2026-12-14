@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.5.0 — Final Obsidian edition
+
+This release preserves the calendar, study tools and vault integration before development moves to a standalone application. Existing vaults keep their notes, settings, history and local edits. To upgrade, use the included installer and reload the plugin. The [installation guide](https://github.com/Uzalov-Gamid/Mellorin/blob/v0.5.0/docs/development.md) includes a preview command.
+
 - Group each workout with its adjoining preparations, trips and shower in a Gym block. Dinner stays separate. A manual Gym block covering the workout takes precedence. The underlying tasks keep their own times and reminders.
 
 - Retry interrupted TickTick reads once. If rechecking past study activity fails, the calendar can still refresh using the same intervals verified earlier that day. Current data and permission errors still require a successful response.
