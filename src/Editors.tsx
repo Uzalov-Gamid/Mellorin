@@ -1,3 +1,4 @@
+import { TIME_BLOCKS_ENABLED } from './features'
 import { useState, useRef, useMemo, type FormEvent } from 'react'
 import {
   Bookmark,
@@ -772,32 +773,34 @@ export function ListEditor({
             <span>{t('Marker', 'Метка')}</span>
             <MarkPicker value={item.mark} choose={(mark) => setItem({ ...item, mark })} />
           </div>
-          <details>
-            <summary>{t('Automatic blocks', 'Автоматические блоки')}</summary>
-            <p className="hint">
-              {t(
-                'Group adjacent entries using a preset. Individual times stay unchanged.',
-                'Группировка по правилу сохраняет время отдельных записей.',
-              )}
-            </p>
-            <select
-              aria-label={t('Automatic blocks', 'Автоматические блоки')}
-              value={item.role}
-              onChange={(e) => setItem({ ...item, role: e.target.value as List['role'] })}
-            >
-              <option value="regular">{t('No automatic blocks', 'Без группировки')}</option>
-              <option value="english">
-                {t('English · adjacent lessons', 'Английский · соседние уроки')}
-              </option>
-              <option value="college">
-                {t('College · classes and breaks', 'Колледж · занятия и перемены')}
-              </option>
-              <option value="sport">{t('Gym · workouts', 'Зал · тренировки')}</option>
-              <option value="routine">
-                {t('Gym · travel and preparation', 'Зал · дорога и сборы')}
-              </option>
-            </select>
-          </details>
+          {TIME_BLOCKS_ENABLED && (
+            <details>
+              <summary>{t('Automatic blocks', 'Автоматические блоки')}</summary>
+              <p className="hint">
+                {t(
+                  'Group adjacent entries using a preset. Individual times stay unchanged.',
+                  'Группировка по правилу сохраняет время отдельных записей.',
+                )}
+              </p>
+              <select
+                aria-label={t('Automatic blocks', 'Автоматические блоки')}
+                value={item.role}
+                onChange={(e) => setItem({ ...item, role: e.target.value as List['role'] })}
+              >
+                <option value="regular">{t('No automatic blocks', 'Без группировки')}</option>
+                <option value="english">
+                  {t('English · adjacent lessons', 'Английский · соседние уроки')}
+                </option>
+                <option value="college">
+                  {t('College · classes and breaks', 'Колледж · занятия и перемены')}
+                </option>
+                <option value="sport">{t('Gym · workouts', 'Зал · тренировки')}</option>
+                <option value="routine">
+                  {t('Gym · travel and preparation', 'Зал · дорога и сборы')}
+                </option>
+              </select>
+            </details>
+          )}
           {editing && (item.archived || data.lists.some((l) => !l.archived && l.id !== item.id)) && (
             <label className="toggle">
               <input

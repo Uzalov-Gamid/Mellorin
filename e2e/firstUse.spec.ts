@@ -1,4 +1,5 @@
 import { test, expect, type Locator, type Page } from '@playwright/test'
+import { TIME_BLOCKS_ENABLED } from '../src/features'
 
 const button = (p: Page | Locator, name: string) => p.getByRole('button', { name, exact: true })
 const field = (p: Page | Locator, name: string) => p.getByLabel(name, { exact: true })
@@ -107,7 +108,9 @@ test('countdown Undo and Redo follow available history', async ({ page: p }) => 
 
 test('dialogs opened from More return keyboard focus to the menu button', async ({ page: p }) => {
   const more = button(p, 'More options')
-  for (const action of ['Settings', 'Sources and backups', 'New time block']) {
+  const actions = ['Settings', 'Sources and backups']
+  if (TIME_BLOCKS_ENABLED) actions.push('New time block')
+  for (const action of actions) {
     await more.press('Enter')
     await button(p.locator('.pop.options'), action).press('Enter')
     await expect(dialog(p)).toBeVisible()
@@ -117,6 +120,8 @@ test('dialogs opened from More return keyboard focus to the menu button', async 
     await expect(more).toBeFocused()
   }
   await more.press('Enter')
+  if (!TIME_BLOCKS_ENABLED)
+    await expect(button(p.locator('.pop.options'), 'New time block')).toHaveCount(0)
   await p.keyboard.press('Tab')
   await expect(button(p.locator('.pop.options'), 'Select multiple')).toBeFocused()
   await p.keyboard.press('Escape')

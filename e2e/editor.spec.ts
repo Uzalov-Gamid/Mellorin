@@ -1,4 +1,5 @@
 import { test, expect, type Locator, type Page } from '@playwright/test'
+import { TIME_BLOCKS_ENABLED } from '../src/features'
 
 const button = (surface: Page | Locator, name: string) =>
   surface.getByRole('button', { name, exact: true })
@@ -233,67 +234,106 @@ test('compact Russian form remains usable with long text and a note spanning two
   await expect(p.locator('.all-item')).toHaveCount(2)
 })
 
-test('automatically previews matching block members and moves only selected entries across weeks', async ({
-  page: p,
-}) => {
-  for (const [name, list, start, end] of [
-    ['Focus work', 'inbox', '10:00', '10:30'],
-    ['Meeting', 'work', '10:15', '10:45'],
-  ]) {
-    const form = await draft(p, name, true)
-    await field(form, 'List').selectOption(list)
-    await field(form, 'Start').fill(start)
-    await field(form, 'End').fill(end)
-    await button(form, 'Create').click()
+if (TIME_BLOCKS_ENABLED) {
+  test('automatically previews matching block members and moves only selected entries across weeks', async ({
+    page: p,
+  }) => {
+    for (const [name, list, start, end] of [
+      ['Focus work', 'inbox', '10:00', '10:30'],
+      ['Meeting', 'work', '10:15', '10:45'],
+    ]) {
+      const form = await draft(p, name, true)
+      await field(form, 'List').selectOption(list)
+      await field(form, 'Start').fill(start)
+      await field(form, 'End').fill(end)
+      await button(form, 'Create').click()
+      await saved(p)
+    }
+    await button(p, 'More options').click()
+    await button(p, 'New time block').click()
+    const d = editor(p)
+    const members = d.locator('.editor-members')
+    await field(d, 'Block name').fill('Morning')
+    await field(d, 'Block start').fill('10:00')
+    await field(d, 'Block end').fill('11:00')
+    await field(d, 'List').selectOption('inbox')
+    await expect(members).toContainText('Focus work')
+    await expect(members).not.toContainText('Meeting')
+    await field(d, 'Only include tasks from the selected list').uncheck()
+    await expect(members).toContainText('Meeting')
+    await field(d, 'Only include tasks from the selected list').check()
+    await button(d, 'Save block').click()
     await saved(p)
-  }
-  await button(p, 'More options').click()
-  await button(p, 'New time block').click()
-  const d = editor(p)
-  const members = d.locator('.editor-members')
-  await field(d, 'Block name').fill('Morning')
-  await field(d, 'Block start').fill('10:00')
-  await field(d, 'Block end').fill('11:00')
-  await field(d, 'List').selectOption('inbox')
-  await expect(members).toContainText('Focus work')
-  await expect(members).not.toContainText('Meeting')
-  await field(d, 'Only include tasks from the selected list').uncheck()
-  await expect(members).toContainText('Meeting')
-  await field(d, 'Only include tasks from the selected list').check()
-  await button(d, 'Save block').click()
-  await saved(p)
-  await p.reload()
-  const block = p.locator('.block-name').filter({ hasText: 'Morning' })
-  await block.click()
-  await expect(field(d, 'Automatically include tasks within these hours')).toBeChecked()
-  await field(d, 'Block start').fill('11:00')
-  await field(d, 'Block end').fill('12:00')
-  await expect(d).toContainText('Outside these hours')
-  await field(d, 'Move the included entries with the block').check()
-  await expect(d).not.toContainText('Outside these hours')
-  await expect(members).toContainText('11:00–11:30')
-  await button(d, 'Save block').click()
-  await saved(p)
-  await expect(card(p, 'Focus work')).toHaveAccessibleName('Focus work · 11:00–11:30')
-  await expect(card(p, 'Meeting')).toHaveAccessibleName('Meeting · 10:15–10:45')
-  await button(p, 'More options').click()
-  await button(p, 'New time block').click()
-  await d.getByText('Edit a block on this day', { exact: false }).click()
-  await d.getByRole('button', { name: /Morning/ }).click()
-  await field(d, 'Automatically include tasks within these hours').uncheck()
-  await expect(d.getByRole('checkbox', { name: /Focus work/ })).toBeChecked()
-  await expect(d.getByRole('checkbox', { name: /Meeting/ })).not.toBeChecked()
-  await field(d, 'Block date').fill('2030-05-01')
-  await field(d, 'Move the included entries with the block').check()
-  await button(d, 'Save block').click()
-  await saved(p)
-  await expect(card(p, 'Focus work')).toHaveAccessibleName('Focus work · 11:00–11:30')
-  await expect(card(p, 'Meeting')).toHaveCount(0)
-  await block.click()
-  await expect(field(d, 'Block date')).toHaveValue('2030-05-01')
-  await expect(field(d, 'Automatically include tasks within these hours')).not.toBeChecked()
-  await expect(d.getByRole('checkbox', { name: /Focus work/ })).toBeChecked()
-})
+    await p.reload()
+    const block = p.locator('.block-name').filter({ hasText: 'Morning' })
+    await block.click()
+    await expect(field(d, 'Automatically include tasks within these hours')).toBeChecked()
+    await field(d, 'Block start').fill('11:00')
+    await field(d, 'Block end').fill('12:00')
+    await expect(d).toContainText('Outside these hours')
+    await field(d, 'Move the included entries with the block').check()
+    await expect(d).not.toContainText('Outside these hours')
+    await expect(members).toContainText('11:00–11:30')
+    await button(d, 'Save block').click()
+    await saved(p)
+    await expect(card(p, 'Focus work')).toHaveAccessibleName('Focus work · 11:00–11:30')
+    await expect(card(p, 'Meeting')).toHaveAccessibleName('Meeting · 10:15–10:45')
+    await button(p, 'More options').click()
+    await button(p, 'New time block').click()
+    await d.getByText('Edit a block on this day', { exact: false }).click()
+    await d.getByRole('button', { name: /Morning/ }).click()
+    await field(d, 'Automatically include tasks within these hours').uncheck()
+    await expect(d.getByRole('checkbox', { name: /Focus work/ })).toBeChecked()
+    await expect(d.getByRole('checkbox', { name: /Meeting/ })).not.toBeChecked()
+    await field(d, 'Block date').fill('2030-05-01')
+    await field(d, 'Move the included entries with the block').check()
+    await button(d, 'Save block').click()
+    await saved(p)
+    await expect(card(p, 'Focus work')).toHaveAccessibleName('Focus work · 11:00–11:30')
+    await expect(card(p, 'Meeting')).toHaveCount(0)
+    await block.click()
+    await expect(field(d, 'Block date')).toHaveValue('2030-05-01')
+    await expect(field(d, 'Automatically include tasks within these hours')).not.toBeChecked()
+    await expect(d.getByRole('checkbox', { name: /Focus work/ })).toBeChecked()
+  })
+} else {
+  test('new and existing lists hide grouping rules while renaming preserves a stored role', async ({
+    page: p,
+  }) => {
+    const d = editor(p)
+    await button(p, 'Add list').click()
+    await expect(field(d, 'Name')).toBeVisible()
+    await expect(d.getByText('Automatic blocks', { exact: true })).toHaveCount(0)
+    await expect(field(d, 'Automatic blocks')).toHaveCount(0)
+    await button(d, 'Cancel').click()
+
+    await p.evaluate(async (storage) => {
+      const { load, save, native } = await import(storage)
+      if (native) throw new Error('Browser fixtures only')
+      const s = await load(false)
+      const lists = s.data.lists.map((list: { id: string }) =>
+        list.id === 'work' ? { ...list, role: 'college' } : list,
+      )
+      await save(s, { ...s.data, lists })
+    }, '/src/storage.ts')
+    await p.reload()
+    await button(p, 'Edit Work').click()
+    await expect(field(d, 'Name')).toHaveValue('Work')
+    await expect(d.getByText('Automatic blocks', { exact: true })).toHaveCount(0)
+    await expect(field(d, 'Automatic blocks')).toHaveCount(0)
+    await field(d, 'Name').fill('Courses')
+    await button(d, 'Save').click()
+    await saved(p)
+    await p.reload()
+    await expect(button(p, 'Edit Courses')).toBeVisible()
+    const list = await p.evaluate(async (storage) => {
+      const { load, native } = await import(storage)
+      if (native) throw new Error('Browser fixtures only')
+      return (await load(false)).data.lists.find((list: { id: string }) => list.id === 'work')
+    }, '/src/storage.ts')
+    expect(list).toMatchObject({ title: 'Courses', role: 'college' })
+  })
+}
 
 test('children inherit their parent section and changing the list disconnects them', async ({
   page: p,

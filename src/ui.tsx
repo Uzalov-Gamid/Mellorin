@@ -9,6 +9,7 @@ import {
 } from 'react'
 import { X, Check, CalendarDays, Clock3, FileText } from 'lucide-react'
 import { macWindow } from './windowChrome'
+import { listColor } from './colors'
 import {
   type Prefs,
   displayTime,
@@ -193,6 +194,7 @@ export function Row({
       {item.kind === 'task' ? (
         <button
           className={'tick' + (item.done ? ' done' : '')}
+          style={{ '--list-color': listColor(list) } as React.CSSProperties}
           data-mark={list?.mark}
           aria-label={t('Complete', 'Завершить') + ' ' + item.title}
           aria-pressed={item.done}

@@ -386,14 +386,10 @@
   color: var(--ink);
 }
 .task-sidebar .sidebar-task-box {
-  display: flex;
-  align-items: center;
-  justify-content: center;
   width: 14px;
   height: 14px;
   border: 1.3px solid currentColor;
-  border-radius: 3px;
-  flex: none;
+  border-radius: 50%;
 }
 .task-sidebar .sidebar-task-box svg {
   opacity: 0;

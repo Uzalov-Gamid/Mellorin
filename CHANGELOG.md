@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### 1.0.0-alpha.8
+
+- Show individual tasks without automatic or manual time blocks. Scheduling ignores old frames, and full backups preserve them.
+- Use the selected time format in the editor even when the device uses a different clock. The default is 24 hours.
+- Show a small color-coordinated check for completed tasks with a larger click target.
+
 ### 1.0.0-alpha.7
 
 - Week and multi-day views fit the available width, even when entries overlap or side panels are open.

@@ -1,3 +1,4 @@
+import { TimeInput } from './TimeInput'
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import {
   Archive,
@@ -318,18 +319,15 @@ export function Preferences({
       title,
       aliases: 'planning schedule working hours рабочие часы график рабочее время',
       control: (
-        <input
+        <TimeInput
           {...inputProps(key, t(...title))}
-          type="time"
-          min="00:00"
-          max="23:59"
-          step={60}
           required
           value={hours[which]}
           aria-invalid={badHours || undefined}
-          onChange={(e) => {
+          onIncomplete={() => setDraftHours(which ? [hours[0], ''] : ['', hours[1]])}
+          onTimeChange={(value) => {
             const next: [string, string] = [...hours]
-            next[which] = e.target.value
+            next[which] = value
             const [workStart, workEnd] = next.map((v) =>
               /^([01]\d|2[0-3]):[0-5]\d$/.test(v) ? +v.slice(0, 2) * 60 + +v.slice(3) : NaN,
             )
@@ -414,7 +412,7 @@ export function Preferences({
               ],
               (hourFormat) => change({ hourFormat }),
               undefined,
-              'clock часы am pm',
+              'clock часы am pm 12 24',
             ),
             choice<0 | 1 | 6>(
               'week-start',

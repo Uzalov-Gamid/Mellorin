@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import { expect, test, type Page, type Locator } from '@playwright/test'
+import { TIME_BLOCKS_ENABLED } from '../src/features'
 const button = (area: Page | Locator, name: string) => area.getByRole('button', { name, exact: true })
 const sidebar = (p: Page) => p.locator('.sidebar')
 const dialog = (p: Page) => p.getByRole('dialog')
@@ -73,7 +74,10 @@ test('previews a list-only update, allows cancellation, undo and restore, and st
     provisionalTitle: temporary,
   })
   await preview(p, full)
-  await expect(dialog(p)).toContainText('New entries 0 · Lists 0 · Blocks 0')
+  await expect(dialog(p)).toContainText(
+    TIME_BLOCKS_ENABLED ? 'New entries 0 · Lists 0 · Blocks 0' : 'New entries 0 · Lists 0',
+  )
+  if (!TIME_BLOCKS_ENABLED) await expect(dialog(p)).not.toContainText('Blocks')
   await expect(dialog(p)).toContainText('Lists to update · 1')
   await expect(dialog(p)).toContainText('Your local edits')
   await expect(changes(p)).toContainText(temporary + ' → Workshop')

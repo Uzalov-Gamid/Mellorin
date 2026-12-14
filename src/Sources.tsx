@@ -1,6 +1,7 @@
+import { TIME_BLOCKS_ENABLED } from './features'
 import { useMemo, useRef, useState } from 'react'
 import { ArrowRight, CalendarCheck2, Download, FileText, FolderOpen, Globe2 } from 'lucide-react'
-import { type Snapshot, clock } from './model'
+import { type Snapshot } from './model'
 import { type ImportPreview, importSource, readSource, restore, feed, exportFile } from './imports'
 import { native } from './storage'
 import { previewLegacy, type LegacyPreview } from './toolsLegacy'
@@ -14,7 +15,7 @@ export default function Sources({
   close,
   save,
 }: Shared & { save: (data: Snapshot, replace: boolean) => void }) {
-  const { t } = useText()
+  const { t, time } = useText()
   const [preview, setPreview] = useState<ImportPreview | null>(null)
   const [recovery, setRecovery] = useState<Snapshot | null>(null)
   const [legacy, setLegacy] = useState<LegacyPreview | null>(null)
@@ -26,7 +27,7 @@ export default function Sources({
     const raw = JSON.parse(text)
     if (raw && 'version' in Object(raw) && 'data' in Object(raw)) setRecovery(restore(text))
     else {
-      const view = previewLegacy(data, text)
+      const view = previewLegacy(data, text, { includeBlocks: TIME_BLOCKS_ENABLED })
       if (!view) throw Error('format')
       setLegacy(view)
     }
@@ -211,7 +212,7 @@ export default function Sources({
                 <div key={v.id} className="preview-row">
                   <b>{v.title}</b>
                   <small>
-                    {v.date} {v.start != null && clock(v.start)}
+                    {v.date} {v.start != null && time(v.start)}
                   </small>
                 </div>
               ))}
@@ -243,7 +244,11 @@ export default function Sources({
             {!legacy.templates && (
               <p>
                 {t('New entries', 'Новые записи')} {legacy.added} · {t('Lists', 'Списки')} {legacy.lists}{' '}
-                · {t('Blocks', 'Блоки')} {legacy.blocks}
+                {TIME_BLOCKS_ENABLED && (
+                  <>
+                    · {t('Blocks', 'Блоки')} {legacy.blocks}
+                  </>
+                )}
               </p>
             )}
             {!!legacy.templates && (
@@ -379,7 +384,7 @@ export default function Sources({
                     <div key={o.id} className="preview-row">
                       <b>{o.title}</b>
                       <small>
-                        {o.date} {o.start !== null && clock(o.start)}
+                        {o.date} {o.start !== null && time(o.start)}
                       </small>
                     </div>
                   ))}
@@ -391,7 +396,7 @@ export default function Sources({
                     <div key={'block:' + b.id} className="preview-row">
                       <b>{b.title}</b>
                       <small>
-                        {b.date} {clock(b.start)}
+                        {b.date} {time(b.start)}
                       </small>
                     </div>
                   ))}
@@ -403,7 +408,12 @@ export default function Sources({
             <strong>{t('Restore backup', 'Восстановить копию')}</strong>
             <p>
               {t('Entries', 'Записи')} {recovery.tasks.length} · {t('Lists', 'Списки')}{' '}
-              {recovery.lists.length} · {t('Blocks', 'Блоки')} {recovery.blocks.length}
+              {recovery.lists.length}{' '}
+              {TIME_BLOCKS_ENABLED && (
+                <>
+                  · {t('Blocks', 'Блоки')} {recovery.blocks.length}
+                </>
+              )}
             </p>
             <p className="warning">
               {t(

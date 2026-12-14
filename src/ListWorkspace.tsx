@@ -1129,6 +1129,7 @@ export default function Lists({ data, actions: a, initialQuery, reset }: Props) 
         ) : o.kind === 'task' ? (
           <button
             className={'tick' + (closed(o) ? ' done' : '')}
+            style={listTone(l)}
             aria-label={
               (closed(o) ? t('Reopen ', 'Открыть снова ') : t('Complete ', 'Завершить ')) + title
             }

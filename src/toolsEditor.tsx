@@ -1,3 +1,4 @@
+import { TimeInput } from './TimeInput'
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import {
   ArrowLeft,
@@ -92,7 +93,8 @@ function DateGrid({
   change: (v: DateAction) => void
   many: boolean
 }) {
-  const { t, format } = useText()
+  const { t, format, time } = useText()
+  const evening = time(20 * 60)
   const [month, setMonth] = useState(monthAt(action.date, 0))
   const grid = useRef<HTMLDivElement>(null)
   const days = range(monday(month), 42)
@@ -132,7 +134,7 @@ function DateGrid({
           </button>
         ))}
         <button type="button" className="secondary" onClick={() => pick(today(), true)}>
-          {t('Tonight at 20:00', 'Сегодня в 20:00')}
+          {t('Tonight at ', 'Сегодня в ') + evening}
         </button>
       </div>
       <div className="tools-calendar">
@@ -194,7 +196,10 @@ function DateGrid({
       </label>
       {action.evening && (
         <p className="hint">
-          {t('Set start to 20:00 and keep duration.', 'Начало в 20:00. Длительность сохранится.')}
+          {t(
+            `Set start to ${evening} and keep duration.`,
+            `Начало в ${evening}. Длительность сохранится.`,
+          )}
         </p>
       )}
       {many && (
@@ -277,12 +282,11 @@ function TimingFields({
           value={date}
           onChange={(e) => update({ [dateKey]: e.target.value || undefined })}
         />
-        <input
+        <TimeInput
           aria-label={label + t(' time', ' · время')}
-          type="time"
           value={checked ? '' : value}
           disabled={checked}
-          onChange={(e) => update({ [timeKey]: e.target.value ? mins(e.target.value) : undefined })}
+          onTimeChange={(v) => update({ [timeKey]: v ? mins(v) : undefined })}
         />
       </div>
     )
@@ -698,7 +702,7 @@ function ParentPicker({
 }
 
 export function BulkEditor({ data, items, actions: a, close, initial, drag }: EditProps) {
-  const { t, ru, when } = useText()
+  const { t, ru, when, time } = useText()
   const [op, setOp] = useState<BulkAction | null>(() =>
     drag ? { kind: 'drag', ...drag } : initial || null,
   )
@@ -900,7 +904,7 @@ export function BulkEditor({ data, items, actions: a, close, initial, drag }: Ed
             </summary>
             {rows.map((o) => (
               <div key={o.key}>
-                {o.title} · {when(o.date)} {o.start !== null ? clock(o.start) : ''}
+                {o.title} · {when(o.date)} {o.start !== null ? time(o.start) : ''}
               </div>
             ))}
           </details>

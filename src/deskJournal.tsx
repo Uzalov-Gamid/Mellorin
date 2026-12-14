@@ -1,3 +1,4 @@
+import { TimeInput } from './TimeInput'
 import { useMemo, useState } from 'react'
 import { ChevronLeft, ChevronRight, Moon, Plus, SlidersHorizontal, Utensils } from 'lucide-react'
 import { type Day, clock, mins, sumDays, today } from './model'
@@ -170,10 +171,9 @@ function Sleep({ data, actions, day }: Part) {
               )}
               <label className="field-pair">
                 <span>{t('Bedtime', 'Отбой')}</span>
-                <input
+                <TimeInput
                   data-focus
                   name="bed"
-                  type="time"
                   required
                   defaultValue={
                     value ? clock(value.bed) : current.bed !== undefined ? clock(current.bed) : ''
@@ -182,9 +182,8 @@ function Sleep({ data, actions, day }: Part) {
               </label>
               <label className="field-pair">
                 <span>{t('Wake-up time', 'Подъём')}</span>
-                <input
+                <TimeInput
                   name="wake"
-                  type="time"
                   required
                   defaultValue={
                     value ? clock(value.wake) : current.wake !== undefined ? clock(current.wake) : ''

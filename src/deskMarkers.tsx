@@ -1,3 +1,4 @@
+import { TimeInput } from './TimeInput'
 import { useState } from 'react'
 import { MapPin, Pencil, Plus, Upload } from 'lucide-react'
 import { clock, id, mins, type Day } from './model'
@@ -80,7 +81,7 @@ function MarkerEditor({
           )}
           <label>
             {t('Time', 'Время')}
-            <input type="time" required value={time} onChange={(e) => setTime(e.target.value)} />
+            <TimeInput required value={time} onTimeChange={setTime} />
           </label>
           {editing &&
             (remove ? (
@@ -209,14 +210,13 @@ function PrayerEditor({ data, day, actions, close }: Base & { day: Day; close: (
           {prayerNames.map(([en, r], i) => (
             <label className="field-pair" key={en}>
               <span>{ru ? r : en}</span>
-              <input
+              <TimeInput
                 data-focus={i === 0 ? 'yes' : undefined}
-                type="time"
                 required
                 value={times[i]}
-                onChange={(e) => {
+                onTimeChange={(v) => {
                   const next = [...times]
-                  next[i] = e.target.value
+                  next[i] = v
                   setTimes(next)
                 }}
               />

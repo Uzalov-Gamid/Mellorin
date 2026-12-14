@@ -405,7 +405,7 @@
   font-size: 13px;
 }
 .tools-schedule-line input[type='date'],
-.tools-schedule-line input[type='time'] {
+.tools-schedule-line input.time-input {
   width: 100%;
 }
 .tools-schedule-line span {

@@ -350,14 +350,14 @@ dialog .editor-sheet select {
 dialog .editor-sheet input[type='date'] {
   width: 129px;
 }
-dialog .editor-form .editor-field :is(input[type='date'], input[type='time']) {
+dialog .editor-form .editor-field :is(input[type='date'], input.time-input) {
   font-size: 13px;
   padding-inline: 5px 25px;
 }
-/* Let the native field reserve room for the AM/PM control in 12-hour locales. */
-dialog .editor-form .editor-field input[type='time'],
+/* TimeInput sets its intrinsic width from the selected clock format. */
+dialog .editor-form .editor-field input.time-input,
 dialog .editor-form .editor-quick-date input[type='date'],
-dialog .editor-form .editor-quick-time input[type='time'] {
+dialog .editor-form .editor-quick-time input.time-input {
   width: auto;
 }
 dialog .editor-form .editor-field .editor-picker-toggle {

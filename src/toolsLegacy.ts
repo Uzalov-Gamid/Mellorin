@@ -296,7 +296,11 @@ function unlinkInvalidParents(incoming: Task[], all: Map<string, Task>) {
   return broken
 }
 
-export function previewLegacy(s: Snapshot, text: string): LegacyPreview | null {
+export function previewLegacy(
+  s: Snapshot,
+  text: string,
+  { includeBlocks = true } = {},
+): LegacyPreview | null {
   if (text.length > 60 * 1024 * 1024) return null
   let value: unknown
   try {
@@ -684,7 +688,9 @@ export function previewLegacy(s: Snapshot, text: string): LegacyPreview | null {
       'Недоступные или циклические связи с родителями пропущены.',
     )
 
-  const frames = [...source.frames, ...(queue ? [] : unresolvedEdits.blocks), ...zones]
+  const frames = includeBlocks
+    ? [...source.frames, ...(queue ? [] : unresolvedEdits.blocks), ...zones]
+    : []
   for (const frame of frames) {
     const row = map(frame)
     const { date, start, end } = row

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { TIME_BLOCKS_ENABLED } from '../src/features'
 
 const monday = '2030-04-15'
 
@@ -38,7 +39,9 @@ async function openCalendar(page: Page, days: number) {
   await page.reload()
   await expect(page.locator('.sidebar')).toBeVisible()
   await expect(page.locator('.day-cell')).toHaveCount(days)
-  await expect(page.locator('.day-cell').first().locator('.block-name')).toContainText('College')
+  if (TIME_BLOCKS_ENABLED)
+    await expect(page.locator('.day-cell').first().locator('.block-name')).toContainText('College')
+  else await expect(page.locator('.day-cell .block, .day-cell .band')).toHaveCount(0)
   await expect(page.locator('.day-cell').first().locator('.event-body')).toHaveCount(4)
   await expect(page.locator('.day-cell').nth(2).locator('.event-body')).toHaveCount(2)
   return lastDay

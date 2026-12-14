@@ -27,7 +27,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react'
-import { type Snapshot, type Occurrence, type Arrangement, today, clock } from './model'
+import { type Snapshot, type Occurrence, type Arrangement, today } from './model'
 import { closed, priorityLabels, smartLabels, smartViews, taskRef } from './lists'
 import { type TaskActions } from './taskActions'
 import { IconButton, Row, Sheet, useText, MarkSample } from './ui'
@@ -436,7 +436,7 @@ export function Arrange({
 
 const searchIcons = { tasks: Square, notes: FileText, lists: ListIcon, tags: Hash, filters: ListFilter }
 export function SearchTasks({ data, actions: a, close }: Shared) {
-  const { t, ru, when } = useText()
+  const { t, ru, when, time } = useText()
   const [q, setQ] = useState('')
   const [expanded, setExpanded] = useState(new Set<SearchGroup>())
   const [index, setIndex] = useState(0)
@@ -584,7 +584,7 @@ export function SearchTasks({ data, actions: a, close }: Shared) {
                           : Icon
                     const label = [
                       hit.hint,
-                      o?.date ? when(o.date) + (o.start == null ? '' : ' ' + clock(o.start)) : '',
+                      o?.date ? when(o.date) + (o.start == null ? '' : ' ' + time(o.start)) : '',
                       o?.done
                         ? t('Completed', 'Выполнено')
                         : o?.abandoned

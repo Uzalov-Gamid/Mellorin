@@ -211,7 +211,7 @@ test('preserves legacy point times across a restart and toggles an explicit end 
   await apply(p).click()
   await saved(p)
   await expect(events.first()).toHaveAccessibleName('Tune strings · 10:00–11:30')
-  await expect(events.first().locator('.event-time')).toHaveText('10 → 11:30')
+  await expect(events.first().locator('.event-time')).toHaveText('10:00 → 11:30')
   await edit()
   await button(d, 'No end time').click()
   await apply(p).click()
