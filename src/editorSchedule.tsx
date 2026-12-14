@@ -1,7 +1,7 @@
 import { DateField, MonthPicker } from './DateField'
 import { AppSelect, choiceOpen } from './AppSelect'
 import { TimeInput } from './TimeInput'
-import { useState, useRef, useEffect, type ReactNode } from 'react'
+import { useState, useRef, useEffect, useLayoutEffect, type ReactNode } from 'react'
 import { Bell, CalendarDays, Clock3, Flag, Plus, Repeat2, Sun, X } from 'lucide-react'
 import { type Fields, type Day, clock, weekday, validDay, today, sumDays, mins, pad } from './model'
 import { IconButton, useText } from './ui'
@@ -391,24 +391,30 @@ export function EditorSchedule({
   const canEnd = !timed || fields.duration > 0
   const hasEndDate = rangeEnd || span > 0
   const selected = !date ? 'none' : timed ? 'time' : 'day'
+  const focusOnExpand = useRef<'date' | 'time' | 'end' | null>(null)
+  // Focus the newly mounted field before the next edit, never a frame later.
+  useLayoutEffect(() => {
+    const target = focusOnExpand.current
+    if (!expanded || !target) return
+    focusOnExpand.current = null
+    const selector =
+      target === 'date' ? '#task-date' : target === 'end' ? '#task-end-date' : 'input.time-input'
+    const field = panel.current?.querySelector<HTMLInputElement>(selector)
+    if (field) field.focus()
+    else panel.current?.querySelector<HTMLButtonElement>('button.on')?.focus()
+  }, [expanded])
+
   function close() {
     setPicker(null)
     if (origin.current?.isConnected) origin.current.focus({ preventScroll: true })
     else toggle.current?.focus()
   }
   function expand(target: 'date' | 'time' | 'pick' | 'end') {
+    focusOnExpand.current = target === 'pick' ? null : target
     setExpanded(true)
     if (target === 'pick') {
       origin.current = toggle.current
       setPicker('date')
-    } else {
-      requestAnimationFrame(() => {
-        const selector =
-          target === 'date' ? '#task-date' : target === 'end' ? '#task-end-date' : 'input.time-input'
-        const field = panel.current?.querySelector<HTMLInputElement>(selector)
-        if (field) field.focus()
-        else panel.current?.querySelector<HTMLButtonElement>('button.on')?.focus()
-      })
     }
   }
   function collapse() {
