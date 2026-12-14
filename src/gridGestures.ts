@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, type RefObject } from 'react'
 import { clamp, HOUR_LEVELS, type Day, type Mode, type Prefs } from './model'
-import { periodMotion } from './periodMotion'
+import { periodMotion, type PeriodEdges } from './periodMotion'
 import './gridInteraction.css'
 
 export function nearestZoom(value: number) {
@@ -67,20 +67,21 @@ export function useGridGestures(
   wrap: RefObject<HTMLDivElement | null>,
   options: Actions,
   { swipeNavigation = true, reduceMotion = false }: Pick<Prefs, 'swipeNavigation' | 'reduceMotion'>,
+  edges: PeriodEdges,
+  widths: number[],
 ) {
   const month = options.mode === 'month'
   const current = useRef(options)
   const previous = useRef(options.zoom)
   const motion = useRef<ReturnType<typeof periodMotion> | null>(null)
   const startDay = options.days[0]
-  const lastPeriod = useRef({ day: startDay, mode: options.mode })
+  const lastPeriod = useRef({ day: startDay, mode: options.mode, widths })
   useLayoutEffect(() => {
     const old = lastPeriod.current
-    lastPeriod.current = { day: startDay, mode: options.mode }
-    if (old.mode !== options.mode || old.day === startDay) return
-    // A layout read here would synchronously lay out the newly mounted cards.
-    motion.current?.settle((startDay > old.day ? 1 : -1) * 22)
-  }, [startDay, options.mode, wrap])
+    lastPeriod.current = { day: startDay, mode: options.mode, widths }
+    if (old.mode !== options.mode || old.widths.length !== widths.length) motion.current?.stop()
+    else if (old.day !== startDay) motion.current?.arrive(options.mode, old.widths, widths)
+  }, [startDay, options.mode, widths])
   const focus = useRef<{ hours: number; y: number } | null>(null)
   useLayoutEffect(() => {
     current.current = options
@@ -101,7 +102,7 @@ export function useGridGestures(
   useLayoutEffect(() => {
     const el = wrap.current
     if (!el) return
-    const slide = periodMotion(el, reduceMotion)
+    const slide = periodMotion(el, reduceMotion, edges)
     motion.current = slide
     const tracker = () => swipeTracker((x) => slide.follow(x, true))
     let swipe = tracker()
@@ -174,7 +175,7 @@ export function useGridGestures(
       skipTap = true
       const distance = x - e.clientX
       if (swipeNavigation && axis === 'x' && Math.abs(distance) >= 42 && !busy())
-        current.current.navigate(Math.sign(distance))
+        slide.turn(Math.sign(distance), current.current.navigate)
       else slide.settle()
     }
     function preventTap(e: MouseEvent) {
@@ -227,8 +228,11 @@ export function useGridGestures(
       if (!swipeNavigation || pinch || busy() || (month && el.scrollWidth > el.clientWidth + 3)) return
       event.preventDefault()
       const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? el.clientWidth : 1
-      const direction = swipe(event.deltaX * unit, event.timeStamp)
-      if (direction) current.current.navigate(direction)
+      const dx = event.deltaX * unit
+      const { mode, navigate } = current.current
+      if (mode === 'multi' && slide.pan(dx, lastPeriod.current.widths, navigate)) return
+      const direction = swipe(dx, event.timeStamp)
+      if (direction) slide.turn(direction, navigate)
     }
     function start(event: Event) {
       if (month || busy()) return
@@ -275,5 +279,5 @@ export function useGridGestures(
       el.removeEventListener('gesturechange', change)
       el.removeEventListener('gestureend', end)
     }
-  }, [wrap, month, swipeNavigation, reduceMotion])
+  }, [wrap, month, swipeNavigation, reduceMotion, edges, options.mode])
 }

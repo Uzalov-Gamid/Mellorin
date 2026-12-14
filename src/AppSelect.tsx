@@ -14,10 +14,22 @@ import {
   type RefObject,
 } from 'react'
 import { createPortal } from 'react-dom'
-import { Check, ChevronDown } from 'lucide-react'
+import { Check, ChevronDown, ChevronRight } from 'lucide-react'
 import { macWindow } from './windowChrome'
+import './choiceColumns.css'
 
 type Item = { value: string; label: string; disabled?: boolean; color?: string; group?: string }
+type Submenu = {
+  label: string
+  options: Map<string, Item[]>
+  selected?: string
+  choose: (parent: string, value: string) => void
+}
+// A single empty value represents the implicit default, chosen directly.
+function branches(sub: Submenu | undefined, id: string) {
+  const rows = sub?.options.get(id)
+  return rows && (rows.length > 1 || !!rows[0]?.value)
+}
 type OptionProps = {
   value?: string | number
   children?: ReactNode
@@ -58,9 +70,10 @@ function choices(children: ReactNode) {
 function keepActiveVisible(el: HTMLDivElement) {
   const row = el.querySelector<HTMLElement>('[data-current="true"]')
   if (!row) return
-  if (row.offsetTop < el.scrollTop + 4) el.scrollTop = row.offsetTop - 4
-  else if (row.offsetTop + row.offsetHeight > el.scrollTop + el.clientHeight - 4)
-    el.scrollTop = row.offsetTop + row.offsetHeight - el.clientHeight + 4
+  const pane = row.parentElement!
+  if (row.offsetTop < pane.scrollTop + 4) pane.scrollTop = row.offsetTop - 4
+  else if (row.offsetTop + row.offsetHeight > pane.scrollTop + pane.clientHeight - 4)
+    pane.scrollTop = row.offsetTop + row.offsetHeight - pane.clientHeight + 4
 }
 
 function position(el: HTMLDivElement, target: HTMLElement) {
@@ -85,32 +98,86 @@ function position(el: HTMLDivElement, target: HTMLElement) {
   keepActiveVisible(el)
 }
 
-type MenuProps = {
-  anchor: RefObject<HTMLElement | null>
+type Pane = {
   rows: Item[]
   id: string
   current: number
   active: number
   pick: (index: number) => void
   point: (index: number) => void
+}
+type MenuProps = Pane & {
+  anchor: RefObject<HTMLElement | null>
+  submenu?: Submenu
+  sub?: Pane
   close: () => void
 }
-function ChoicePopup({ anchor, rows, id, current, active, pick, point, close }: MenuProps) {
+function ChoicePopup({ anchor, close, sub, submenu, ...main }: MenuProps) {
   const box = useRef<HTMLDivElement>(null)
   const target = anchor.current!
   const pointer = useRef<{ x: number; y: number }>(null)
+  // Keep the hovered row in place even when a longer group opens above the trigger.
+  const rows = submenu
+    ? Math.min(
+        9,
+        Math.max(main.rows.length, ...Array.from(submenu.options.values(), (group) => group.length)),
+      )
+    : 0
   useAnchoredPopup(box, target, close, position)
   useLayoutEffect(() => {
     keepActiveVisible(box.current!)
-  }, [active])
+  }, [main.active, sub?.active])
+  const label = target.getAttribute('aria-label') || target.title || target.textContent || undefined
+  const render = ({ rows, id, current, active, pick, point }: Pane) =>
+    rows.map((row, i) => (
+      <Fragment key={row.value + '-' + i}>
+        {row.group && row.group !== rows[i - 1]?.group && (
+          <div className="choice-group" role="presentation">
+            {row.group}
+          </div>
+        )}
+        <div
+          role="option"
+          id={id + '-' + i}
+          data-value={row.value}
+          aria-selected={current === i}
+          data-current={active === i && (id !== main.id || !sub || sub.active < 0)}
+          data-parent={id === main.id && !!sub && active === i ? true : undefined}
+          aria-disabled={!!row.disabled}
+          title={row.label}
+          aria-label={row.group ? row.group + ' · ' + row.label : undefined}
+          onPointerMove={(e) => {
+            // WebKit can dispatch a stationary pointer move after keyboard scrolling.
+            if (
+              e.pointerType === 'touch' ||
+              (pointer.current?.x === e.clientX && pointer.current.y === e.clientY)
+            )
+              return
+            pointer.current = { x: e.clientX, y: e.clientY }
+            if (!row.disabled) point(i)
+          }}
+          onClick={() => {
+            if (!row.disabled) pick(i)
+          }}
+        >
+          {row.color && <i className="choice-dot" style={{ backgroundColor: row.color }} />}
+          <span>{row.label}</span>
+          {current === i && <Check size={15} strokeWidth={2.25} aria-hidden="true" />}
+          {id === main.id && branches(submenu, row.value) && (
+            <ChevronRight className="choice-next" size={14} aria-hidden="true" />
+          )}
+        </div>
+      </Fragment>
+    ))
   return createPortal(
     <div
       ref={box}
-      id={id}
+      id={main.id}
       role="listbox"
-      className="choice-popup"
+      className={'choice-popup' + (sub ? ' choice-columns' : '')}
+      style={sub ? { height: 36 + rows * 31 } : undefined}
       popover="manual"
-      aria-label={target.getAttribute('aria-label') || target.title || target.textContent || undefined}
+      aria-label={label}
       onPointerDown={(e) => e.stopPropagation()}
       onMouseDown={(e) => {
         e.preventDefault()
@@ -121,42 +188,20 @@ function ChoicePopup({ anchor, rows, id, current, active, pick, point, close }: 
         e.stopPropagation()
       }}
     >
-      {rows.map((row, i) => (
-        <Fragment key={row.value + '-' + i}>
-          {row.group && row.group !== rows[i - 1]?.group && (
-            <div className="choice-group" role="presentation">
-              {row.group}
-            </div>
-          )}
-          <div
-            role="option"
-            id={id + '-' + i}
-            data-value={row.value}
-            aria-selected={current === i}
-            data-current={active === i}
-            aria-disabled={!!row.disabled}
-            title={row.label}
-            aria-label={row.group ? row.group + ' · ' + row.label : undefined}
-            onPointerMove={(e) => {
-              // WebKit can dispatch a stationary pointer move after keyboard scrolling.
-              if (
-                e.pointerType === 'touch' ||
-                (pointer.current?.x === e.clientX && pointer.current.y === e.clientY)
-              )
-                return
-              pointer.current = { x: e.clientX, y: e.clientY }
-              if (!row.disabled) point(i)
-            }}
-            onClick={() => {
-              if (!row.disabled) pick(i)
-            }}
-          >
-            {row.color && <i className="choice-dot" style={{ backgroundColor: row.color }} />}
-            <span>{row.label}</span>
-            {current === i && <Check size={15} strokeWidth={2.25} aria-hidden="true" />}
+      {sub ? (
+        <>
+          <strong aria-hidden="true">{label}</strong>
+          <strong aria-hidden="true">{submenu?.label}</strong>
+          <div role="group" aria-label={label}>
+            {render(main)}
           </div>
-        </Fragment>
-      ))}
+          <div role="group" aria-label={submenu?.label} key={main.active}>
+            {render(sub)}
+          </div>
+        </>
+      ) : (
+        render(main)
+      )}
     </div>,
     target.closest('dialog') ?? document.body,
   )
@@ -165,39 +210,69 @@ function ChoicePopup({ anchor, rows, id, current, active, pick, point, close }: 
 const fold = (str: string) => str.toLocaleLowerCase().replace(/^[^\p{L}\p{N}]+/u, '')
 function useMenu(
   anchor: RefObject<HTMLElement | null>,
-  rows: Item[],
+  entries: Item[],
   value: string,
   change: (v: string) => void,
   editable = false,
+  submenu?: Submenu,
 ) {
   const id = useId()
-  const [cursor, setCursor] = useState<number | null>(null)
+  const [cursor, setMain] = useState<number | null>(null)
+  const [child, setChild] = useState(-1)
   const typed = useRef({ at: 0, text: '' })
-  const current = rows.findIndex((r) => r.value === value)
-  const first = rows.findIndex((r) => !r.disabled)
+  const selected = entries.findIndex((r) => r.value === value)
+  const first = entries.findIndex((r) => !r.disabled)
   // A free-form field must not replace the typed value with the first match on Enter.
-  const active =
+  const parent =
     cursor === -1 && editable
       ? -1
-      : cursor !== null && rows[cursor] && !rows[cursor].disabled
+      : cursor !== null && entries[cursor] && !entries[cursor].disabled
         ? cursor
         : first
   const open = cursor !== null && first >= 0
+  const group = entries[parent]?.value
+  const children = submenu?.options.get(group)
+  const chosen =
+    children && selected === parent
+      ? children.findIndex((r) => r.value === (submenu?.selected ?? ''))
+      : -1
+  const inside = !!children?.[child]
+  function point(index: number) {
+    setMain(index)
+    setChild(-1)
+  }
   function show() {
-    if (editable) setCursor(-1)
-    else if (first >= 0) setCursor(current >= 0 && !rows[current].disabled ? current : first)
+    if (editable) point(-1)
+    else if (first >= 0) point(selected >= 0 && !entries[selected].disabled ? selected : first)
   }
   function close() {
-    setCursor(null)
+    setMain(null)
+    setChild(-1)
     typed.current = { at: 0, text: '' }
   }
-  function pick(i: number) {
-    const row = rows[i]
+  function pickParent(i: number) {
+    const row = entries[i]
     if (!row || row.disabled) return
+    if (branches(submenu, row.value)) {
+      setMain(i)
+      setChild(i === parent ? Math.max(0, chosen) : 0)
+      typed.current = { at: 0, text: '' }
+      return
+    }
     close()
     anchor.current?.focus({ preventScroll: true })
     if (row.value !== value || editable) change(row.value)
   }
+  function pickChild(i: number) {
+    if (!children?.[i]) return
+    close()
+    anchor.current?.focus({ preventScroll: true })
+    submenu?.choose(group, children[i].value)
+  }
+  const rows = inside ? children : entries
+  const active = inside ? child : parent
+  const current = inside ? chosen : selected
+  const setCursor = inside ? setChild : point
   function keydown(e: KeyboardEvent<HTMLElement>) {
     if (e.nativeEvent.isComposing || e.ctrlKey || e.metaKey) return
     const key = e.key
@@ -215,10 +290,15 @@ function useMenu(
       !(key === 'ArrowDown' || key === 'ArrowUp' || (open && (key === 'Escape' || key === 'Enter')))
     )
       return
-    if (key === 'Escape' || (key === 'ArrowUp' && e.altKey && open)) close()
+    if (inside && (key === 'ArrowLeft' || key === 'Escape')) {
+      setChild(-1)
+      typed.current = { at: 0, text: '' }
+    } else if (open && !inside && key === 'ArrowRight' && branches(submenu, group)) pickParent(parent)
+    else if (key === 'Escape' || (key === 'ArrowUp' && e.altKey && open)) close()
     else if (key === 'Enter' || key === ' ' || key === 'F4') {
       if (!e.repeat) {
-        if (open) pick(active)
+        if (inside) pickChild(child)
+        else if (open) pickParent(parent)
         else show()
       }
     } else if (['ArrowDown', 'ArrowUp', 'Home', 'End', 'PageDown', 'PageUp'].includes(key)) {
@@ -267,7 +347,7 @@ function useMenu(
     role: 'combobox',
     'aria-expanded': open,
     'aria-controls': open ? id : undefined,
-    'aria-activedescendant': open && active >= 0 ? id + '-' + active : undefined,
+    'aria-activedescendant': open && active >= 0 ? id + (inside ? '-sub-' : '-') + active : undefined,
     'aria-haspopup': 'listbox' as const,
     onKeyDown: keydown,
   }
@@ -275,26 +355,41 @@ function useMenu(
     <ChoicePopup
       anchor={anchor}
       id={id}
-      rows={rows}
-      current={current}
-      active={active}
-      pick={pick}
-      point={setCursor}
+      rows={entries}
+      current={chosen >= 0 ? -1 : selected}
+      active={parent}
+      pick={pickParent}
+      point={point}
+      submenu={submenu}
+      sub={
+        children && {
+          rows: children,
+          id: id + '-sub',
+          current: chosen,
+          active: child,
+          pick: pickChild,
+          point: setChild,
+        }
+      }
       close={close}
     />
   )
-  return { attributes, popup, open, show, close, current }
+  return { attributes, popup, open, show, close, current: selected }
 }
 
 type SelectProps = Omit<ComponentPropsWithRef<'button'>, 'type' | 'onChange' | 'value'> & {
   value: string | number
   onValueChange: (v: string) => void
+  submenu?: Submenu
+  suffix?: string
 }
 
 export function AppSelect({
   value,
   children,
   onValueChange,
+  submenu,
+  suffix,
   className = '',
   ref,
   disabled,
@@ -303,7 +398,7 @@ export function AppSelect({
   const anchor = useRef<HTMLButtonElement>(null)
   useImperativeHandle(ref, () => anchor.current!, [])
   const rows = choices(children)
-  const menu = useMenu(anchor, rows, String(value), onValueChange)
+  const menu = useMenu(anchor, rows, String(value), onValueChange, false, submenu)
   const selected = rows[menu.current] ?? rows[0]
   return (
     <>
@@ -323,6 +418,7 @@ export function AppSelect({
         }}
       >
         <span className="choice-label">{selected?.label}</span>
+        {suffix && <span className="choice-suffix">› {suffix}</span>}
         <ChevronDown className="choice-arrow" size={14} aria-hidden="true" />
       </button>
       {!disabled && menu.popup}

@@ -22,7 +22,8 @@ import {
   sumDays,
 } from './model'
 
-export const PopupOrigin = createContext<{ x: number; y: number } | null>(null)
+export type PopupPoint = { x: number; y: number; column?: Element }
+export const PopupOrigin = createContext<PopupPoint | null>(null)
 export const UiPreferences = createContext<Partial<Prefs>>({})
 export const Language = createContext(false)
 export function useText() {
@@ -92,7 +93,12 @@ export function Sheet({
       }
       const { width: w, height: h } = dialog.getBoundingClientRect()
       if (!w || !h) return
-      const x = origin.x + w + 28 < innerWidth ? origin.x + 14 : origin.x - w - 14
+      let x = origin.x + w + 28 < innerWidth ? origin.x + 14 : origin.x - w - 14
+      if (origin.column?.isConnected) {
+        const { left, right } = origin.column.getBoundingClientRect()
+        if (right + w + 24 <= innerWidth) x = right + 12
+        else if (left >= w + 24) x = left - w - 12
+      }
       const top = Math.max(macWindow ? 44 : 12, Math.min(innerHeight - h - 12, origin.y - 58))
       Object.assign(dialog.style, {
         margin: '0',

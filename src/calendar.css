@@ -40,7 +40,22 @@
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
 }
+.period-edge {
+  display: grid;
+  pointer-events: none;
+  position: absolute;
+  inset-block: 0;
+  width: 100%;
+  grid-template-columns: inherit;
+}
+.period-edge.before {
+  right: 100%;
+}
+.period-edge.after {
+  left: 100%;
+}
 .period-strip {
+  position: relative;
   display: grid;
   grid-template-columns: var(--tracks, repeat(var(--count), minmax(0, 1fr)));
 }

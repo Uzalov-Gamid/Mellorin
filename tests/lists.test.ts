@@ -149,8 +149,8 @@ describe('sections, boards and hierarchy', () => {
     const data = transfer(project(), ['a'], 'work', 'one')
     const l = saveSection(data.lists[1], { id: 'new', title: 'New' }, 'one')
     const cols = columnsFor(data, catalogue(data, 'all', day), l, {}, false, day)
-    expect(cols.map((c) => c.id)).toEqual(['', 'new', 'one', 'empty'])
-    expect(hierarchy(cols[2].items).map((r) => [r.o.id, r.depth])).toEqual([
+    expect(cols.map((c) => c.id)).toEqual(['new', 'one', 'empty'])
+    expect(hierarchy(cols[1].items).map((r) => [r.o.id, r.depth])).toEqual([
       ['a', 0],
       ['b', 1],
       ['c', 2],

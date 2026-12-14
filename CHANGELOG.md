@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### 1.0.0-alpha.14
+
+- Move the dates and tasks together as you pan the multi-day calendar. See adjacent days before the gesture settles.
+- Keep the selected time visible while writing a task. Resize by the top and bottom edges without hover handles.
+- Show tasks without a section in the first board column. Pick the list and column together in the task editor.
+- Find secondary calendar commands under More. Use Today to return to the current date.
+- Align priority flags and distinguish their colors while keeping a separate selection indicator.
+
 ### 1.0.0-alpha.13
 
 - Keep short tasks near midnight fully clickable when scrolling to the bottom of the calendar.

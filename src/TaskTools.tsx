@@ -794,9 +794,9 @@ export function TaskMenu({
             aria-checked={item.priority === value}
             onClick={() => commit({ kind: 'priority', value })}
           >
-            <Flag />
-            {t(...priorityLabels[value])}
-            {value === item.priority && <Check />}
+            <Flag aria-hidden="true" data-priority={value} fill={value ? 'currentColor' : 'none'} />
+            <span>{t(...priorityLabels[value])}</span>
+            {value === item.priority && <Check aria-hidden="true" className="priority-check" />}
           </button>
         ))
       ) : page === 'move' ? (

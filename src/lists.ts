@@ -235,6 +235,12 @@ export function reorder<T extends { id: string }>(values: T[], item: T, before?:
   rest.splice(index < 0 ? rest.length : index, 0, item)
   return rest
 }
+// An empty list still has one editable column. Its empty ID is a view-only
+// placeholder, never a stored section or a task's section identifier.
+export function sectionsForList(list: List, ru: boolean): Section[] {
+  return list.sections?.length ? list.sections : [{ id: '', title: ru ? 'Задачи' : 'Tasks' }]
+}
+
 export function saveSection(list: List, section: Section, before?: string) {
   const sections = list.sections || []
   return {
@@ -244,7 +250,39 @@ export function saveSection(list: List, section: Section, before?: string) {
       : reorder(sections, section, before),
   }
 }
+// Unassigned tasks are part of the first column. If it moves, bind only
+// those tasks to the old first column so they travel with its heading.
+// Opening a board, renaming or appending a section never rewrites tasks.
+export function setSections(s: Snapshot, list: List, next: Section[]): Snapshot {
+  const first = list.sections?.[0]?.id ?? ''
+  const sections = next.map((v) => (v.id ? v : { ...v, id: id() }))
+  const result = replaceList(s, { ...list, sections })
+  if (!next.length || next[0].id === first) return result
+  const previous = sections[next.findIndex((v) => v.id === first)]
+  if (!previous) return result
+  const valid = new Set(list.sections?.map((v) => v.id))
+  return {
+    ...result,
+    tasks: s.tasks.map((t) => {
+      const pin = t.list === list.id && (!t.section || !valid.has(t.section))
+      let skip = t.skip
+      if (t.rule)
+        for (const [at, fields] of Object.entries(t.skip)) {
+          if (!fields || (fields.list || t.list) !== list.id) continue
+          // Inherited placements follow the master. An explicit empty
+          // override (or a move in from another list) is independent.
+          if (!('section' in fields) && t.list === list.id) continue
+          if (fields.section && valid.has(fields.section)) continue
+          if (skip === t.skip) skip = { ...skip }
+          skip[at] = { ...fields, section: previous.id }
+        }
+      if (!pin && skip === t.skip) return t
+      return { ...t, section: pin ? previous.id : t.section, skip }
+    }),
+  }
+}
 export function removeSection(s: Snapshot, list: List, key: string): Snapshot {
+  if (!list.sections?.some((v) => v.id === key)) return s
   const result = replaceList(s, { ...list, sections: list.sections?.filter((v) => v.id !== key) })
   return {
     ...result,
@@ -261,16 +299,22 @@ export function removeSection(s: Snapshot, list: List, key: string): Snapshot {
     }),
   }
 }
-export function branchIds(tasks: Task[], ids: string[], destination?: string) {
+function sectionResolver(list: List) {
+  const keys = new Set(list.sections?.map((s) => s.id))
+  return (key?: string) => (key && keys.has(key) ? key : list.sections?.[0]?.id)
+}
+
+export function branchIds(tasks: Task[], ids: string[], destination?: List) {
   const selected = new Set(ids)
   // A child moved to its own section keeps the parent link, but no
   // longer follows the parent's moves between sections of that list.
   // Moving to a different list must keep the entire family together.
-  const source = destination ? new Map(tasks.map((t) => [t.id, t])) : undefined
+  const resolve = destination && sectionResolver(destination)
+  const source = resolve ? new Map(tasks.map((t) => [t.id, resolve(t.section)])) : undefined
   const children = new Map<string, string[]>()
   for (const t of tasks)
     if (t.parent) {
-      if (destination && t.list === destination && t.section !== source?.get(t.parent)?.section) continue
+      if (t.list === destination?.id && source?.get(t.id) !== source?.get(t.parent)) continue
       let values = children.get(t.parent)
       if (!values) children.set(t.parent, (values = []))
       values.push(t.id)
@@ -392,14 +436,16 @@ export function transfer(
   const prior = context.prior || s.tasks
   const dest = s.lists.find((l) => l.id === list && !l.archived)
   if (!dest || (section && !dest.sections?.some((v) => v.id === section))) return s
-  const selected = context.moving || branchIds(prior, ids, list)
+  const resolve = sectionResolver(dest)
+  const target = resolve(section)
+  const selected = context.moving || branchIds(prior, ids, dest)
   if (before && selected.has(before)) return s
   const priorById = prior !== s.tasks ? new Map(prior.map((t) => [t.id, t])) : undefined
   const tasks = s.tasks.map((t) => {
     if (!selected.has(t.id)) return t
     const previous = priorById?.get(t.id) || t
     const across = previous.list !== list
-    const move = across || (previous.section || '') !== (section || '') || !!context.relocated?.has(t.id)
+    const move = across || resolve(previous.section) !== target || !!context.relocated?.has(t.id)
     return {
       ...t,
       list,
@@ -411,7 +457,7 @@ export function transfer(
   if (preserveRank) return { ...s, tasks }
   const compare = (a: Task, b: Task) => position(a) - position(b)
   const order = tasks
-    .filter((t) => t.list === list && (t.section || '') === (section || '') && !selected.has(t.id))
+    .filter((t) => t.list === list && resolve(t.section) === target && !selected.has(t.id))
     .sort(compare)
   const index = order.findIndex((t) => t.id === before)
   const moved = tasks.filter((t) => selected.has(t.id)).sort(compare)
@@ -663,13 +709,12 @@ export function columnsFor(
     for (const l of list ? [list] : s.lists) {
       if (l.archived || (folder && l.folder !== folder)) continue
       const group = new Map<string, Column>()
-      group.set('', get(list ? '' : l.id, list ? text('Unsectioned', 'Без секции') : l.title, l.id))
-      for (const section of l.sections || []) {
-        const key = list ? section.id : l.id + ':' + section.id
-        group.set(
-          section.id,
-          get(key, list ? section.title : l.title + ' · ' + section.title, l.id, section.id),
-        )
+      for (const section of sectionsForList(l, ru)) {
+        const key = list ? section.id : section.id ? l.id + ':' + section.id : l.id
+        const title = list ? section.title : section.id ? l.title + ' · ' + section.title : l.title
+        const column = get(key, title, l.id, section.id || undefined)
+        if (!group.size) group.set('', column)
+        group.set(section.id, column)
       }
       ownerGroups.set(l.id, group)
     }

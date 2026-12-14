@@ -495,6 +495,15 @@ export function localOccurrence(task: Task, original = task.date): Occurrence {
   return o
 }
 
+// The moving grid has a wider projection than the selectable date range.
+// Include carry-over from earlier days using exactly the expansion rule.
+export function overlapsPeriod(o: Occurrence, first: Day, last: Day) {
+  if (!o.date || o.date > last) return false
+  if (o.date >= first) return true
+  const duration = o.start == null ? Math.max(1440, o.duration) : o.duration
+  return distance(o.date, first) * 1440 < (o.start ?? 0) + duration
+}
+
 export function expand(tasks: Task[], first: Day, last: Day): Occurrence[] {
   const results: Occurrence[] = []
   const starts = new Map<number, Day>()
@@ -529,14 +538,7 @@ export function expand(tasks: Task[], first: Day, last: Day): Occurrence[] {
     for (const d of dates) {
       if (t.skip[d] === null) continue
       const o = localOccurrence(t, d)
-      if (!o.date) continue
-      if (o.date > last) continue
-      if (
-        o.date < first &&
-        distance(o.date, first) * 1440 >=
-          (o.start ?? 0) + (o.start == null ? Math.max(1440, o.duration) : o.duration)
-      )
-        continue
+      if (!overlapsPeriod(o, first, last)) continue
       results.push(o)
     }
   }

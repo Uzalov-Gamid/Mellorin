@@ -12,6 +12,8 @@ import {
   removeSection,
   representative,
   searchKey,
+  setSections,
+  sectionsForList,
   smartViews,
   transfer,
 } from '../src/lists'
@@ -33,6 +35,108 @@ function inColumn(s: Snapshot, section: string) {
 }
 const branch = () =>
   project(item('root'), item('child', { parent: 'root' }), item('leaf', { parent: 'child' }))
+
+describe('the first section is an ordinary column', () => {
+  it('uses the first saved section for old and unassigned cards in list, board and folder views', () => {
+    const data = project(
+      item('first', { section: undefined, rank: 1 }),
+      item('second', { section: 'a', rank: 2 }),
+      item('legacy', { section: 'unknown', rank: 3 }),
+      item('last', { section: 'b' }),
+    )
+    const list = data.lists[1]
+    const rows = catalogue(data, 'all', day)
+    for (const mode of ['list', 'board'] as const) {
+      const cols = columnsFor(data, rows, list, { mode }, false, day)
+      expect(cols.map((c) => c.title)).toEqual(['a', 'b', 'c'])
+      expect(cols[0].items.map((o) => o.id)).toEqual(['first', 'second', 'legacy'])
+      expect(cols[1].items.map((o) => o.id)).toEqual(['last'])
+      expect(cols[2].items).toHaveLength(0)
+    }
+    const folder = columnsFor(data, rows, undefined, {}, false, day, 'Studio')
+    expect(folder.map((c) => [c.title, c.items.length])).toEqual([
+      ['Work · a', 3],
+      ['Work · b', 1],
+      ['Work · c', 0],
+    ])
+    expect(data.tasks.map((t) => t.section)).toEqual([undefined, 'a', 'unknown', 'b'])
+  })
+
+  it('instantiates the default section on edit only and never stores a blank section ID', () => {
+    const data = project(item('one', { section: undefined }))
+    const list = data.lists[1]
+    delete list.sections
+    expect(sectionsForList(list, true)).toEqual([{ id: '', title: 'Задачи' }])
+    const [first] = sectionsForList(list, false)
+    expect(first.title).toBe('Tasks')
+    expect(list.sections).toBeUndefined()
+    const renamed = setSections(data, list, [{ ...first, title: 'Backlog' }])
+    expect(renamed.tasks).toBe(data.tasks)
+    expect(renamed.lists[1].sections?.[0].id).toBeTruthy()
+    const inserted = restore(backup(setSections(data, list, [{ id: 'a', title: 'Active' }, first])))
+    const saved = inserted.lists[1].sections!
+    expect(saved.map((v) => v.title)).toEqual(['Active', 'Tasks'])
+    expect(inserted.tasks[0].section).toBe(saved[1].id)
+  })
+
+  it('keeps unsorted history, explicit series exceptions and unrelated lists safe on reorder and removal', () => {
+    const data = project(
+      item('implicit', { section: undefined, done: true }),
+      item('other', { list: 'study', section: undefined }),
+      item('series', {
+        rule: 'FREQ=DAILY',
+        section: 'b',
+        skip: {
+          [day]: { section: '', done: true, title: 'Earlier' },
+          '2030-04-16': { section: 'b', start: 670 },
+          '2030-04-17': null,
+          '2030-04-18': { list: 'inbox', section: '' },
+        },
+      }),
+      item('moved in', {
+        list: 'inbox',
+        section: undefined,
+        rule: 'FREQ=DAILY',
+        skip: {
+          [day]: { list: 'work', section: '', start: 705 },
+        },
+      }),
+    )
+    const list = data.lists[1]
+    const [a, b, c] = list.sections!
+    const updated = setSections(data, list, [c, b, a])
+    expect(updated.tasks[1]).toBe(data.tasks[1])
+    expect(updated.tasks[0]).toMatchObject({ section: 'a', done: true })
+    expect(updated.tasks[2].skip).toEqual({
+      ...data.tasks[2].skip,
+      [day]: { section: 'a', done: true, title: 'Earlier' },
+    })
+    expect(occurrence(updated.tasks[3], day)).toMatchObject({ list: 'work', section: 'a', start: 705 })
+    const removed = restore(backup(removeSection(updated, updated.lists[1], 'a')))
+    expect(removed.tasks.map((t) => t.id)).toEqual(data.tasks.map((t) => t.id))
+    expect(removed.tasks[2].skip).toEqual(data.tasks[2].skip)
+    expect(removed.tasks[3].skip).toEqual(data.tasks[3].skip)
+    expect(removed.tasks[0].done).toBe(true)
+    expect(removed.lists[1].sections?.map((v) => v.id)).toEqual(['c', 'b'])
+    expect(removeSection(removed, removed.lists[1], 'unknown')).toBe(removed)
+  })
+
+  it('ranks mixed explicit and implicit cards together and moves children from the same column', () => {
+    const data = project(
+      item('root', { section: undefined, rank: 1 }),
+      item('child', { parent: 'root', rank: 2 }),
+      item('next', { section: undefined, rank: 3 }),
+      item('bottom', { rank: 4 }),
+    )
+    const moved = transfer(data, ['bottom'], 'work', 'a', 'next')
+    expect(inColumn(moved, 'a').map(([id]) => id)).toEqual(['root', 'child', 'bottom', 'next'])
+    const family = transfer(moved, ['root'], 'work', 'c')
+    expect(inColumn(family, 'c')).toEqual([
+      ['root', 0],
+      ['child', 1],
+    ])
+  })
+})
 
 describe('card placement is independent of task hierarchy', () => {
   it('lets a detached child stay in a separate section and rejoin its parent', () => {
@@ -61,9 +165,9 @@ describe('card placement is independent of task hierarchy', () => {
   it('moves a branch via the editor without resetting an unchanged parent or swallowing separate children', () => {
     const data = branch()
     const split = applyEdits(data, [
-      { occ: occurrence(data.tasks[1]), patch: { parent: 'root', section: undefined } },
+      { occ: occurrence(data.tasks[1]), patch: { parent: 'root', section: 'b' } },
     ])
-    expect(inColumn(split, '')).toEqual([
+    expect(inColumn(split, 'b')).toEqual([
       ['child', 0],
       ['leaf', 1],
     ])

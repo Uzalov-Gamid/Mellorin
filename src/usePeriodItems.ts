@@ -1,5 +1,13 @@
 import { useEffect, useMemo, useRef } from 'react'
-import { expand, sumDays, type Day, type Mode, type Occurrence, type Snapshot } from './model'
+import {
+  expand,
+  overlapsPeriod,
+  sumDays,
+  type Day,
+  type Mode,
+  type Occurrence,
+  type Snapshot,
+} from './model'
 import { calendarItems } from './projections'
 
 // Start after paint. WKWebView versions without idle callbacks use short
@@ -71,8 +79,19 @@ export function periodCache(data: Snapshot) {
 }
 
 export function usePeriodItems(data: Snapshot, days: Day[], mode: Mode, active: boolean) {
-  const first = days[0]
-  const last = days[days.length - 1]
+  const buffered =
+    active &&
+    mode !== 'month' &&
+    data.settings[0].swipeNavigation !== false &&
+    !data.settings[0].reduceMotion
+  const trackDays = useMemo(() => {
+    if (!buffered) return days
+    // A week with weekends hidden still advances seven calendar days.
+    const stride = mode === 'week' ? 7 : days.length
+    return [...days.map((d) => sumDays(d, -stride)), ...days, ...days.map((d) => sumDays(d, stride))]
+  }, [days, mode, buffered])
+  const first = trackDays[0]
+  const last = trackDays[trackDays.length - 1]
   const previous = useRef<{ first: Day; mode: Mode } | null>(null)
   const cache = useMemo(() => periodCache(data), [data.tasks, data.lists, data.settings[0].showDone])
   useEffect(() => {
@@ -80,5 +99,13 @@ export function usePeriodItems(data: Snapshot, days: Day[], mode: Mode, active: 
     previous.current = active ? { first, mode } : null
     if (active) return cache.prefetch(first, last, mode, prior?.mode === mode ? prior.first : undefined)
   }, [active, first, last, mode, cache])
-  return cache.read(first, last)
+  const trackItems = cache.read(first, last)
+  const shown = useMemo(
+    () =>
+      buffered
+        ? trackItems.filter((item) => overlapsPeriod(item, days[0], days[days.length - 1]))
+        : trackItems,
+    [days, trackItems, buffered],
+  )
+  return { shown, trackItems, trackDays }
 }

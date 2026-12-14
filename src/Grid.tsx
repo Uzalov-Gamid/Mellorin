@@ -1,4 +1,8 @@
+import { createPortal } from 'react-dom'
+import { createEdges } from './periodMotion'
 import { choiceOpen } from './AppSelect'
+import type { DraftSlot } from './Editors'
+import './selectionDraft.css'
 import type { PlannerSlot } from './plannerPreview'
 import { eventColors } from './colors'
 import {
@@ -76,6 +80,8 @@ type Props = {
   layer: LayerView
   zoom: number
   items: Occurrence[]
+  trackItems: Occurrence[]
+  trackDays: Day[]
   anchor: string
   select: (date: Day) => void
   create: (date: Day, start: number | null, duration?: number) => void
@@ -94,6 +100,8 @@ type Props = {
   chooseMany: (selection: Set<string>) => void
   editMode: boolean
   groupMove: (minutes: number, days: number) => void
+  creationList: Snapshot['lists'][number]
+  pendingCreation?: DraftSlot
   pendingEdit?: Edit
   pendingDrag?: { items: Occurrence[]; minutes: number; days: number }
   goNow: number
@@ -139,7 +147,8 @@ export default function Grid(props: Props) {
   const cleanup = useRef<() => void>(() => {})
   const step = rulerStep(zoom)
   const scale = zoom / 60
-  const byDay = useMemo(() => splitDays(items, days), [items, days])
+  const { trackDays, trackItems } = props
+  const byDay = useMemo(() => splitDays(trackItems, trackDays), [trackItems, trackDays])
   const dayIds = useMemo(
     () =>
       new Map(
@@ -151,14 +160,14 @@ export default function Grid(props: Props) {
     [byDay],
   )
   const zones = useMemo(
-    () => new Map(days.map((d) => [d, visibleBlocks(data, d, byDay.get(d)!.timed)])),
-    [data.blocks, data.lists, data.settings[0].language, days, byDay],
+    () => new Map(trackDays.map((d) => [d, visibleBlocks(data, d, byDay.get(d)!.timed)])),
+    [data.blocks, data.lists, data.settings[0].language, trackDays, byDay],
   )
   // Request enough space for overlapping cards and nested block captions.
   const lanes = useMemo(
     () =>
       new Map(
-        days.map((date) => {
+        trackDays.map((date) => {
           const { front, back } = forLayer(byDay.get(date)!.timed, layer, (v) => v.occ.layer)
           const blocks = forLayer(zones.get(date)!, layer, (v) => v.layer)
           const { groups, cards } = schedulePositions(front, blocks.front, cardPitch / scale)
@@ -200,7 +209,7 @@ export default function Grid(props: Props) {
           ]
         }),
       ),
-    [byDay, zones, layer, scale, days],
+    [byDay, zones, layer, scale, trackDays],
   )
   const lists = useMemo(() => new Map(data.lists.map((l) => [l.id, l])), [data.lists])
   const colors = (o: { list: string; color?: string }) => eventColors(lists.get(o.list), o.color)
@@ -246,7 +255,27 @@ export default function Grid(props: Props) {
     { enabled: visible, edit: props.editMode, selected: props.selection, change: props.chooseMany },
     isMonth,
   )
-  const active = ghost || inboxDrop || (props.pendingEdit ? ghostOf(props.pendingEdit, mark) : null)
+  const draft = props.pendingCreation
+  const slot: Ghost | null = draft?.date
+    ? {
+        date: draft.date,
+        start: draft.start ?? 0,
+        end: (draft.start ?? 0) + draft.duration,
+        allDay: draft.start === null,
+        title:
+          draft.kind === 'event'
+            ? t('New event', 'Новое событие')
+            : draft.kind === 'note'
+              ? t('New note', 'Новая заметка')
+              : t('New task', 'Новая задача'),
+        mark: mark(draft.list),
+      }
+    : null
+  // An empty-grid drag has no existing entry key. Keep its tint and actual
+  // footprint unchanged when the editor takes over on pointer release.
+  const slotColors =
+    ghost && !ghost.key ? eventColors(props.creationList) : slot && draft ? colors(draft) : undefined
+  const active = ghost || inboxDrop || (props.pendingEdit ? ghostOf(props.pendingEdit, mark) : slot)
   const previews = active
     ? [
         active,
@@ -307,7 +336,10 @@ export default function Grid(props: Props) {
       }
     }
   }, [isMonth, goNow, visible])
-  useGridGestures(wrap, props, prefs)
+  const preferred = days.map((d) => lanes.get(d)!.minWidth)
+  const widths = fitDayWidths(preferred, daySpace)
+  const edges = useMemo(() => (trackDays === days ? null : createEdges()), [trackDays === days])
+  useGridGestures(wrap, props, prefs, edges, widths)
   // When a person saves an off-screen entry, make its day and start time
   // visible once. An ordinary edit or period change should keep the viewport.
   useLayoutEffect(() => {
@@ -353,7 +385,7 @@ export default function Grid(props: Props) {
     const atEnd = (originY - initialTop) / scale > start + length / 2
     const title = s?.occ.title ?? zone?.title ?? t('New task', 'Новая задача')
     const key = s?.occ.key ?? zone?.id
-    const marker = zone?.mark || mark(s?.occ.list || zone?.list || data.lists[0].id)
+    const marker = zone?.mark || mark(s?.occ.list || zone?.list || props.creationList.id)
     const el = wrap.current!
     const last: { current: Ghost | null } = { current: null }
     const group =
@@ -611,7 +643,7 @@ export default function Grid(props: Props) {
   const gapsFor = useMemo(
     () =>
       new Map(
-        days.map((d) => {
+        trackDays.map((d) => {
           const free = freeWindows(byDay.get(d)!.timed, zones.get(d)!)
           const from = d < now.date ? 1440 : Math.max(480, d === now.date ? now.time : 0)
           const remaining = free.flatMap(([a, b]) =>
@@ -621,7 +653,7 @@ export default function Grid(props: Props) {
           return [d, { free, remaining, minutes }]
         }),
       ),
-    [byDay, zones, days, now.date, now.time],
+    [byDay, zones, trackDays, now.date, now.time],
   )
   const header = (d: Day, index: number) => {
     const capacity = d >= now.date ? asDuration(gapsFor.get(d)!.minutes, ru) : ''
@@ -652,15 +684,15 @@ export default function Grid(props: Props) {
   function weekdayEnd(d: Day) {
     return [0, 6].includes(asDate(d).getDay())
   }
-  // Keep the ruler stationary. Each row moves as one composited strip,
-  // independent of the number of dates, tasks and completion controls.
-  const strip = (cell: (date: Day, index: number) => ReactNode) => (
+  // The neighbouring pages live outside the document at rest. They cannot
+  // participate in focus, search, selection, hit testing or scroll sizing.
+  const strip = (row: number, cell: (date: Day, index: number) => ReactNode) => (
     <div className="period-clip">
       <div className="period-strip">{days.map(cell)}</div>
+      {edges && createPortal(trackDays.slice(0, days.length).map(cell), edges[row].before)}
+      {edges && createPortal(trackDays.slice(-days.length).map(cell), edges[row].after)}
     </div>
   )
-  const preferred = days.map((d) => lanes.get(d)!.minWidth)
-  const widths = fitDayWidths(preferred, daySpace)
   const sizes: Styles = {
     '--count': days.length,
     '--now-visibility': days.includes(now.date) ? 'block' : 'none',
@@ -769,14 +801,14 @@ export default function Grid(props: Props) {
                 {weekNumber(anchor)}
               </span>
             </div>
-            {strip(header)}
+            {strip(0, header)}
           </div>
           <div className="all-head">
             <button className="all-label" onClick={() => setCompact(!compact)} aria-expanded={!compact}>
               {t('All day', 'Весь день')}
               {maxAll > 0 && (compact ? <ChevronDown size={12} /> : <ChevronUp size={12} />)}
             </button>
-            {strip((d) => {
+            {strip(1, (d) => {
               const all = byDay.get(d)!.allDay
               const count = all.length + countOnDay(data, d, dayIds.get(d))
               return (
@@ -814,7 +846,12 @@ export default function Grid(props: Props) {
                   {previews
                     .filter((o) => o.allDay && o.date === d)
                     .map((g, i) => (
-                      <div className="all-ghost" key={g.key || i}>
+                      <div
+                        className="all-ghost"
+                        key={g.key || i}
+                        data-draft={slot ? true : undefined}
+                        style={slotColors}
+                      >
                         {g.title}
                       </div>
                     ))}
@@ -865,8 +902,8 @@ export default function Grid(props: Props) {
             })}
             {days.includes(now.date) && <b style={{ top: now.time * scale }}>{time(now.time)}</b>}
           </div>
-          {strip((date, index) => {
-            const compression = Math.min(1, widths[index] / Math.max(1, preferred[index]))
+          {strip(2, (date, index) => {
+            const compression = Math.min(1, widths[index] / Math.max(1, lanes.get(date)!.minWidth))
             const { front, back, blocks, groups, cards, bands, compactHeads, inherited, cardIndent } =
               lanes.get(date)!
             const parts = visibleParts(previews, date)
@@ -1218,16 +1255,20 @@ export default function Grid(props: Props) {
                   const overlapsNow = conflictMinutes(front, part, movingKeys)
                   const width = part.width ?? 1,
                     left = part.left ?? 0
+                  const rawHeight = (part.finish - part.begin) * scale
+                  const height = Math.max(slotColors && rawHeight ? 2 : cardHitSize, rawHeight)
                   return (
                     <div
                       key={part.key || index}
                       className={'ghost' + (part.key !== active?.key ? ' secondary-ghost' : '')}
                       data-mark={part.mark}
+                      data-draft={slotColors ? (height < 36 ? 'brief' : 'timed') : undefined}
                       style={{
+                        ...slotColors,
                         top: part.begin * scale,
                         left: 'calc(' + left * 100 + '% + 1px)',
                         width: 'calc(' + width * 100 + '% - 2px)',
-                        height: Math.max(cardHitSize, (part.finish - part.begin) * scale),
+                        height,
                       }}
                     >
                       <strong>

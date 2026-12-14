@@ -1,7 +1,7 @@
 import { DateField } from './DateField'
 import { SuggestInput, AppSelect, choiceOpen } from './AppSelect'
 import { TIME_BLOCKS_ENABLED } from './features'
-import { useState, useRef, useMemo, type FormEvent } from 'react'
+import { useState, useRef, useMemo, useLayoutEffect, type FormEvent } from 'react'
 import {
   Bookmark,
   CalendarDays,
@@ -44,6 +44,7 @@ import { completion, closed } from './lists'
 import { useText, IconButton, Sheet, MarkSample, TaskTime } from './ui'
 import { EditorSchedule } from './editorSchedule'
 import { ColorPicker } from './ColorPicker'
+import { TaskLocation } from './TaskLocation'
 import { listColor } from './colors'
 import { TemplateLibrary } from './editorTemplates'
 import { EditorDetails } from './editorDetails'
@@ -67,6 +68,7 @@ import { listContents, listDestinations } from './listRemoval'
 import './editor.css'
 
 type Basic = { data: Snapshot; close: () => void }
+export type DraftSlot = Pick<Fields, 'date' | 'start' | 'duration' | 'list' | 'color' | 'kind'>
 export type EditorState = {
   task: Task
   instance?: Occurrence
@@ -86,6 +88,7 @@ export function TaskEditor({
   compose,
   update,
   keepDraft,
+  previewSlot,
 }: Basic & {
   state: EditorState
   add: (t: Task, children?: Task[]) => void
@@ -96,11 +99,30 @@ export function TaskEditor({
   compose: (initial: Partial<Task>) => void
   update: (s: Snapshot) => void
   keepDraft: (d: EditorState | null) => void
+  previewSlot?: (slot: DraftSlot) => void
 }) {
   const { t } = useText()
   const { task, instance, draft } = state
   const prefs = data.settings[0]
   const [fields, set] = useState<Fields>(() => draft?.fields ?? initialFields(task, instance))
+  // Keep the grid out of the typing path. Only changes to the occupied time
+  // or its visual treatment should redraw the temporary selection.
+  const previous = useRef(fields)
+  useLayoutEffect(() => {
+    if (!previewSlot || fields === previous.current) return
+    const old = previous.current
+    previous.current = fields
+    const { date, start, duration, list, color, kind } = fields
+    if (
+      date !== old.date ||
+      start !== old.start ||
+      duration !== old.duration ||
+      list !== old.list ||
+      color !== old.color ||
+      kind !== old.kind
+    )
+      previewSlot({ date, start, duration, list, color, kind })
+  }, [fields, previewSlot])
   function patch(p: Partial<Fields>) {
     setError('')
     set((old) => ({ ...old, ...p }))
@@ -378,28 +400,6 @@ export function TaskEditor({
                   placeholder={note ? t('Note text', 'Текст заметки') : t('Description', 'Описание')}
                   onChange={(e) => patch({ notes: e.target.value })}
                 />
-                {(!!list?.sections?.length || !!fields.section) && (
-                  <label className="field-pair">
-                    <span>{t('Section', 'Секция')}</span>
-                    <AppSelect
-                      aria-label={t('Section', 'Секция')}
-                      value={fields.section || ''}
-                      onValueChange={(next) => patch({ section: next || undefined, rank: undefined })}
-                    >
-                      <option value="">{t('No section', 'Без секции')}</option>
-                      {fields.section && !list?.sections?.some((s) => s.id === fields.section) && (
-                        <option value={fields.section} disabled>
-                          {t('Select a section', 'Выберите секцию')}
-                        </option>
-                      )}
-                      {list?.sections?.map((s) => (
-                        <option key={s.id} value={s.id}>
-                          {s.title}
-                        </option>
-                      ))}
-                    </AppSelect>
-                  </label>
-                )}
               </>
             }
             actions={
@@ -550,28 +550,7 @@ export function TaskEditor({
               value={fields.color}
               change={(color) => patch({ color })}
             />
-            <AppSelect
-              className="editor-list-choice"
-              aria-label={t('List', 'Список')}
-              title={list ? listLabel(list) : t('Choose a list', 'Выберите список')}
-              value={fields.list}
-              onValueChange={(next) =>
-                patch({ list: next, section: undefined, parent: undefined, rank: undefined })
-              }
-            >
-              {(!list || (list.archived && list.id !== instance?.list)) && (
-                <option value={fields.list} disabled>
-                  {t('Choose a list', 'Выберите список')}
-                </option>
-              )}
-              {data.lists
-                .filter((l) => !l.archived || l.id === instance?.list)
-                .map((l) => (
-                  <option key={l.id} value={l.id} data-color={listColor(l)}>
-                    {listLabel(l)}
-                  </option>
-                ))}
-            </AppSelect>
+            <TaskLocation lists={data.lists} original={instance?.list} fields={fields} patch={patch} />
             <button type="button" tabIndex={0} className="plain editor-cancel" onClick={cancel}>
               {t('Cancel', 'Отмена')}
             </button>

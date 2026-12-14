@@ -275,8 +275,18 @@
 .tools-menu button:is(:hover, :focus-visible):not(:disabled) {
   background: var(--menu-active);
 }
-.tools-menu button[aria-checked='true'] svg:last-child {
+.tools-menu button > svg[data-priority='3'] {
+  color: var(--danger);
+}
+.tools-menu button > svg[data-priority='2'] {
+  color: #ffbe5c;
+}
+.tools-menu button > svg[data-priority='1'] {
+  color: #7dbbff;
+}
+.tools-menu button > .priority-check {
   color: var(--accent);
+  margin-left: auto;
 }
 .tools-menu button:focus-visible {
   outline: 1px solid var(--accent);
@@ -287,7 +297,6 @@
   color: var(--muted);
 }
 .tools-menu button[aria-haspopup] svg:last-child,
-.tools-menu button[aria-checked] svg:last-child,
 .tools-choices button[aria-pressed='true'] svg:last-child {
   margin-left: auto;
 }

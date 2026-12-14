@@ -16,7 +16,11 @@ async function records(p: Page, count: number, scheduled = 0, review = 0) {
   }
   const { data } = snapshot
   Object.assign(data.settings[0], { area: 'lists', selectedList: 'work' })
-  if (review) data.lists.find((l) => l.id === 'work')!.sections = [{ id: 'review', title: 'Review' }]
+  if (review)
+    data.lists.find((l) => l.id === 'work')!.sections = [
+      { id: 'tasks', title: 'Tasks' },
+      { id: 'review', title: 'Review' },
+    ]
   data.tasks = Array.from({ length: count }, (_, i) => ({
     id: 'entry-' + (i + 1),
     title: 'Record ' + (i + 1),
@@ -68,7 +72,7 @@ test('large lists page rendered rows and keep full search, counts and selection'
   await expect(cards).toContainText('Record 50001')
   await button(p, 'Clear filter').click()
   await button(p, 'Board').click()
-  const left = p.getByRole('region', { name: 'Unsectioned', exact: true })
+  const left = p.getByRole('region', { name: 'Tasks', exact: true })
   const right = p.getByRole('region', { name: 'Review', exact: true })
   await expect(left.locator('.list-card')).toHaveCount(200)
   await expect(right.locator('.list-card')).toHaveCount(200)

@@ -6,7 +6,7 @@
   overscroll-behavior-x: contain;
 }
 
-/* Leave the tick's full hit area and a generous centre for move/open. */
+/* Invisible edges use the resize cursor and leave room for the tick and move/open. */
 .handle {
   position: absolute;
   cursor: ns-resize;
@@ -50,24 +50,6 @@
   .day-cell .event[data-nesting='host'] > .handle:is(.upper, .lower) {
     left: 0;
   }
-}
-.day-cell .event:hover > .handle::after {
-  content: '';
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  transform: translate(-50%, -50%);
-  margin: 0;
-  width: min(22px, 80%);
-  height: 2px;
-  background: currentColor;
-  border-radius: 2px;
-  opacity: 0.35;
-  pointer-events: none;
-}
-.day-cell .event:hover > .handle:hover::after {
-  opacity: 0.92;
-  height: 3px;
 }
 body.dragging.resizing-time * {
   cursor: ns-resize !important;
