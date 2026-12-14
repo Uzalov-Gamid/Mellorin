@@ -579,7 +579,9 @@ export function TaskEditor({
         <Sheet small title={t('Remove this entry?', 'Удалить запись?')} close={() => setRemoving(false)}>
           <div className="dialog-content">
             <b className="editor-wrap">{instance.title}</b>
-            <p className="hint">{t('You can undo this change.', 'Действие можно отменить.')}</p>
+            <p className="hint">
+              {t('You can restore this entry from Trash.', 'Запись можно восстановить из корзины.')}
+            </p>
             {childrenExist && (
               <p className="hint">
                 {t('Subtasks will stay in their list.', 'Подзадачи останутся в своём списке.')}

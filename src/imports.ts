@@ -88,6 +88,7 @@ const taskSchema = fields.extend({
     fields
       .partial()
       .extend({
+        single: z.boolean().optional(),
         parent: key.or(z.literal('')).optional(),
         section: key.or(z.literal('')).optional(),
         color: color.or(z.literal('')).optional(),
@@ -123,6 +124,17 @@ const schema = z.object({
     )
     .min(1),
   tasks: z.array(taskSchema),
+  trash: z.array(
+    z.object({
+      id: key,
+      deletedAt: z.number().int().nonnegative().max(8_640_000_000_000_000),
+      task: taskSchema,
+      scope: z.enum(['one', 'following', 'all']),
+      original: date.optional(),
+      listTitle: z.string().max(160).optional(),
+      children: z.array(key).optional(),
+    }),
+  ),
   templates: z.array(taskSchema).default([]),
   countdowns: z.array(countdownSchema).default([]),
   sessions: z.array(sessionSchema).default([]),
@@ -239,8 +251,10 @@ const schema = z.object({
 })
 export function restore(text: string): Snapshot {
   const { version, data } = JSON.parse(text)
-  if (version !== 1 && version !== 2) throw Error('version')
-  const s = schema.parse(data)
+  if (version !== 1 && version !== 2 && version !== 3) throw Error('version')
+  // Only older backups can omit the trash collection. A partial new backup
+  // must not silently empty it during a full restore.
+  const s = schema.parse(version < 3 ? { trash: [], ...data } : data)
   const active = s.lists.find((l) => !l.archived)
   if (!active) throw Error('missing list')
   for (const rows of Object.values(s))
@@ -256,14 +270,23 @@ export function restore(text: string): Snapshot {
   for (const item of [...s.tasks, ...s.blocks, ...s.sources])
     if (!known.has(item.list)) throw Error('unknown list')
   for (const b of s.blocks) if (b.end <= b.start) throw Error('invalid block')
-  for (const t of [...s.tasks, ...s.templates]) {
+  function validateTask(t: Task) {
     if (t.rule && !t.date) throw Error('repeat without date')
     if (!t.date && t.start !== null) throw Error('time without date')
-    if (t.source && !sources.has(t.source)) throw Error('unknown source')
     if (new Set(t.checks.map((c) => c.id)).size !== t.checks.length)
       throw Error('duplicate checklist key')
     if (t.rule && t.date) parseRule(t.date, t.rule)
     if (t.timeZone) new Intl.DateTimeFormat('en', { timeZone: t.timeZone })
+  }
+  // Deleted entries describe the original task. Its list, source, parent or
+  // date-specific destination may since have been removed from the workspace.
+  for (const entry of s.trash) {
+    validateTask(entry.task)
+    if (entry.scope !== 'all' && (!entry.original || !entry.task.rule)) throw Error('missing repeat')
+  }
+  for (const t of [...s.tasks, ...s.templates]) {
+    validateTask(t)
+    if (t.source && !sources.has(t.source)) throw Error('unknown source')
     for (const p of Object.values(t.skip)) if (p?.list && !known.has(p.list)) throw Error('unknown list')
   }
   return s

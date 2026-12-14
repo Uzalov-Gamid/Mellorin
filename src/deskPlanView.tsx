@@ -19,6 +19,7 @@ import {
   type Task,
   UnsupportedShift,
   firstOpen,
+  isSingle,
   asDate,
   distance,
   monday,
@@ -92,7 +93,7 @@ function BookingPreview({
     if (item.start >= target.end && (!next || next.start > item.start)) next = item
   }
   const neighbor = (item: (typeof timed)[number]) => (
-    <li key={item.occ.key} title={item.occ.title}>
+    <li key={item.occ.key}>
       <span>{spanLabel(item.start, item.end)}</span>
       <span className="ellipsis">{item.occ.title}</span>
     </li>
@@ -161,7 +162,7 @@ function TaskPlan({
     const original = data.tasks.find((t) => t.id === item.id)
     if (!target || !current || !original) return
     const request = { item, original, target, parent: current.parent, estimate: estimate(pref, item) }
-    if (item.recurring) confirmBooking(request)
+    if (item.recurring && !isSingle(data, item)) confirmBooking(request)
     else saveBooking(request, 'one')
   }
   function saveBooking(request: Booking, scope: Scope) {
@@ -360,12 +361,14 @@ function TaskPlan({
                     {t('Time left', 'Останется')} · {asDuration(current.end - target.end, ru)}
                   </small>
                   {selection.recurring ? (
-                    <small>
-                      {t(
-                        'You can choose which repeats to change.',
-                        'Дальше можно выбрать, какие повторы изменить.',
-                      )}
-                    </small>
+                    !isSingle(data, selection) && (
+                      <small>
+                        {t(
+                          'You can choose which repeats to change.',
+                          'Дальше можно выбрать, какие повторы изменить.',
+                        )}
+                      </small>
+                    )
                   ) : !selection.reminder ? (
                     <label className="toggle desk-reminder">
                       <input

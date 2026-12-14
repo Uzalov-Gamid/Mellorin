@@ -27,7 +27,11 @@ export function MenuScope({ data, item, action, actions, close }: Props) {
     try {
       const next =
         action.kind === 'date' && !action.evening
-          ? applyScopedEdit(data, { occ: item, patch: { date: action.date } }, scope)
+          ? applyScopedEdit(
+              data,
+              { occ: item, patch: { date: action.date }, single: scope === 'one' },
+              scope,
+            )
           : applyBulk(data, [item], action, { [item.id]: scope })
       if (next !== data)
         actions.commit(

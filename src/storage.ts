@@ -5,6 +5,7 @@ import { empty, defaults } from './model'
 const collections = [
   'lists',
   'tasks',
+  'trash',
   'blocks',
   'sources',
   'settings',
@@ -36,8 +37,12 @@ export function changes(prev: Snapshot, next: Snapshot): Row[] {
 }
 function webDB() {
   return new Promise<IDBDatabase>((resolve, reject) => {
-    const req = indexedDB.open('mellorin-web', 1)
-    req.onupgradeneeded = () => req.result.createObjectStore('calendar')
+    // Keep the existing snapshot. Opening an older build with version 1
+    // must fail rather than overwrite new fields it cannot represent.
+    const req = indexedDB.open('mellorin-web', 2)
+    req.onupgradeneeded = (event) => {
+      if (event.oldVersion === 0) req.result.createObjectStore('calendar')
+    }
     req.onsuccess = () => resolve(req.result)
     req.onerror = () => reject(req.error)
   })
@@ -71,6 +76,7 @@ export async function load(ru: boolean): Promise<Store> {
   const data: Snapshot = {
     lists: [],
     tasks: [],
+    trash: [],
     blocks: [],
     sources: [],
     settings: [],
@@ -114,6 +120,7 @@ async function writeRevision(store: Store, next: Snapshot) {
   const start = {
     lists: [],
     tasks: [],
+    trash: [],
     blocks: [],
     sources: [],
     settings: [],
@@ -269,10 +276,31 @@ function checkDestinations(stored: Snapshot, next: Snapshot, before = stored) {
   }
   return next
 }
+// Each deletion gets its own ID. Two windows deleting the same task would
+// otherwise both see an absent task and leave two independent trash entries.
+function changedTrashTasks(before: Snapshot['trash'], after: Snapshot['trash']) {
+  const pending = new Map(before.map((r) => [r.id, r]))
+  const changed = new Set<string>()
+  for (const entry of after) {
+    const old = pending.get(entry.id)
+    pending.delete(entry.id)
+    if (sameRecord(old, entry)) continue
+    changed.add(entry.task.id)
+    if (old) changed.add(old.task.id)
+  }
+  for (const old of pending.values()) changed.add(old.task.id)
+  return changed
+}
 // A sibling window may have refreshed while this change was already queued.
 // Replay only the user's delta. Never overwrite another editor's changed row.
 export function mergeLocalChange(before: Snapshot, desired: Snapshot, stored: Snapshot): Snapshot {
   if (before === stored) return checkDestinations(stored, desired)
+  if (before.trash !== desired.trash && before.trash !== stored.trash) {
+    const local = changedTrashTasks(before.trash, desired.trash)
+    if (local.size)
+      for (const id of changedTrashTasks(before.trash, stored.trash))
+        if (local.has(id)) throw Error('stale')
+  }
   const next = { ...stored }
   for (const collection of collections) {
     if (before[collection] === desired[collection]) continue

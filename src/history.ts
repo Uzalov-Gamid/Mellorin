@@ -88,7 +88,13 @@ export function replay(current: Snapshot, change: Change, redo = false): Snapsho
       for (const list of from.lists)
         if (!kept.has(list.id)) links = redirectListLinks(links, list.id, target.id)
   }
-  return { ...to, lists, ...links }
+  return {
+    ...to,
+    lists,
+    tasks: priorRows(current.tasks, from.tasks, to.tasks),
+    trash: priorRows(current.trash, from.trash, to.trash),
+    ...links,
+  }
 }
 
 export function recordChanges(before: Snapshot, after: Snapshot, now = Date.now()): Snapshot {

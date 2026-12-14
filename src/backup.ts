@@ -3,7 +3,7 @@ import type { Snapshot } from './model'
 import { native } from './storage'
 
 export const backup = (data: Snapshot) =>
-  JSON.stringify({ version: 2, data: { ...data, sources: data.sources.map(({ url, ...s }) => s) } })
+  JSON.stringify({ version: 3, data: { ...data, sources: data.sources.map(({ url, ...s }) => s) } })
 
 // Keep the full backup reachable even if loading an optional view failed.
 export async function download(kind: 'ics' | 'json', text: string) {

@@ -5,6 +5,8 @@
 ### 1.0.0-alpha.20
 
 - Keep slow horizontal gestures under the pointer in Day, Week and Multi-day. A short pause or reversal no longer triggers a turn from the previous animation. Remove system title bubbles over task cards and preserve their accessible names.
+- Remember an explicit “Only this occurrence” for the original date of that repeat, including after a restart. Further moves and resizes apply directly. Other dates and recurrence-rule edits keep their scope choices.
+- Recover deleted tasks and repeats in the sidebar’s searchable Trash. Restore a single entry, the remaining dates or the entire series. Trash is local, supports Undo and Redo and has no automatic expiry. The SQLite schema and JSON backups move to version 3. Older backups can still be opened.
 
 ### 1.0.0-alpha.19
 

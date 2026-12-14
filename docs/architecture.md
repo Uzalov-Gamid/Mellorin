@@ -7,7 +7,7 @@ The standalone calendar owns its data. Every persistent entity belongs to the lo
 | React and TypeScript | Navigation, accessible controls, editor state, drag preview and rendering the visible period. |
 | Calendar domain | Civil dates, durations, recurrence exceptions, grouping, layout and focus layers. Pure functions and synthetic fixtures keep behavior reproducible. |
 | Rust and Tauri | Narrow commands for reading, applying a revision, backup and explicit connectors. Validate input and keep access to device capabilities out of page content. |
-| SQLite | Stable entity IDs, lists, blocks, task details, series, exceptions, layers, settings, sources, import identities and future learning records. Commit related writes together. |
+| SQLite | Stable entity IDs, lists, blocks, task details, series, exceptions, layers, settings, sources, import identities and trash. Commit related writes together. |
 
 Use [Tauri's process model](https://v2.tauri.app/concept/process-model/) to separate the webview from native capabilities. [SQLite](https://www.sqlite.org/whentouse.html) is the local application database. The desktop app owns a single file per profile. Use forward migrations and preserve a restorable copy before a destructive upgrade. Keep credentials in the operating system keychain when a provider requires them. Store only a reference in the database.
 
@@ -29,14 +29,30 @@ The application data directory is resolved with Tauri's `app_local_data_dir`. Th
 | Windows | `%LOCALAPPDATA%\\dev.mellorin.calendar\\` |
 | Linux | `$XDG_DATA_HOME/dev.mellorin.calendar/`, normally `~/.local/share/dev.mellorin.calendar/` |
 
-Schema 1 uses a `calendar` table with a composite primary key `(bucket, id)`. Each list, task or event, block, import source and preference record has an individual JSON payload. A series owns its exceptions. Layer names belong to preferences, and each scheduled item stores its own layer. List and block markers are stable enum values. Rendering maps them to [theme styles](../src/theme.css). Selection, edit buffers, undo history, drag previews and the example workspace are temporary.
+SQLite uses `PRAGMA user_version = 3`. Each entity table has a composite primary key `(bucket, id)` and stores one JSON payload per row. All three tables share the revision counter in `meta`.
 
-Schema 2 keeps the original table and adds a `workspace` table for templates, countdowns, focus sessions, journal days and time markers. The migration is additive. Both tables share one revision counter. Section identities, order, per-list layout, folders and parent links travel with the affected records. A backup from version 1 opens with empty collections for new entities.
+| Introduced | Table | Buckets |
+| --- | --- | --- |
+| 1 | `calendar` | `lists`, `tasks` (including events and notes), `blocks`, `sources`, `settings` |
+| 2 | `workspace` | `templates`, `countdowns`, `sessions`, `journal`, `markers` |
+| 3 | `trash` | `trash` (one entry per deletion, keyed by its own ID) |
 
-Rust reads a consistent snapshot at startup and applies only changed rows within a revision-checked SQLite transaction. The database uses WAL and full synchronization. A failed operation rolls back the entire revision. Native windows receive revision notices after a commit. Each keeps its own date, scroll, selection and navigation. The client rebases unrelated queued changes and blocks conflicting updates to the same record. An editor can preserve a stale draft as a copy. A rejected write leaves the local snapshot available for export before reloading. The application initializes new files and refuses newer schema versions. A raw copy of the main file while WAL is active is not a supported backup.
+[Initialization](../src-tauri/src/lib.rs) creates missing tables and sets the version in one immediate transaction. Upgrades from 1 or 2 preserve existing rows and the revision. Initialization, reads and writes reject versions above 3. SQLite uses WAL and full synchronization. Copying the main file alone while WAL is active can lose committed changes.
 
-Versioned JSON is the full portable backup. Restore validates identities, references, bounds and repeat rules, shows a preview and requires a separate replacement action. An iCalendar export is for interoperability and omits application-only settings and grouping. Treat local files as private. This alpha has no application-level encryption.
+A series owns its exceptions, keyed by original local date. An exception can carry `single: true` to record an explicit single-occurrence edit. Layer names belong to preferences, and each scheduled item stores its own layer. List and block markers map to [theme styles](../src/theme.css). Section identities, order, per-list layout, folders and parent links travel with the affected records. Selection, edit buffers, undo history, drag previews and the example workspace are temporary.
+
+## Revisions and conflicts
+
+Rust reads a consistent snapshot and applies only changed rows in a revision-checked transaction. A deletion updates or removes the active task and adds its trash entry in the same revision. Restoration reverses both sides. A failed write rolls back the entire revision. [Undo and redo](../src/history.ts) track changes to tasks and trash together.
+
+Native windows receive revision notices after a commit. Each keeps its own date, scroll, selection and navigation. The [client](../src/storage.ts) rebases unrelated queued changes. Conflicting edits to a record fail. If two windows change trash for the same original task, the client rejects the overlap even when the deletion IDs differ. This prevents duplicate entries and a restore racing with removal of its entry. After a stale write, the client accepts a newer snapshot only if it can verify that the local change is already present. An editor can preserve a stale draft as a copy. A rejected write leaves the local snapshot available for export before reloading.
+
+The browser development build uses a separate IndexedDB database, `mellorin-web`, at version 2. The upgrade retains the version 1 `calendar` object store and its `data` key. A single read-write transaction checks the revision and replaces the snapshot, including trash. Older builds requesting version 1 cannot reopen the upgraded database.
+
+## Backups and interoperability
+
+[JSON backup version 3](../src/backup.ts) includes trash and single-occurrence flags. The [reader](../src/imports.ts) accepts versions 1 and 2, treating absent newer collections as empty. A version 3 backup must include the `trash` array, even when empty. Restore validates identities, bounds, repeat rules and live references, shows a preview and requires a separate replacement action. A trash entry preserves the original task, deletion time and scope. Historical references can outlive a list, parent or source. An iCalendar export omits trash, application-only settings and grouping. Treat local files as private. This alpha has no application-level encryption.
 
 A [task link](../src-tauri/src/links.rs) carries a local ID and optionally the original occurrence date. Only the main window drains validated links. The receiver opens a local editor without navigating to a remote page or creating an entry. Native URL dispatch depends on the platform registering the desktop package. A copied link also works in local search.
 
-The development server uses its own IndexedDB database in the browser. The installed build uses Tauri commands and SQLite. A selected .ics or Markdown file is parsed locally. Fetching an HTTPS or webcal URL is an explicit single request, with no redirects or stored private feed URL. Reimport of the same named source adds previously unseen entries and preserves local edits. No background source refresh runs. See the [learning proposal](learning.md) for the later permission boundaries.
+A selected .ics or Markdown file is parsed locally. Fetching an HTTPS or webcal URL is an explicit single request, with no redirects or stored private feed URL. Reimport of the same named source adds previously unseen entries and preserves local edits. No background source refresh runs. See the [learning proposal](learning.md) for the later permission boundaries.

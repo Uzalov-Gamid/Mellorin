@@ -131,7 +131,7 @@ test('multi-day steps one date and restores the chosen range and scroll on a sam
     .poll(async () =>
       page.evaluate(async () => {
         const db = await new Promise<IDBDatabase>((resolve, reject) => {
-          const r = indexedDB.open('mellorin-web', 1)
+          const r = indexedDB.open('mellorin-web')
           r.onsuccess = () => resolve(r.result)
           r.onerror = () => reject(r.error)
         })

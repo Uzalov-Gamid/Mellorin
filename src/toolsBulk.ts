@@ -1,3 +1,4 @@
+import { collectDeleted } from './trashModel'
 import {
   type Day,
   type Occurrence,
@@ -12,6 +13,7 @@ import {
   validDay,
   occurrence,
   firstOpen,
+  isSingle,
   localOccurrence,
   parseRule,
   inDeviceTime,
@@ -321,6 +323,12 @@ export function bulkPatch(o: Occurrence, action: BulkAction, first: Day, day = t
 export function permittedScopes(s: Snapshot, o: Occurrence, action: BulkAction): Scope[] {
   if (!o.recurring) return ['one']
   if (action.kind === 'parent') return ['all']
+  if (
+    action.kind !== 'status' &&
+    !(action.kind === 'schedule' && action.changes.repeat !== undefined) &&
+    isSingle(s, o)
+  )
+    return ['one']
   if (action.kind === 'duplicate') return ['one', 'all']
   if (action.kind === 'status') {
     if (action.value === 'abandoned' && !closed(o)) return ['one', 'all']
@@ -448,7 +456,8 @@ export function applyScopedEdit(data: Snapshot, edit: Edit, scope: Scope) {
     const minutes = days * 1440 + (start ?? occ.start ?? 0) - (occ.start ?? 0)
     return applyBulk(data, [occ], { kind: 'drag', minutes, days, fields }, { [occ.id]: scope })
   }
-  return applyEdits(data, [edit], scope)
+  const next = applyEdits(data, [edit], scope)
+  return patch === null ? collectDeleted(data, next, [[occ]], { [occ.id]: scope }) : next
 }
 
 // Work exclusively on immutable snapshots until every part is valid. The caller
@@ -577,7 +586,8 @@ export function applyBulk(
             Object.assign(patch, inDeviceTime(patch.date, patch.start, action.changes.zone))
           else explicitlyZoned = true
         }
-        return { occ: base, patch }
+        const single = o.recurring && scopes[o.id] === 'one' && action.kind !== 'status'
+        return { occ: base, patch, single }
       })
       .filter((e) => e.patch === null || Object.keys(e.patch).length > 0)
     if (!edits.length) continue
@@ -640,5 +650,5 @@ export function applyBulk(
     const branches = branchIds(data.tasks, removed)
     next = normaliseTree({ ...next, tasks: next.tasks.filter((t) => !branches.has(t.id)) })
   }
-  return next
+  return action.kind === 'remove' ? collectDeleted(data, next, groups, scopes) : next
 }

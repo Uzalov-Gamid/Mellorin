@@ -5,7 +5,7 @@ mod volume;
 #[cfg(target_os = "macos")]
 mod window_chrome;
 mod windows;
-use rusqlite::{params, Connection, TransactionBehavior};
+use rusqlite::{params, Connection, Transaction, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::sync::Mutex;
@@ -28,17 +28,28 @@ struct Snapshot {
     rows: Vec<Row>,
 }
 
-fn init(conn: &Connection) -> rusqlite::Result<()> {
+const SCHEMA_VERSION: u32 = 3;
+
+fn check_version(conn: &Connection) -> rusqlite::Result<()> {
     let version: u32 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
-    if version > 2 {
+    if version > SCHEMA_VERSION {
         return Err(rusqlite::Error::InvalidQuery);
     }
+    Ok(())
+}
+
+fn init(conn: &Connection) -> rusqlite::Result<()> {
+    check_version(conn)?;
     conn.busy_timeout(Duration::from_secs(3))?;
     conn.execute_batch(
         "PRAGMA journal_mode=WAL;
-         PRAGMA synchronous=FULL;
-         BEGIN IMMEDIATE;
-         CREATE TABLE IF NOT EXISTS meta (
+         PRAGMA synchronous=FULL;",
+    )?;
+    let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
+    // Another process may have upgraded the database before we acquired the lock.
+    check_version(&tx)?;
+    tx.execute_batch(
+        "CREATE TABLE IF NOT EXISTS meta (
             singleton INTEGER PRIMARY KEY CHECK(singleton=1),
             revision INTEGER NOT NULL
          );
@@ -55,9 +66,15 @@ fn init(conn: &Connection) -> rusqlite::Result<()> {
             data TEXT NOT NULL CHECK(json_valid(data)),
             PRIMARY KEY(bucket, id)
          ) WITHOUT ROWID;
-         PRAGMA user_version=2;
-         COMMIT;",
-    )
+         CREATE TABLE IF NOT EXISTS trash (
+            bucket TEXT NOT NULL CHECK(bucket = 'trash'),
+            id TEXT NOT NULL,
+            data TEXT NOT NULL CHECK(json_valid(data)),
+            PRIMARY KEY(bucket, id)
+         ) WITHOUT ROWID;",
+    )?;
+    tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+    tx.commit()
 }
 
 fn revision(c: &Connection) -> rusqlite::Result<i64> {
@@ -68,11 +85,16 @@ fn revision(c: &Connection) -> rusqlite::Result<i64> {
 
 fn read_all(c: &mut Connection) -> Result<Snapshot, String> {
     let tx = c.transaction().map_err(db_error)?;
+    check_version(&tx).map_err(db_error)?;
     let revision = revision(&tx).map_err(db_error)?;
     let mut rows = vec![];
     {
         let mut stmt = tx
-            .prepare("SELECT bucket,id,data FROM calendar UNION ALL SELECT bucket,id,data FROM workspace")
+            .prepare(
+                "SELECT bucket,id,data FROM calendar
+                      UNION ALL SELECT bucket,id,data FROM workspace
+                      UNION ALL SELECT bucket,id,data FROM trash",
+            )
             .map_err(db_error)?;
         let mut cursor = stmt.query([]).map_err(db_error)?;
         while let Some(row) = cursor.next().map_err(db_error)? {
@@ -98,6 +120,7 @@ fn commit(c: &mut Connection, expected: i64, changes: Vec<Row>) -> Result<i64, S
     let tx = c
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(db_error)?;
+    check_version(&tx).map_err(db_error)?;
     if revision(&tx).map_err(db_error)? != expected {
         return Err("stale".into());
     }
@@ -122,6 +145,15 @@ fn commit(c: &mut Connection, expected: i64, changes: Vec<Row>) -> Result<i64, S
         let mut remove_other = tx
             .prepare_cached("DELETE FROM workspace WHERE bucket=?1 AND id=?2")
             .map_err(db_error)?;
+        let mut save_trash = tx
+            .prepare_cached(
+                "INSERT INTO trash(bucket,id,data) VALUES (?1,?2,?3)
+             ON CONFLICT(bucket,id) DO UPDATE SET data=excluded.data",
+            )
+            .map_err(db_error)?;
+        let mut remove_trash = tx
+            .prepare_cached("DELETE FROM trash WHERE bucket=?1 AND id=?2")
+            .map_err(db_error)?;
         for row in changes {
             if row.id.is_empty() || row.id.len() > 512 {
                 return Err("invalid-key".into());
@@ -131,6 +163,7 @@ fn commit(c: &mut Connection, expected: i64, changes: Vec<Row>) -> Result<i64, S
                 "templates" | "countdowns" | "sessions" | "journal" | "markers" => {
                     (&mut save_other, &mut remove_other)
                 }
+                "trash" => (&mut save_trash, &mut remove_trash),
                 _ => return Err("invalid-key".into()),
             };
             if row.data.is_null() {
@@ -350,13 +383,19 @@ mod tests {
     fn refuses_a_newer_database_without_downgrading() {
         let mut c = db();
         commit(&mut c, 0, vec![task("keep")]).unwrap();
-        c.pragma_update(None, "user_version", 3).unwrap();
+        c.pragma_update(None, "user_version", 4).unwrap();
         assert!(init(&c).is_err());
+        assert!(read_all(&mut c).is_err());
+        assert!(commit(&mut c, 1, vec![task("lost")]).is_err());
         let version: i64 = c
             .pragma_query_value(None, "user_version", |r| r.get(0))
             .unwrap();
-        assert_eq!(version, 3);
-        assert_eq!(read_all(&mut c).unwrap().rows[0].id, "keep");
+        assert_eq!(version, 4);
+        assert_eq!(revision(&c).unwrap(), 1);
+        let id: String = c
+            .query_row("SELECT id FROM calendar", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(id, "keep");
     }
     #[test]
     fn migration_from_empty_storage_is_idempotent() {
@@ -365,7 +404,7 @@ mod tests {
         let version: i64 = c
             .pragma_query_value(None, "user_version", |r| r.get(0))
             .unwrap();
-        assert_eq!(version, 2);
+        assert_eq!(version, 3);
         assert_eq!(revision(&c).unwrap(), 0);
     }
     #[test]
@@ -407,6 +446,88 @@ mod tests {
         );
         assert_eq!(read_all(&mut c).unwrap().rows.len(), 5);
     }
+    #[test]
+    fn version_two_moves_to_trash_and_back_in_one_revision_per_action() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("calendar.sqlite3");
+        let open = || {
+            let c = Connection::open(&path).unwrap();
+            init(&c).unwrap();
+            c
+        };
+        let item = || Row {
+            bucket: "trash".into(),
+            id: "removed".into(),
+            data: json!({"id":"removed","task":task("a").data,"scope":"all","deletedAt":123}),
+        };
+        let remove = |row: Row| Row {
+            data: Value::Null,
+            ..row
+        };
+        {
+            let mut first = Connection::open(&path).unwrap();
+            first.execute_batch(
+                "CREATE TABLE meta (singleton INTEGER PRIMARY KEY, revision INTEGER NOT NULL);
+                 INSERT INTO meta VALUES (1,42);
+                 CREATE TABLE calendar (bucket TEXT, id TEXT, data TEXT, PRIMARY KEY(bucket,id)) WITHOUT ROWID;
+                 INSERT INTO calendar VALUES('tasks','a','{\"id\":\"a\",\"title\":\"Закончить макет\"}');
+                 CREATE TABLE workspace (bucket TEXT, id TEXT, data TEXT, PRIMARY KEY(bucket,id)) WITHOUT ROWID;
+                 INSERT INTO workspace VALUES('templates','keep','{\"id\":\"keep\"}');
+                 PRAGMA user_version=2;",
+            ).unwrap();
+            init(&first).unwrap();
+            let mut other = open();
+            let before = read_all(&mut other).unwrap();
+            assert_eq!((before.revision, before.rows.len()), (42, 2));
+            let invalid = Row {
+                id: "mismatch".into(),
+                ..item()
+            };
+            assert!(commit(&mut first, 42, vec![remove(task("a")), invalid]).is_err());
+            let unchanged = read_all(&mut other).unwrap();
+            assert_eq!(unchanged.revision, 42);
+            assert_eq!(unchanged.rows[0].data, task("a").data);
+            assert_eq!(
+                commit(&mut first, 42, vec![remove(task("a")), item()]),
+                Ok(43)
+            );
+            assert_eq!(commit(&mut other, 42, vec![task("a")]), Err("stale".into()));
+            let deleted = read_all(&mut other).unwrap();
+            assert_eq!((deleted.revision, deleted.rows.len()), (43, 2));
+            assert!(deleted.rows.iter().all(|r| r.bucket != "tasks"));
+        }
+        {
+            let mut restarted = open();
+            let snapshot = read_all(&mut restarted).unwrap();
+            assert_eq!(
+                snapshot
+                    .rows
+                    .iter()
+                    .find(|r| r.bucket == "trash")
+                    .unwrap()
+                    .data,
+                item().data
+            );
+            assert!(commit(&mut restarted, 43, vec![remove(item()), task("")]).is_err());
+            assert_eq!(revision(&restarted).unwrap(), 43);
+            assert_eq!(read_all(&mut restarted).unwrap().rows.len(), 2);
+            assert_eq!(
+                commit(&mut restarted, 43, vec![task("a"), remove(item())]),
+                Ok(44)
+            );
+        }
+        let mut verified = open();
+        let restored = read_all(&mut verified).unwrap();
+        assert_eq!((restored.revision, restored.rows.len()), (44, 2));
+        assert_eq!(restored.rows[0].data, task("a").data);
+        assert_eq!(restored.rows[1].data, json!({"id":"keep"}));
+        assert!(restored.rows.iter().all(|r| r.bucket != "trash"));
+        let integrity: String = verified
+            .pragma_query_value(None, "integrity_check", |r| r.get(0))
+            .unwrap();
+        assert_eq!(integrity, "ok");
+    }
+
     #[test]
     fn record_identity_must_match() {
         let mut c = db();

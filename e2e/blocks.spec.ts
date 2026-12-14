@@ -5,6 +5,7 @@ import type { Task, Block, Snapshot } from '../src/model'
 
 const empty = (): Snapshot => ({
   tasks: [],
+  trash: [],
   journal: [],
   sessions: [],
   templates: [],
