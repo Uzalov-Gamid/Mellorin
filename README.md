@@ -1,28 +1,29 @@
-<p align="center"><img src="JERY/dashboard/assets/mellorin.png" alt="" width="80" height="80"></p>
+<p align="center"><img src="docs/mark.svg" width="72" alt="Mellorin"></p>
 
-# Mellorin for Obsidian
+# Mellorin
 
-**Final Obsidian edition · [v0.5.0](https://github.com/Uzalov-Gamid/Mellorin/releases/tag/v0.5.0).** This branch preserves the plugin. Future development continues in the [Mellorin repository](https://github.com/Uzalov-Gamid/Mellorin) as a standalone application.
+A personal calendar that works offline. Capture an idea, give it time on your calendar, and move it when plans change. Your schedule lives on your device.
 
-Mellorin brings a weekly calendar, TickTick tasks and interactive study sessions into an existing Markdown vault. Open the dashboard in Obsidian, move between a task and its source notes, and see changes against the material you actually use.
+[По-русски](README.ru.md) · [Product plan](docs/roadmap.md) · [Design brief](docs/design.md) · [Milestones](https://github.com/Uzalov-Gamid/Mellorin/milestones)
 
-[Русский](README.ru.md) · [Development guide](docs/development.md) · [Architecture](docs/architecture.md) · [Changelog](CHANGELOG.md) · [Releases](https://github.com/Uzalov-Gamid/Mellorin/releases)
+## What we are building
 
-| Workspace | What you can do |
-| --- | --- |
-| Calendar | See recurring tasks, edit time blocks and group adjacent English lessons. Nested blocks keep their own color and time scale. |
-| Study | Start a reading, listening, vocabulary, speaking, writing, grammar or error-review session. Keep drafts in Obsidian and record completed work in the vault. |
-| Overview | Review tasks, available time, study progress and data from configured integrations. |
-| Navigation | Use the keyboard across views. Press `?` for available shortcuts. |
+| Stage | User outcome | Track |
+| --- | --- | --- |
+| 1 · Calendar | Open an empty calendar without an account. Plan a day with tasks, events, recurring work, editable blocks and optional layers. | [Calendar](https://github.com/Uzalov-Gamid/Mellorin/milestone/1) |
+| 2 · Connections | Bring in selected calendars and tasks. Preview every import and keep working offline. | [Integrations](https://github.com/Uzalov-Gamid/Mellorin/milestone/2) |
+| 3 · Learning | Start from a scheduled session and adapt a lesson to a goal, language and pace. | [Learning](https://github.com/Uzalov-Gamid/Mellorin/milestone/3) |
 
-## Develop with your vault
-
-The repository is a working copy of the application. Obsidian runs the installed copy in your vault. To preview an edit on your own notes, sync from the checkout to the vault, then reload the plugin. The development guide covers the first sync, the required local files and verification. [Development guide](docs/development.md)
-
-This release targets an existing, configured desktop Obsidian vault on macOS. Some views read a specific Markdown structure, and external integrations use locally installed tools. The release archive contains application files. Your notes, account configuration, task snapshots and lesson history stay on your computer.
+Development is in progress. The first targets are macOS, Windows and Linux. The interface uses React and TypeScript in Tauri 2. Rust owns persistence and the SQLite database. The calendar has no account requirement, mandatory server or task synchronization dependency. Mobile interaction needs its own usability checks.
 
 ## Project history
 
-The `obsidian` branch starts the Obsidian implementation. The original standalone Tauri application is preserved in [legacy/desktop](https://github.com/Uzalov-Gamid/Mellorin/tree/legacy/desktop). Its [v0.2.0 release](https://github.com/Uzalov-Gamid/Mellorin/releases/tag/v0.2.0) remains available.
+| Edition | Source | Last release |
+| --- | --- | --- |
+| Standalone calendar | [app](https://github.com/Uzalov-Gamid/Mellorin/tree/app) | In development |
+| Obsidian plugin | [legacy/obsidian](https://github.com/Uzalov-Gamid/Mellorin/tree/legacy/obsidian) | [v0.5.0](https://github.com/Uzalov-Gamid/Mellorin/releases/tag/v0.5.0) |
+| Original study client | [legacy/desktop](https://github.com/Uzalov-Gamid/Mellorin/tree/legacy/desktop) | [v0.2.0](https://github.com/Uzalov-Gamid/Mellorin/releases/tag/v0.2.0) |
 
-Mellorin retains the existing repository license. Third-party components retain their own notices. [License](LICENSE) · [Third-party notices](THIRD-PARTY-NOTICES)
+The old applications retain their own setup instructions and data. A release for an earlier edition will not install the new calendar.
+
+[Development](CONTRIBUTING.md) · [Security](SECURITY.md) · [License](LICENSE)

@@ -1,7 +1,9 @@
-# Developing Mellorin
+# Working on Mellorin
 
-Start feature branches from `obsidian`. Use short, descriptive branch names and focused commits. Keep changes to views, their data contracts and the tests that exercise them together. [Local development](docs/development.md)
+Start a short branch from `app`. Pick a [tracked user outcome](https://github.com/Uzalov-Gamid/Mellorin/issues) and keep the change, regression tests and release note together. Use synthetic fixtures. Screenshots, logs, test snapshots and release bundles must exclude real names, tasks, private feed links and credentials.
 
-Before opening a pull request, run the plugin and backend tests. For visible changes, also exercise the affected screen inside Obsidian. Describe what changed, how you checked it and any changes to existing vault files or settings. Use synthetic examples in the pull request. Screenshots taken in a working vault can contain private information.
+Run the frontend type check, tests and build, then run the native tests. Verify the affected path in a real window. Include narrow layouts, keyboard operation and the empty state when relevant. State which operating systems were checked. Keep unresolved acceptance criteria open.
 
-Release notes belong in `CHANGELOG.md`. Keep the plugin manifest and Git release version aligned. Tag a tested commit with `vX.Y.Z`; CI builds the application archive from the tagged source. Keep older releases available for rollback.
+The plugin is frozen at [v0.5.0](https://github.com/Uzalov-Gamid/Mellorin/releases/tag/v0.5.0). Its behavior and tests inform the calendar. Work on the standalone edition must not modify a user's vault or start a synchronization process.
+
+This repository retains its [existing license](LICENSE).

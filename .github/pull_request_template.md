@@ -1,11 +1,11 @@
-## Change
+## User outcome
 
-Describe the user-visible behavior or the maintenance problem this solves.
+Link the issue and state what a person can do after this change.
 
 ## Verification
 
-List automated checks and the Obsidian screens or interactions you checked.
+Record tests, supported systems and the outcome of the relevant first-run or upgrade path.
 
-## Vault compatibility
+## Data and accessibility
 
-Describe changes to local configuration, stored data, installation or upgrade behavior, if applicable. Use synthetic values in examples.
+Describe any migration, new permission or external request. Include keyboard behavior and narrow layout checks where applicable. Use synthetic data only.

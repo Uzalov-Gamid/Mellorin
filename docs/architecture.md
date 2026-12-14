@@ -1,28 +1,20 @@
-# Application and vault
+# Standalone architecture
 
-Mellorin has two distinct file flows. During development the installer copies application files into a vault. At runtime the installed application reads and updates local data on behalf of its user.
+The standalone calendar owns its data. Every persistent entity belongs to the local SQLite database. A file is an explicit import, an export, or a recovery copy. The application never discovers or loads a vault, a calendar account or an external task tool on startup.
 
-```mermaid
-flowchart LR
-    Git[Application checkout] -->|sync| Plugin[Obsidian plugin]
-    Git -->|sync| Backend[Python dashboard backend]
-    Plugin -->|read or save a lesson| Notes[Vault notes]
-    Plugin -->|user action or refresh| Backend
-    Backend -->|authorized CLI| Tasks[TickTick]
-    Backend -->|write| Snapshot[Local dashboard snapshot]
-    Snapshot -->|render| Plugin
-```
+| Boundary | Responsibility |
+| --- | --- |
+| React and TypeScript | Navigation, accessible controls, editor state, drag preview and rendering the visible period. |
+| Calendar domain | Civil dates, durations, recurrence exceptions, grouping, layout and focus layers. Pure functions and synthetic fixtures keep behavior reproducible. |
+| Rust and Tauri | Narrow commands for reading, applying a revision, backup and explicit connectors. Validate input and keep access to device capabilities out of page content. |
+| SQLite | Stable entity IDs, lists, blocks, task details, series, exceptions, layers, settings, sources, import identities and future learning records. Commit related writes together. |
 
-## Calendar
+Use [Tauri's process model](https://v2.tauri.app/concept/process-model/) to separate the webview from native capabilities. [SQLite](https://www.sqlite.org/whentouse.html) is the local application database. The desktop app owns a single file per profile. Use forward migrations and preserve a restorable copy before a destructive upgrade. Keep credentials in the operating system keychain when a provider requires them. Store only a reference in the database.
 
-The backend reads task lists and occurrences and produces a weekly snapshot. The plugin projects pending edits onto this snapshot so a calendar interaction remains visible while its remote write is being confirmed. Locally created blocks belong to the vault's Obsidian storage. Automatic English blocks are derived from the configured list and scheduled times.
+## Invariants
 
-Gym blocks use the configured Sport list for timed workouts and Routine for adjacent preparation, travel and shower tasks. The block ends at the shower. Dinner and all-day packing reminders stay separate. A manual Gym block covering a workout takes precedence. Archived lists stay out of active navigation while completed entries remain in calendar history.
-
-## Lessons
-
-The plugin opens the material and files for a selected format. A draft can survive leaving the lesson. Finishing can write a dated lesson record and update the vocabulary or progress log. Completed task history and lesson notes are runtime data. The Git release contains the rendering, storage and review logic.
-
-## Releases
-
-A release is built from a specific Git commit and an explicit file list. The installer uses that same application layout on the target machine. It preserves edited page templates and creates local backups before replacing existing code. The plugin ID remains `jery-study-desk` so an upgrade can reuse existing state.
+- An edit has one stable identity. Overlapping items and tasks with identical titles remain independent.
+- A recurring exception is identified by the series and original local date. Moving the occurrence leaves its identity intact.
+- A layer switch never changes an appointment. Dropping a group writes one revision. A stale write fails explicitly.
+- Local edits work offline. Optional connectors may update the local copy only after selection and consent. A failure cannot erase a local schedule.
+- Future AI output is declarative data validated against a versioned schema. The model cannot execute scripts or write to arbitrary paths.
