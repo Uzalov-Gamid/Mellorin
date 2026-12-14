@@ -403,6 +403,8 @@ export function Preferences({
               ['F', t('Find', 'Поиск')],
               ['← →', t('Previous / next day', 'Вчера / завтра')],
               ['1 2 3 4', t('Day / Week / Multi-Day / Month', 'День / Неделя / Дни / Месяц')],
+              ['⌘ / Ctrl + / −', t('Zoom in / out', 'Изменить масштаб')],
+              ['⌘ / Ctrl 0', t('Reset zoom', 'Сбросить масштаб')],
               ['⌘ / Ctrl Z', t('Undo', 'Отмена действия')],
               ['Esc', t('Cancel or close', 'Отменить или закрыть')],
             ].map(([key, title]) => (

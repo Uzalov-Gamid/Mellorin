@@ -37,6 +37,7 @@ export type Smart =
 export type List = {
   id: string
   title: string
+  provisionalTitle?: string
   mark: Mark
   role: Role
   hidden?: boolean
@@ -126,6 +127,8 @@ export type Prefs = {
   mode: Mode
   count: number
   zoom: number
+  allDayHeight?: number
+  compactAllDay?: boolean
   layer: LayerView
   names: [string, string, string]
   onscreen: boolean

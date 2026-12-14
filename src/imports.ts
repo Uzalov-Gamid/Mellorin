@@ -100,6 +100,7 @@ const schema = z.object({
       z.object({
         id: key,
         title: z.string().trim().min(1).max(160),
+        provisionalTitle: z.string().trim().min(1).max(160).optional(),
         mark: z.enum(MARKS),
         role: z.enum(['regular', 'sport', 'english', 'college', 'routine']),
         hidden: z.boolean().optional(),
@@ -149,6 +150,8 @@ const schema = z.object({
         language: z.enum(['en', 'ru']),
         mode: z.enum(['day', 'multi', 'month', 'week']),
         count: z.number().int().min(1).max(14),
+        compactAllDay: z.boolean().optional(),
+        allDayHeight: z.number().int().min(24).max(65535).optional(),
         zoom: z
           .number()
           .int()

@@ -321,6 +321,7 @@ export function completion(o: Occurrence, status: 'done' | 'abandoned' | 'open',
 export function applyEdits(s: Snapshot, edits: Edit[], scope: Scope = 'one', day = today()): Snapshot {
   let next = editTasks(s, edits, scope)
   const lookup = edits.length > 3 ? new Map(s.tasks.map((t) => [t.id, t])) : null
+  const completedThrough = new Map<Task, Day>()
   for (const { occ, patch } of edits) {
     const original = lookup ? lookup.get(occ.id) : s.tasks.find((t) => t.id === occ.id)
     if (!original) continue
@@ -333,21 +334,24 @@ export function applyEdits(s: Snapshot, edits: Edit[], scope: Scope = 'one', day
       occ.recurring &&
       occ.original &&
       original.date &&
-      (occ.repeatFrom || s.settings[0].recurrence) === 'completion' &&
-      occ.original !== day
+      (occ.repeatFrom || s.settings[0].recurrence) === 'completion'
     ) {
-      const offset = distance(occ.original, day)
-      const rr = parseRule(original.date, original.rule)
-      const following = rr.after(new Date(occ.original))
-      if (following) {
-        const date = iso(following)
-        if (!original.until || date <= original.until) {
-          const future = occurrence(original, date)
-          next = editTasks(next, [{ occ: future, patch: { date: sumDays(date, offset) } }], 'following')
-        }
-      }
+      const last = completedThrough.get(original)
+      if (!last || occ.original > last) completedThrough.set(original, occ.original)
     }
   }
+  // Splitting changes the tail's ID. Split each series once, after its last
+  // selected completion, so earlier marks and unselected gaps stay in place.
+  const tails: Edit[] = []
+  for (const [task, last] of completedThrough) {
+    if (!task.date || last === day) continue
+    const following = parseRule(task.date, task.rule).after(new Date(last))
+    if (!following) continue
+    const date = iso(following)
+    if (task.until && date > task.until) continue
+    tails.push({ occ: occurrence(task, date), patch: { date: sumDays(date, distance(last, day)) } })
+  }
+  if (tails.length) next = editTasks(next, tails, 'following')
   return normaliseTree(next)
 }
 export function asText(items: Occurrence[]) {

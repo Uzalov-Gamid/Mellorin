@@ -237,12 +237,93 @@ export function forLayer<T>(rows: T[], layer: LayerView, get: (v: T) => Layer) {
   }
 }
 type Placed<T> = { item: T; left: number; width: number; group?: Zone }
+type HostCaption = { type: 'host'; start: number; end: number; duration: number; shared: boolean }
+type Nesting = { type: 'inset'; parent: string } | HostCaption
+const sharedWidth = 0.5
+type Card = Placed<Segment> & { nesting?: Nesting }
+
+// Visual containment only. Never change task parents, selection or block membership.
+// A brief entry belongs to the smallest compatible interval in the same frame.
+function pairBrief(row: (Zone | Segment)[], nested: Map<Segment, Segment[]>) {
+  const events = row.filter((item): item is Segment => 'occ' in item)
+  const brief = events.filter((s) => s.end > s.start && s.end - s.start <= 30)
+  if (!brief.length) return row
+  const hosts = events
+    .filter((s) => s.end - s.start >= 60)
+    .sort(
+      (a, b) =>
+        a.end - a.start - (b.end - b.start) || a.start - b.start || a.occ.key.localeCompare(b.occ.key),
+    )
+  if (!hosts.length) return row
+  const inset = new Set<Segment>()
+  for (const entry of brief) {
+    const host = hosts.find(
+      (s) =>
+        s.occ.layer === entry.occ.layer &&
+        s.start <= entry.start &&
+        s.end >= entry.end &&
+        s.end - s.start >= 3 * (entry.end - entry.start),
+    )
+    if (!host) continue
+    const entries = nested.get(host) ?? []
+    entries.push(entry)
+    nested.set(host, entries)
+    inset.add(entry)
+  }
+  return row.filter((item) => !('occ' in item) || !inset.has(item))
+}
+
+// Keep the caption and checkbox outside all inset hit areas, including the
+// minimum height of tiny cards. If no clear interval exists, reserve a strip.
+function caption(
+  host: Segment,
+  group: Zone | undefined,
+  brief: Segment[],
+  minMinutes: number,
+): HostCaption {
+  const scale = minMinutes ? 16 / minMinutes : 1
+  const duration = host.end - host.start
+  let cursor = group ? Math.max(host.start, group.start + 19 / scale) : host.start
+  let start = 0,
+    end = 0
+  function gap(to: number) {
+    if (to - cursor > end - start) {
+      start = cursor - host.start
+      end = to - host.start
+    }
+  }
+  for (const entry of brief) {
+    gap(entry.start)
+    if ((end - start) * scale >= 42) break
+    cursor = Math.max(cursor, entry.end, entry.start + minMinutes)
+  }
+  if ((end - start) * scale < 42) gap(host.end)
+  const shared = (end - start) * scale < 20
+  return { type: 'host', start: shared ? 0 : start, end: shared ? duration : end, duration, shared }
+}
+
+export function nestingStyle(nesting: Nesting | undefined, scale: number, inset: number) {
+  if (nesting?.type !== 'host') return {}
+  const width = nesting.shared ? sharedWidth : 1
+  const top = Math.max(0, nesting.start * scale - inset)
+  const full = Math.max(14, nesting.duration * scale - inset - 2)
+  const height = Math.min(full - top, Math.max(14, nesting.end * scale - inset - top - 2))
+  return {
+    '--caption-top': top + 'px',
+    '--caption-height': height + 'px',
+    '--caption-width': width * 100 + '%',
+    '--caption-padding': height >= 38 ? '6px' : Math.max(0, (height - 16) / 2) + 'px',
+    '--caption-time': height >= 38 ? 'block' : 'none',
+    '--host-height': full + 'px',
+    '--host-width': 100 / width + '%',
+  }
+}
 
 // A child occupies lanes inside its nearest enclosing frame. Equal or
 // crossing frames compete at the same level. Each occurrence has one owner.
 export function schedulePositions(entries: Segment[], blocks: Zone[], minMinutes = 0) {
   const groups: Placed<Zone>[] = []
-  const cards: Placed<Segment>[] = []
+  const cards: Card[] = []
   const parents = containers(blocks)
   const children = new Map<Zone | undefined, (Zone | Segment)[]>()
   function append(parent: Zone | undefined, item: Zone | Segment) {
@@ -266,9 +347,15 @@ export function schedulePositions(entries: Segment[], blocks: Zone[], minMinutes
   }
   // Keep the space needed by a short card's hit target, including the
   // last child of a nested frame. Only horizontal lane allocation uses it.
-  const projected = new Map<Zone, number>()
-  const until = (v: Zone | Segment) =>
-    ('occ' in v ? undefined : projected.get(v)) ?? Math.max(v.end, v.start + minMinutes)
+  const nested = new Map<Segment, Segment[]>()
+  for (const [parent, row] of children) children.set(parent, pairBrief(row, nested))
+  const projected = new Map<Zone | Segment, number>()
+  const until = (v: Zone | Segment) => projected.get(v) ?? Math.max(v.end, v.start + minMinutes)
+  for (const [host, insets] of nested)
+    projected.set(
+      host,
+      insets.reduce((end, entry) => Math.max(end, until(entry)), until(host)),
+    )
   if (minMinutes > 0)
     for (const block of ordered) {
       let bottom = until(block)
@@ -280,7 +367,30 @@ export function schedulePositions(entries: Segment[], blocks: Zone[], minMinutes
       const left = origin + (space * lane) / lanes,
         width = (space * span) / lanes
       if ('occ' in item) {
-        cards.push({ item, left, width, group: parent })
+        const brief = nested.get(item)
+        if (!brief) {
+          cards.push({ item, left, width, group: parent })
+          continue
+        }
+        const slots = assignLanes(brief, until)
+        const nesting = caption(
+          item,
+          parent,
+          slots.map((slot) => slot.item),
+          minMinutes,
+        )
+        cards.push({ item, left, width, group: parent, nesting })
+        const margin = nesting.shared ? sharedWidth + 0.04 : 0.15
+        const space = width * (1 - margin - 0.04)
+        for (const slot of slots) {
+          cards.push({
+            item: slot.item,
+            group: parent,
+            left: left + width * margin + (space * slot.lane) / slot.lanes,
+            width: (space * slot.span) / slot.lanes,
+            nesting: { type: 'inset', parent: item.occ.key },
+          })
+        }
       } else {
         const inset = parent ? width * 0.035 : 0
         groups.push({ item, left: left + inset, width: width - 2 * inset, group: parent })

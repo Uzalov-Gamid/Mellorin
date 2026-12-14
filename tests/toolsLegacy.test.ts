@@ -107,6 +107,132 @@ function compatible(data: Snapshot) {
   expect(restore(backup(data))).toEqual(data)
 }
 
+describe('filling in lists created from unnamed history', () => {
+  const history = {
+    schema: 2,
+    periods: { week: [{ id: 'prior', projectId: pid, title: 'Read the score', completedTime: stamp }] },
+  }
+  const full = {
+    calendarSchema: 1,
+    week: { projects: { [pid]: 'Studio' }, days: [] },
+    calendarPickers: { sections: { [pid]: { first: 'Rehearsal', second: 'Concert' } } },
+    tasks: {},
+  }
+  const id = localId('list', pid)
+  const section = (key: string, title: string) => ({ id: localId('section', id, key), title })
+  const sections = [section('first', 'Rehearsal'), section('second', 'Concert')]
+
+  it('previews a list-only update after a backup and produces the same sections in either order', () => {
+    const saved = restore(backup(read(history, empty(true)).data))
+    const placeholder = 'Импортированный список 1'
+    expect(saved.lists.at(-1)).toMatchObject({ title: placeholder, provisionalTitle: placeholder })
+    saved.settings[0].language = 'en'
+    const preview = read(full, saved)
+    expect(preview).toMatchObject({
+      added: 0,
+      lists: 0,
+      listUpdates: [
+        { id, previousTitle: placeholder, title: 'Studio', sections: ['Rehearsal', 'Concert'] },
+      ],
+    })
+    expect(saved.lists.at(-1)?.title).toBe(placeholder)
+    expect(saved.lists.at(-1)?.sections).toBeUndefined()
+    expect(preview.data.tasks).toBe(saved.tasks)
+    expect(preview.data.lists.at(-1)).toMatchObject({ id, title: 'Studio', sections })
+    expect(preview.data.lists.at(-1)).not.toHaveProperty('provisionalTitle')
+    const reverse = read(history, read(full, empty(true)).data)
+    expect(reverse.listUpdates).toEqual([])
+    expect(reverse.data.lists).toEqual(preview.data.lists)
+    expect(reverse.data.tasks).toEqual(preview.data.tasks)
+    const restored = restore(backup(preview.data))
+    expect(read(history, restored).data).toBe(restored)
+    expect(read(full, restored).data).toBe(restored)
+  })
+
+  it('retains user names, sections, task edits and list settings and appends missing sections only once', () => {
+    const saved = read(history).data
+    const local = saved.lists.at(-1)!
+    Object.assign(local, {
+      title: 'Local music',
+      folder: 'Hobbies',
+      view: { mode: 'timeline' },
+      hidden: true,
+      archived: true,
+      sections: [section('first', 'My title'), { id: 'manual', title: 'Private' }],
+    })
+    saved.tasks[0].title = 'My revision'
+    const before = structuredClone(saved)
+    const preview = read(full, saved)
+    expect(saved).toEqual(before)
+    expect(preview.listUpdates).toEqual([
+      { id, previousTitle: 'Local music', title: 'Local music', sections: ['Concert'] },
+    ])
+    const expected = { ...local, sections: [...local.sections!, sections[1]] }
+    delete expected.provisionalTitle
+    expect(preview.data.lists.at(-1)).toEqual(expected)
+    expect(preview.data.tasks[0].title).toBe('My revision')
+    const restored = restore(backup(preview.data))
+    restored.lists.at(-1)!.sections!.pop()
+    expect(read(full, restored).data).toBe(restored)
+  })
+
+  it('assigns newly imported tasks to the new section and leaves local archive status unchanged', () => {
+    const saved = read(history).data
+    const preview = read(
+      {
+        ...full,
+        calendarPickers: { ...full.calendarPickers, archivedProjects: { [pid]: 'Studio' } },
+        tasks: { rehearse: { pid, title: 'Dress rehearsal', columnId: 'first', status: 2 } },
+      },
+      saved,
+    )
+    expect(preview.data.lists.at(-1)?.archived).toBeUndefined()
+    expect(preview.data.tasks.at(-1)?.section).toBe(sections[0].id)
+    expect(preview.data.tasks[0]).toBe(saved.tasks[0])
+    compatible(preview.data)
+  })
+
+  it('does not infer provisional state from titles, ordinary lists, weekly snapshots or unrelated IDs', () => {
+    const saved = read(history).data
+    expect(read({ ...full.week, tasks: {} }, saved).data).toBe(saved)
+    expect(
+      read({ ...full, calendarPickers: {}, week: { projects: { other: 'Other' } } }, saved).data
+        .lists[3],
+    ).toBe(saved.lists[3])
+    delete saved.lists.at(-1)!.provisionalTitle
+    expect(read(full, saved).data).toBe(saved)
+    const named = read({
+      ...history,
+      periods: { week: [{ ...history.periods.week[0], project: 'Private name' }] },
+    }).data
+    expect(named.lists.at(-1)?.provisionalTitle).toBeUndefined()
+    expect(read(full, named).data).toBe(named)
+  })
+
+  it('uses distinct temporary names and consumes a matching marker even when the user has renamed the list', () => {
+    const saved = read(history).data
+    const second = read(
+      {
+        ...history,
+        periods: { week: [{ ...history.periods.week[0], id: 'other', projectId: 'other' }] },
+      },
+      saved,
+    ).data
+    expect(second.lists.slice(-2).map((l) => l.provisionalTitle)).toEqual([
+      'Imported list 1',
+      'Imported list 2',
+    ])
+    second.lists[3].title = 'Keep this name'
+    const result = read({ ...full, calendarPickers: {} }, second)
+    expect(result.listUpdates).toEqual([
+      { id, previousTitle: 'Keep this name', title: 'Keep this name', sections: [] },
+    ])
+    expect(result.data.lists[3]).not.toHaveProperty('provisionalTitle')
+    expect(result.data.lists[4]).toBe(second.lists[4])
+    expect(read(full, result.data).data).toBe(result.data)
+  })
+})
+
 describe('one-off Obsidian calendar import', () => {
   it('only recognizes legacy formats and leaves native backups to the normal restore path', () => {
     for (const text of [
@@ -238,6 +364,68 @@ describe('one-off Obsidian calendar import', () => {
     })
     compatible(imported.data)
   })
+  it.each(['calendar first', 'history first'])(
+    'keeps a late completion separate from the next open occurrence (%s)',
+    (order) => {
+      const calendar = {
+        calendarSchema: 1,
+        week: { projects: { [pid]: 'Studio' }, days: [] },
+        tasks: {
+          series: { id: 'series', pid, title: 'Practice', start: stamp, repeatFlag: 'RRULE:FREQ=DAILY' },
+        },
+      }
+      const history = {
+        schema: 2,
+        periods: {
+          week: [
+            {
+              id: 'series',
+              projectId: pid,
+              title: 'Practice',
+              startDate: '2030-04-14T07:00:00Z',
+              completedTime: stamp,
+            },
+          ],
+        },
+      }
+      const [first, second] = order === 'calendar first' ? [calendar, history] : [history, calendar]
+      const result = read(second, read(first).data)
+      expect(result).toMatchObject({ added: 1, existing: 0 })
+      expect(result.data.tasks).toHaveLength(2)
+      expect(result.data.tasks.find((t) => !t.done)).toMatchObject({ date, rule: 'FREQ=DAILY' })
+      expect(result.data.tasks.find((t) => t.done)).toMatchObject({
+        date: '2030-04-14',
+        completedOn: date,
+        rule: '',
+      })
+      const reopened = restore(backup(result.data))
+      for (const file of [calendar, history]) {
+        const again = read(file, reopened)
+        expect(again).toMatchObject({ added: 0, existing: 1 })
+        expect(again.data).toBe(reopened)
+      }
+    },
+  )
+  it('matches a completed task across files without merging a different occurrence completed the same day', () => {
+    const finished = {
+      id: 'past',
+      title: 'Practice',
+      projectId: pid,
+      startDate: stamp,
+      completedTime: stamp,
+    }
+    const saved = read({ calendarSchema: 1, tasks: { past: { ...finished, status: 2 } } }).data
+    const earlier = {
+      ...finished,
+      startDate: '2030-04-14T07:00:00Z',
+      completedTime: '2030-04-15T06:00:00Z',
+    }
+    const history = { schema: 2, periods: { week: [finished, earlier] } }
+    const result = read(history, saved)
+    expect(result).toMatchObject({ added: 1, existing: 1 })
+    expect(result.data.tasks.map((t) => t.date)).toEqual([date, '2030-04-14'])
+    expect(read(history, result.data).data).toBe(result.data)
+  })
   it('keeps distinct completed instances and skips overlaps between history periods', () => {
     const row = {
       projectId: pid,
@@ -259,6 +447,21 @@ describe('one-off Obsidian calendar import', () => {
     result.data.tasks[0].done = false
     expect(read(input, result.data).data).toBe(result.data)
     compatible(result.data)
+  })
+  it('distinguishes scheduled days completed at exactly the same instant in a batch', () => {
+    const row = { projectId: pid, id: 'bulk', title: 'Practice', completedTime: stamp }
+    const input = {
+      schema: 2,
+      periods: {
+        first: [
+          { ...row, startDate: '2030-04-14T07:00:00Z' },
+          { ...row, startDate: '2030-04-15T07:00:00Z' },
+        ],
+      },
+    }
+    const result = read(input)
+    expect(result.data.tasks.map((t) => t.date)).toEqual(['2030-04-14', date])
+    expect(read(input, result.data).data).toBe(result.data)
   })
   it('does not execute or trust projected writes, conflicts, deleted tasks or queued aliases', () => {
     const outbox = {

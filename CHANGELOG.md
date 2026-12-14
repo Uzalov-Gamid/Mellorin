@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### 1.0.0-alpha.3
+
+- Zoom around the pointer or use the keyboard. Adjust the all-day row with the pointer or arrow keys, retain its height and see remaining free time for each day.
+- Read short entries inside longer ones without losing access to either. Keep a single continuous swipe from paging more than once.
+- Preserve intermediate dates when completing several instances of one series. Dismiss stale task menus before an action can replace another window's edit.
+- Keep the original day of a late completion during history import. Preview missing list names and sections when full records follow a history-only file.
+
 ### 1.0.0-alpha.2
 
 - Open lists and folders by name. Use the eye to control calendar visibility. Keep an independent list, board or timeline layout for each view.

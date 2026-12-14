@@ -230,18 +230,56 @@ export default function Sources({
               {t('Already imported', 'Уже добавлено')} {legacy.existing} · {t('Skipped', 'Пропущено')}{' '}
               {legacy.skipped}
             </p>
-            <p className="hint">
-              {t(
-                'Only missing entries will be added to this device. The original files stay untouched.',
-                'На этом устройстве добавятся только недостающие записи. Исходные файлы останутся без изменений.',
-              )}
-            </p>
+            {legacy.listUpdates.length ? (
+              <>
+                <strong>
+                  {t('Lists to update', 'Обновления списков')} · {legacy.listUpdates.length}
+                </strong>
+                <p className="hint">
+                  {t(
+                    'This import can replace temporary names and add missing sections once. Your local edits, existing sections and archive settings will be preserved.',
+                    'При этом импорте можно один раз уточнить временные названия и добавить недостающие секции. Ваши правки, существующие секции и статус архива сохранятся.',
+                  )}
+                </p>
+                <div
+                  className="members"
+                  role="group"
+                  aria-label={t('List updates', 'Изменения списков')}
+                >
+                  {legacy.listUpdates.map(({ id, previousTitle, title, sections }) => (
+                    <div key={id}>
+                      <div className="preview-row">
+                        <b>{previousTitle === title ? title : previousTitle + ' → ' + title}</b>
+                        {previousTitle === title && (
+                          <small>{t('Name kept', 'Название сохранится')}</small>
+                        )}
+                      </div>
+                      {!!sections.length && (
+                        <div className="preview-row">
+                          <b>
+                            {t('New sections', 'Новые секции')} ({sections.length}) ·{' '}
+                            {sections.join(', ')}
+                          </b>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </>
+            ) : (
+              <p className="hint">
+                {t(
+                  'Only missing entries will be added to this device. The original files stay untouched.',
+                  'На этом устройстве добавятся только недостающие записи. Исходные файлы останутся без изменений.',
+                )}
+              </p>
+            )}
             {legacy.warnings.map((w) => (
               <p key={w} className="warning">
                 {w}
               </p>
             ))}
-            <div className="members">
+            <div className="members" hidden={!legacy.lists && !legacy.added && !legacy.blocks}>
               {!!legacy.lists &&
                 legacy.data.lists
                   .slice(-legacy.lists)
@@ -326,6 +364,7 @@ export default function Sources({
               !(
                 legacy.added +
                 legacy.lists +
+                legacy.listUpdates.length +
                 legacy.blocks +
                 legacy.countdowns +
                 legacy.sessions +
@@ -334,7 +373,9 @@ export default function Sources({
             }
             onClick={() => save(legacy.data, false)}
           >
-            {t('Import new records', 'Добавить новые записи')}
+            {legacy.listUpdates.length
+              ? t('Apply import', 'Применить импорт')
+              : t('Import new records', 'Добавить новые записи')}
           </button>
         )}
         {recovery && (

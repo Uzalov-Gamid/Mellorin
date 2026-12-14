@@ -23,6 +23,7 @@ export type LegacyPreview = {
   existing: number
   skipped: number
   lists: number
+  listUpdates: { id: string; previousTitle: string; title: string; sections: string[] }[]
   blocks: number
   countdowns: number
   sessions: number
@@ -286,10 +287,13 @@ export function previewLegacy(s: Snapshot, text: string): LegacyPreview | null {
   const lists: List[] = []
   const tasks: Task[] = []
   const blocks: Block[] = []
-  const byListId = new Map(s.lists.map((l) => [l.id, l]))
+  const originalLists = new Map(s.lists.map((l) => [l.id, l]))
+  const byListId = new Map(originalLists)
   const byTaskId = new Map(s.tasks.map((t) => [t.id, t]))
   const byBlockId = new Set(s.blocks.map((b) => b.id))
-  const originalLists = new Set(byListId.keys())
+  const hasProvisional = model && s.lists.some((l) => l.provisionalTitle)
+  const names = new Set(s.lists.map((l) => l.title))
+  let temporaryNumber = 0
   const originals = new Map<string, Task>()
   const zoneByTask = new Map<string, string>()
   const listSections = new Map<string, Map<string, string>>()
@@ -312,22 +316,48 @@ export function previewLegacy(s: Snapshot, text: string): LegacyPreview | null {
     }
     if (!available.has(local)) {
       const label = clean(title, 160)
-      if (!label || originalLists.has(list.id)) return
+      if (!label || originalLists.get(list.id) === list) return
       ;(list.sections ??= []).push({ id: local, title: label })
       available.set(local, label)
     }
     return local
   }
+  function withSections(list: List, key: string) {
+    byListId.set(list.id, list)
+    for (const [k, v] of Object.entries(map(map(pickers.sections)[key]))) section(list, identifier(k), v)
+    return list
+  }
   function ensureList(key: string, label?: unknown) {
     const id = localId('list', key)
     const current = byListId.get(id)
-    if (current) return current
+    if (current && (!model || !current.provisionalTitle)) return current
     const name = clean(projects[key], 160) || clean(archived[key], 160) || clean(label, 160)
+    if (current) {
+      // History files can contain a project ID without its name or sections.
+      // Enrich that list once. A renamed list keeps its local title, even when
+      // the application language changed since the placeholder was created.
+      const { provisionalTitle, ...existing } = current
+      const list: List = {
+        ...existing,
+        title: current.title === provisionalTitle && name ? name : current.title,
+        ...(current.sections ? { sections: [...current.sections] } : {}),
+      }
+      return withSections(list, key)
+    }
     const folder = clean(folders[identifier(map(pickers.projectFolders)[key])], 120)
     const view = map(pickers.listViews)[key]
+    let title = name
+    if (!title) {
+      do {
+        temporaryNumber++
+        title = t('Imported list ', 'Импортированный список ') + temporaryNumber
+      } while (names.has(title))
+    }
+    names.add(title)
     const list: List = {
       id,
-      title: name || t('Imported list ', 'Импортированный список ') + (lists.length + 1),
+      title,
+      ...(!name && (archive || completed) ? { provisionalTitle: title } : {}),
       order: s.lists.length + lists.length,
       mark: MARKS[(s.lists.length + lists.length) % MARKS.length],
       role: 'regular',
@@ -340,10 +370,8 @@ export function previewLegacy(s: Snapshot, text: string): LegacyPreview | null {
         'Some lists had no name. They received temporary names.',
         'У части списков не было названий. Им даны временные имена.',
       )
-    byListId.set(id, list)
     lists.push(list)
-    for (const [k, v] of Object.entries(map(map(pickers.sections)[key]))) section(list, identifier(k), v)
-    return list
+    return withSections(list, key)
   }
   const partial = archive && (days[0]?.pending || days[0]?.forecast || days[0]?.historyPreview)
   if (model || (!partial && (archive || Array.isArray(calendar.days)))) {
@@ -448,13 +476,29 @@ export function previewLegacy(s: Snapshot, text: string): LegacyPreview | null {
     // Key those by the saved occurrence, never by the title or display order.
     const base = localId('task', uid)
     const old = byTaskId.get(base)
-    const historyId = localId('history', uid, String(finish?.ms ?? date), String(minute ?? ''))
+    // A bulk completion can give several due dates exactly the same timestamp.
+    // Retain the existing key for same-day and undated completions.
+    const when =
+      finish?.ms !== undefined && date !== finish.date
+        ? date + '/' + finish.ms
+        : String(finish?.ms ?? date)
+    const historyId = localId('history', uid, when, String(minute ?? ''))
     const id = occurs || completed ? historyId : base
+    // A previous occurrence can be completed on the next one's due day.
+    // A shared series ID and finish date alone do not identify a completion.
+    const sameCompletion =
+      done &&
+      old?.done &&
+      old.date === date &&
+      old.start === minute &&
+      (old.completedOn ?? old.date) === (finish?.date ?? date)
     const known =
       byTaskId.get(id) ??
-      (done && (old?.completedOn ?? old?.date) === (finish?.date ?? date) ? old : undefined) ??
+      (sameCompletion ? old : undefined) ??
       (done && !completed ? byTaskId.get(historyId) : undefined)
     if (known) {
+      if (hasProvisional && byListId.get(localId('list', pid))?.provisionalTitle)
+        ensureList(pid, record.project)
       existing++
       originals.set(uid, known)
       continue
@@ -578,6 +622,11 @@ export function previewLegacy(s: Snapshot, text: string): LegacyPreview | null {
     tasks.push(row)
     byTaskId.set(id, row)
   }
+  // Some snapshots have sections for an empty list but no project catalogue.
+  if (hasProvisional)
+    for (const key of Object.keys(map(pickers.sections))) {
+      if (identifier(key) && byListId.get(localId('list', key))?.provisionalTitle) ensureList(key)
+    }
   if (unlinkInvalidParents(tasks, byTaskId))
     warn(
       'Unavailable or cyclic parent links were omitted.',
@@ -678,15 +727,34 @@ export function previewLegacy(s: Snapshot, text: string): LegacyPreview | null {
   }
   const countdowns = extras('countdown', readCountdowns, s.countdowns)
   const sessions = extras('focusHistory', readSessions, s.sessions)
+  const listUpdates: LegacyPreview['listUpdates'] = []
+  const prior = hasProvisional
+    ? s.lists.map((original) => {
+        const updated = byListId.get(original.id)!
+        if (updated !== original)
+          listUpdates.push({
+            id: original.id,
+            previousTitle: original.title,
+            title: updated.title,
+            sections: (updated.sections ?? []).slice(original.sections?.length ?? 0).map((v) => v.title),
+          })
+        return updated
+      })
+    : s.lists
   let data =
-    tasks.length || lists.length || blocks.length || sessions.length || countdowns.length
+    tasks.length ||
+    lists.length ||
+    listUpdates.length ||
+    blocks.length ||
+    sessions.length ||
+    countdowns.length
       ? {
           ...s,
-          tasks: [...s.tasks, ...tasks],
-          lists: [...s.lists, ...lists],
-          blocks: [...s.blocks, ...blocks],
-          sessions: [...s.sessions, ...sessions],
-          countdowns: [...s.countdowns, ...countdowns],
+          tasks: tasks.length ? [...s.tasks, ...tasks] : s.tasks,
+          lists: lists.length ? [...prior, ...lists] : listUpdates.length ? prior : s.lists,
+          blocks: blocks.length ? [...s.blocks, ...blocks] : s.blocks,
+          sessions: sessions.length ? [...s.sessions, ...sessions] : s.sessions,
+          countdowns: countdowns.length ? [...s.countdowns, ...countdowns] : s.countdowns,
         }
       : s
   const updatedDays = new Set<string>()
@@ -722,6 +790,7 @@ export function previewLegacy(s: Snapshot, text: string): LegacyPreview | null {
     existing,
     skipped,
     lists: lists.length,
+    listUpdates,
     blocks: blocks.length,
     countdowns: countdowns.length,
     sessions: sessions.length,

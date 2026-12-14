@@ -97,7 +97,7 @@ type Dialog =
   | 'search'
   | 'sources'
   | { type: 'bulk'; items: Occurrence[]; drag?: { minutes: number; days: number } }
-  | { type: 'actions'; item: Occurrence; x: number; y: number }
+  | { type: 'actions'; item: Occurrence; x: number; y: number; original: Task }
   | { type: 'list'; item: List }
   | { type: 'task'; item: EditorState }
   | { type: 'scope'; edit: Edit; original: Task }
@@ -322,7 +322,24 @@ function Calendar({
     document.addEventListener('fullscreenchange', sync)
     return () => document.removeEventListener('fullscreenchange', sync)
   }, [])
-  const [sheet, setSheet] = useState<Dialog>(null)
+  const [visibleSheet, setSheet] = useState<Dialog>(null)
+  // A menu describes an occurrence at the instant it was opened. Dismiss
+  // stale actions before any click can target a rescheduled or removed task.
+  const staleMenu =
+    !!visibleSheet &&
+    typeof visibleSheet === 'object' &&
+    visibleSheet.type === 'actions' &&
+    !sameRecord(
+      visibleSheet.original,
+      data.tasks.find((v) => v.id === visibleSheet.item.id),
+    )
+  const sheet = staleMenu ? null : visibleSheet
+  useEffect(() => {
+    if (staleMenu) {
+      setSheet(null)
+      notify(t('The task changed. Open its menu again.', 'Задача изменилась. Откройте её меню заново.'))
+    }
+  }, [staleMenu])
   const [menu, setMenu] = useState('')
   const [scopeWarning, warnScope] = useState('')
   const [draft, keepDraft] = useState<EditorState | null>(null)
@@ -836,6 +853,12 @@ function Calendar({
       }
       if ((e.target as Element).closest('input,textarea,select,[contenteditable]')) return
       if (e.metaKey || e.ctrlKey) {
+        if (area === 'calendar' && mode !== 'month' && ['+', '=', '-', '0'].includes(e.key)) {
+          e.preventDefault()
+          if (e.key === '0') setPrefs({ zoom: 64 })
+          else scale(e.key === '-' ? -1 : 1)
+          return
+        }
         if (area === 'calendar' && e.code === 'KeyA') {
           e.preventDefault()
           setSelected(new Set(selectable.map((o) => o.key)))
@@ -899,7 +922,10 @@ function Calendar({
     selectDate: select,
     notifyPermission: () => void permission(),
     bulk: (items) => dialog({ type: 'bulk', items }),
-    menu: (item, x, y) => dialog({ type: 'actions', item, x, y }),
+    menu: (item, x, y) => {
+      const original = data.tasks.find((v) => v.id === item.id)
+      if (original) dialog({ type: 'actions', item, x, y, original })
+    },
     inspect: (o) => void separate(o),
     capture: (task) => {
       commit({ ...data, tasks: [...data.tasks, task] }, t('Added to list', 'Добавлено в список'))
@@ -1384,7 +1410,9 @@ function Calendar({
               editBlock={block}
               moveBlock={moveBlock}
               navigate={step}
-              scale={scale}
+              changeZoom={(zoom) => setPrefs({ zoom })}
+              resizeAllDay={(allDayHeight) => setPrefs({ allDayHeight })}
+              collapseAllDay={(compactAllDay) => setPrefs({ compactAllDay })}
               goNow={nowCount}
             />
             {isEmpty && prefs.onscreen && !demo && (

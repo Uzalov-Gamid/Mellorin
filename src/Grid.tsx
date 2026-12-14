@@ -30,12 +30,17 @@ import {
   type Zone,
   forLayer,
   schedulePositions,
+  nestingStyle,
   quarter,
   snap,
   steady,
   backdropBands,
 } from './layout'
+import './nesting.css'
 import { restorePosition } from './viewState'
+import { asDuration } from './deskShared'
+import { useGridGestures, rulerStep } from './gridGestures'
+import { AllDayHeight } from './AllDayHeight'
 import {
   draggedOccurrence,
   visibleParts,
@@ -68,7 +73,9 @@ type Props = {
   editBlock: (zone: Zone) => void
   moveBlock: (zone: Zone, date: Day, start: number) => void
   navigate: (days: number) => void
-  scale: (sign: number) => void
+  changeZoom: (value: number) => void
+  resizeAllDay: (value: number | undefined) => void
+  collapseAllDay: (compact: boolean) => void
   actions: TaskActions
   planner: (day: Day, start: number) => void
   selection: Set<string>
@@ -102,14 +109,15 @@ export default function Grid(props: Props) {
     moveBlock,
     goNow,
   } = props
-  const { t, format } = useText()
+  const { t, format, ru } = useText()
   const wrap = useRef<HTMLDivElement>(null)
   const [now, setNow] = useState(dayNow)
-  const [compact, setCompact] = useState(false)
+  const compact = !!data.settings[0].compactAllDay
+  const setCompact = props.collapseAllDay
   const [ghost, setGhost] = useState<Ghost | null>(null)
   const [inboxDrop, setDrop] = useState<Ghost | null>(null)
   const cleanup = useRef<() => void>(() => {})
-  const rhythm = useRef({ dist: 0, last: 0, turn: 0 })
+  const step = rulerStep(zoom)
   const scale = zoom / 60
   const byDay = useMemo(() => splitDays(items, days), [items, days])
   const dayIds = useMemo(
@@ -163,7 +171,6 @@ export default function Grid(props: Props) {
   const lists = useMemo(() => new Map(data.lists.map((l) => [l.id, l])), [data.lists])
   const mark = (key: string) => lists.get(key)?.mark || 'solid'
   const isMonth = mode === 'month'
-  const prevScale = useRef(scale)
   const initialScroll = useRef(-1)
   const visible = (data.settings[0].area || 'calendar') === 'calendar'
   useSelection(
@@ -219,7 +226,7 @@ export default function Grid(props: Props) {
     const start =
       goNow > 0 && days.includes(today())
         ? clamp(nowMins() - (el.clientHeight / scale) * 0.35, 0, 1440)
-        : 7 * 60 + 30
+        : 7 * 60 + 30 - 12 / scale
     el.scrollTop = position && goNow === 0 ? position.scroll : start * scale
     if (position && goNow === 0) {
       el.scrollLeft = position.left
@@ -232,13 +239,7 @@ export default function Grid(props: Props) {
       }
     }
   }, [isMonth, goNow, visible])
-  useLayoutEffect(() => {
-    const el = wrap.current
-    if (el && scale !== prevScale.current)
-      el.scrollTop =
-        ((el.scrollTop + el.clientHeight / 2) * scale) / prevScale.current - el.clientHeight / 2
-    prevScale.current = scale
-  }, [scale])
+  useGridGestures(wrap, props, isMonth)
   // When a person saves an off-screen entry, make its day and start time
   // visible once. An ordinary edit or period change should keep the viewport.
   useLayoutEffect(() => {
@@ -259,39 +260,6 @@ export default function Grid(props: Props) {
         el.scrollTop += y - area.top - head - (el.clientHeight - head) * 0.3
     }
   }, [props.reveal])
-  useEffect(() => {
-    const el = wrap.current
-    if (!el) return
-    const wheel = (e: WheelEvent) => {
-      if (e.metaKey || e.ctrlKey) {
-        e.preventDefault()
-        if (Date.now() - rhythm.current.turn > 95) {
-          props.scale(e.deltaY < 0 ? 1 : -1)
-          rhythm.current.turn = Date.now()
-        }
-        return
-      }
-      if (
-        el.scrollWidth > el.clientWidth + 3 ||
-        Math.abs(e.deltaX) <= Math.abs(e.deltaY) * 1.3 ||
-        Math.abs(e.deltaX) < 1
-      )
-        return
-      e.preventDefault()
-      const state = rhythm.current,
-        time = Date.now()
-      if (time - state.last > 180) state.dist = 0
-      state.dist += e.deltaX
-      state.last = time
-      if (Math.abs(state.dist) > 55 && time - state.turn > 260) {
-        props.navigate(Math.sign(state.dist))
-        state.turn = time
-        state.dist = 0
-      }
-    }
-    el.addEventListener('wheel', wheel, { passive: false })
-    return () => el.removeEventListener('wheel', wheel)
-  }, [props.navigate, props.scale, isMonth])
 
   function startDrag(e: ReactPointer, source: Drag) {
     if (e.button !== 0 || !e.isPrimary || (e.target as Element).closest('.tick')) return
@@ -541,17 +509,46 @@ export default function Grid(props: Props) {
       </button>
     )
   }
-  const header = (d: Day) => (
-    <button
-      key={d}
-      className={'day-label ' + (d === now.date ? 'today ' : '') + (weekdayEnd(d) ? 'weekend' : '')}
-      onClick={() => select(d)}
-      aria-label={format(d, { dateStyle: 'full' })}
-    >
-      <span>{format(d, { weekday: days.length <= 3 ? 'long' : 'short' })}</span>
-      <b>{Number(d.slice(8))}</b>
-    </button>
+  const gapsFor = useMemo(
+    () =>
+      new Map(
+        days.map((d) => {
+          const free = freeWindows(byDay.get(d)!.timed, zones.get(d)!)
+          const from = d < now.date ? 1440 : Math.max(480, d === now.date ? now.time : 0)
+          const remaining = free.flatMap(([a, b]) =>
+            b > from ? [[Math.max(a, from), b] as [number, number]] : [],
+          )
+          const minutes = remaining.reduce((n, [a, b]) => n + b - a, 0)
+          return [d, { free, remaining, minutes }]
+        }),
+      ),
+    [byDay, zones, days, now.date, now.time],
   )
+  const header = (d: Day) => {
+    const capacity = d >= now.date ? asDuration(gapsFor.get(d)!.minutes, ru) : ''
+    const description = capacity
+      ? t(
+          'Free time between 08:00 and midnight, excluding elapsed time',
+          'Свободно с 08:00 до полуночи, без прошедшего времени',
+        ) +
+        ' · ' +
+        capacity
+      : undefined
+    return (
+      <button
+        key={d}
+        className={'day-label ' + (d === now.date ? 'today ' : '') + (weekdayEnd(d) ? 'weekend' : '')}
+        onClick={() => select(d)}
+        aria-label={format(d, { dateStyle: 'full' })}
+        aria-description={description}
+        title={description}
+      >
+        <span>{format(d, { weekday: days.length <= 3 ? 'long' : 'short' })}</span>
+        <b>{Number(d.slice(8))}</b>
+        <small className="day-free">{capacity}</small>
+      </button>
+    )
+  }
   function weekdayEnd(d: Day) {
     return [0, 6].includes(asDate(d).getDay())
   }
@@ -649,6 +646,7 @@ export default function Grid(props: Props) {
   return (
     <div
       ref={wrap}
+      data-step={step}
       className={'grid-wrap' + (days.length > 8 ? ' dense' : '') + (props.editMode ? ' selecting' : '')}
       style={sizes}
       onDragLeave={(e) => {
@@ -660,9 +658,14 @@ export default function Grid(props: Props) {
         <div className="grid-header">
           <div className="date-head">
             <div className="time-offset" title={Intl.DateTimeFormat().resolvedOptions().timeZone}>
-              UTC{offset <= 0 ? '+' : '−'}
-              {Math.floor(Math.abs(offset) / 60)}
-              {offset % 60 ? ':' + String(Math.abs(offset) % 60).padStart(2, '0') : ''}
+              <span>
+                UTC{offset <= 0 ? '+' : '−'}
+                {Math.floor(Math.abs(offset) / 60)}
+                {offset % 60 ? ':' + String(Math.abs(offset) % 60).padStart(2, '0') : ''}
+              </span>
+              <small className="day-free">
+                {days.some((d) => d >= now.date) ? t('Free', 'Свободно') : ''}
+              </small>
             </div>
             {days.map(header)}
           </div>
@@ -738,24 +741,33 @@ export default function Grid(props: Props) {
               )
             })}
           </div>
+          {!compact && <AllDayHeight value={data.settings[0].allDayHeight} save={props.resizeAllDay} />}
         </div>
         <div className="timed-days">
           <div className="hour-labels">
-            {Array.from({ length: 23 }, (_, i) => (
-              <span key={i} style={{ top: (i + 1) * zoom }}>
-                {clock((i + 1) * 60)}
-              </span>
-            ))}
+            {Array.from({ length: 1440 / step }, (_, i) => {
+              const minute = i * step
+              const nearNow = days.includes(now.date) && Math.abs(minute - now.time) * scale < 15
+              return (
+                <span
+                  key={minute}
+                  data-minute={minute}
+                  className={minute % 60 ? 'minor-tick' : 'hour-tick'}
+                  style={{ top: minute * scale, visibility: nearNow ? 'hidden' : undefined }}
+                >
+                  {clock(minute)}
+                </span>
+              )
+            })}
             {days.includes(now.date) && <b style={{ top: now.time * scale }}>{clock(now.time)}</b>}
           </div>
           {days.map((date) => {
-            const day = byDay.get(date)!
             const { front, back, blocks, groups, cards, bands, compactHeads, inherited } =
               lanes.get(date)!
             const parts = visibleParts(previews, date)
             const dropTime = (e: React.DragEvent<HTMLDivElement>) =>
               clamp(quarter((e.clientY - e.currentTarget.getBoundingClientRect().top) / scale), 0, 1425)
-            const gaps = freeWindows(day.timed, zones.get(date)!)
+            const { free: gaps, remaining } = gapsFor.get(date)!
             const minGap = data.settings[0].minGap || 0
             return (
               <div
@@ -803,7 +815,7 @@ export default function Grid(props: Props) {
               >
                 <DayMarkers data={data} actions={props.actions} day={date} free={gaps} />
                 {minGap > 0 &&
-                  gaps
+                  remaining
                     .filter(([a, b]) => b - a >= minGap)
                     .map(([a, b]) => (
                       <div
@@ -898,7 +910,7 @@ export default function Grid(props: Props) {
                     </div>
                   )
                 })}
-                {cards.map(({ item: s, left, width, group }) => {
+                {cards.map(({ item: s, left, width, group, nesting }) => {
                   const o = s.occ
                   const header = group ? Math.max(0, 19 - (s.start - group.start) * scale) : 0
                   const full = (s.end - s.start) * scale
@@ -926,7 +938,9 @@ export default function Grid(props: Props) {
                         (full - inset >= 58 ? 'tall ' : '')
                       }
                       data-mark={mark(o.list)}
+                      data-nesting={nesting?.type}
                       style={{
+                        ...nestingStyle(nesting, scale, inset),
                         top: s.start * scale + inset + 1,
                         height: Math.max(14, full - inset - 2),
                         left: 'calc(' + left * 100 + '% + ' + indent + 'px)',

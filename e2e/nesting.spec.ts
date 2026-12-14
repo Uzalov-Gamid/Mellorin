@@ -1,0 +1,155 @@
+import { test, expect, type Locator, type Page } from '@playwright/test'
+import { readFile } from 'node:fs/promises'
+import type { Snapshot } from '../src/model'
+
+const button = (s: Page | Locator, name: string) => s.getByRole('button', { name, exact: true })
+const event = (p: Page, id: string) => p.locator('.event[data-key="' + id + '"]')
+const day = '2030-04-15'
+type RecordSpec = [string, number, number]
+
+async function load(p: Page, rows: RecordSpec[], block = false, zoom = 64) {
+  await p.clock.setFixedTime(new Date(day + 'T10:27:00+03:00'))
+  await p.goto('/')
+  const dialog = p.getByRole('dialog')
+  await button(p, 'Connect a source').click()
+  const file = p.waitForEvent('download')
+  await button(dialog, 'Full backup (.json)').click()
+  const snapshot = JSON.parse(await readFile(await (await file).path(), 'utf8')) as {
+    version: number
+    data: Snapshot
+  }
+  const { data } = snapshot
+  data.settings[0].zoom = zoom
+  data.tasks = rows.map(([id, start, duration]) => ({
+    id,
+    title: id,
+    list: 'work',
+    notes: '',
+    date: day,
+    start,
+    duration,
+    kind: 'task',
+    layer: 1,
+    done: false,
+    priority: 0,
+    tags: [],
+    checks: [],
+    reminder: false,
+    rule: '',
+    skip: {},
+    created: 0,
+  }))
+  if (block)
+    data.blocks = [
+      {
+        id: 'frame',
+        title: 'Work',
+        list: 'work',
+        date: day,
+        start: 540,
+        end: 720,
+        layer: 1,
+        members: null,
+      },
+    ]
+  await dialog.locator('input[type=file]').setInputFiles({
+    name: 'Nested.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(snapshot)),
+  })
+  await button(dialog, 'Replace and restore').click()
+  await expect(dialog).toHaveCount(0)
+  await expect(p.locator('.sr[aria-live]')).toBeEmpty()
+  await expect(p.locator('.event')).toHaveCount(rows.length)
+  await p.locator('.grid-wrap').evaluate((el, zoom) => (el.scrollTop = 8 * zoom), zoom)
+}
+async function hitTargets(p: Page) {
+  const misses = await p
+    .locator('.event-body,.event>.tick,.event>.handle,.block-name')
+    .evaluateAll((nodes) =>
+      nodes.flatMap((node) => {
+        const rect = node.getBoundingClientRect()
+        const hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)
+        if (hit && node.contains(hit)) return []
+        return [
+          {
+            target: node.closest('[data-key]')?.getAttribute('data-key'),
+            part: node.className,
+            hit: hit?.className,
+          },
+        ]
+      }),
+    )
+  expect(misses).toEqual([])
+}
+test('inset entries and their host open, select and drag independently', async ({ page: p }) => {
+  await load(p, [
+    ['Workshop', 540, 180],
+    ['Coffee', 540, 10],
+    ['Pause', 600, 10],
+    ['Check', 605, 2],
+  ])
+  const host = event(p, 'Workshop')
+  const coffee = event(p, 'Coffee')
+  const main = host.locator('.event-body')
+  const inset = coffee.locator('.event-body')
+  await expect(host).toHaveAttribute('data-nesting', 'host')
+  await expect(p.locator('.event[data-nesting=inset]')).toHaveCount(3)
+  const dayBox = (await p.locator('.day-cell').first().boundingBox())!
+  expect((await host.boundingBox())!.width).toBeGreaterThan(dayBox.width * 0.9)
+  await main.hover()
+  await hitTargets(p)
+  for (const [card, name, time] of [
+    [main, 'Workshop', '09:00'],
+    [inset, 'Coffee', '09:00'],
+  ] as const) {
+    await card.click()
+    const dialog = p.getByRole('dialog')
+    await expect(dialog.getByLabel('Title', { exact: true })).toHaveValue(name)
+    await expect(dialog.getByLabel('Start', { exact: true })).toHaveValue(time)
+    await button(dialog, 'Cancel').click()
+  }
+  // The portion of the background below all inset entries still opens the host.
+  const background = (await host.boundingBox())!
+  await p.mouse.click(background.x + background.width / 2, background.y + background.height - 16)
+  await expect(p.getByRole('dialog').getByLabel('Title', { exact: true })).toHaveValue('Workshop')
+  await button(p.getByRole('dialog'), 'Cancel').click()
+  await main.click({ modifiers: ['Meta'] })
+  await expect(main).toHaveAttribute('aria-pressed', 'true')
+  await inset.click({ modifiers: ['Meta'] })
+  await expect(p.locator('.event.picked')).toHaveCount(2)
+  await button(p, 'Clear selection').click()
+  await expect(p.locator('.event.picked')).toHaveCount(0)
+  const rect = (await inset.boundingBox())!
+  await p.mouse.move(rect.x + rect.width / 2, rect.y + rect.height / 2)
+  await p.mouse.down()
+  await p.mouse.move(rect.x + rect.width / 2, rect.y + rect.height / 2 + 32, { steps: 10 })
+  await p.mouse.up()
+  await expect(inset).toHaveAccessibleName('Coffee · 09:30–09:40')
+  await expect(main).toHaveAccessibleName('Workshop · 09:00–12:00')
+})
+test('a crowded frame leaves all titles, checkboxes and edges reachable at minimum zoom', async ({
+  page: p,
+}) => {
+  await load(
+    p,
+    [
+      ['Lecture', 540, 60],
+      ['A', 540, 20],
+      ['B', 560, 20],
+      ['C', 580, 20],
+    ],
+    true,
+    36,
+  )
+  const host = event(p, 'Lecture')
+  await expect(host).toHaveAttribute('data-nesting', 'host')
+  await expect(p.locator('.event[data-nesting=inset]')).toHaveCount(3)
+  await hitTargets(p)
+  expect((await host.locator('.event-body').boundingBox())!.width).toBeGreaterThanOrEqual(60)
+  await host.locator('.tick').click()
+  await expect(host.locator('.tick')).toHaveAttribute('aria-pressed', 'true')
+  await event(p, 'B').locator('.tick').click()
+  await expect(event(p, 'B').locator('.tick')).toHaveAttribute('aria-pressed', 'true')
+  await expect(event(p, 'C').locator('.tick')).toHaveAttribute('aria-pressed', 'false')
+})

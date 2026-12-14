@@ -78,6 +78,7 @@ export function useViewState(
     document.addEventListener('pointerdown', action, true)
     document.addEventListener('keydown', action, true)
     document.addEventListener('wheel', action, { capture: true, passive: true })
+    document.addEventListener('gesturestart', action, { capture: true, passive: true })
     document.addEventListener('scroll', scroll, true)
     return () => {
       flush.current = () => {}
@@ -86,6 +87,7 @@ export function useViewState(
       document.removeEventListener('pointerdown', action, true)
       document.removeEventListener('keydown', action, true)
       document.removeEventListener('wheel', action, true)
+      document.removeEventListener('gesturestart', action, true)
       document.removeEventListener('scroll', scroll, true)
     }
   }, [disabled, flush, selection])
