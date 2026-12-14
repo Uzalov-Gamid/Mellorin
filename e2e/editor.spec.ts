@@ -437,7 +437,8 @@ test('expanding an overnight event respects the next focus change before paint',
     })
     observer.observe(dialog, { childList: true, subtree: true })
   })
-  await field(d, 'Start').fill('23:30')
+  // A 15-minute default must cross midnight to mount the end date.
+  await field(d, 'Start').fill('23:50')
   await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => done())))
   await expect(field(d, 'End')).toBeFocused()
   await page.keyboard.insertText('02:00')
