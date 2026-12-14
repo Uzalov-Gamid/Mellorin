@@ -336,7 +336,7 @@ main {
 }
 .side-footer {
   margin: 0 14px;
-  padding: 12px 0 16px;
+  padding: 8px 0 10px;
   border-top: 1px solid var(--line);
 }
 .cal-list,
@@ -389,12 +389,12 @@ main {
   min-width: 20px;
 }
 .section-title {
-  height: 36px;
+  height: 30px;
   letter-spacing: 0.03em;
   font-size: 12px;
   color: var(--muted);
   font-weight: 570;
-  margin: 18px 0 5px 10px;
+  margin: 12px 0 3px 10px;
 }
 .section-title .icon svg {
   width: 16px;
@@ -404,6 +404,15 @@ main {
 }
 .cal-list .icon {
   opacity: 0;
+}
+.cal-list .list-eye {
+  opacity: 0.63;
+  color: var(--muted);
+}
+@media (hover: none) {
+  .cal-list .icon {
+    opacity: 1;
+  }
 }
 .cal-list:is(:hover, :focus-within) .icon {
   opacity: 1;
@@ -449,14 +458,14 @@ main {
   color: var(--accent-label);
 }
 .connect-link {
-  margin-top: 11px;
+  margin-top: 4px;
   color: var(--muted);
   font-size: 13px;
 }
 .mini-calendar {
   border-bottom: 1px solid var(--line);
-  padding: 6px 0 18px;
-  margin: 0 2px 14px;
+  padding: 2px 0 11px;
+  margin: 0 2px 10px;
 }
 .mini-caption {
   margin: 0 0 7px 7px;
@@ -882,7 +891,7 @@ kbd {
 .empty-panel {
   font-size: 13px;
   color: var(--muted);
-  padding: 12px 0 16px;
+  padding: 8px 0 10px;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -1236,4 +1245,44 @@ details select {
 }
 .error-strip {
   background: var(--ink);
+}
+@media (max-height: 900px) {
+  .sidebar .side-btn,
+  .sidebar .connect-link {
+    height: 33px;
+  }
+  .sidebar .list-toggle {
+    height: 32px;
+  }
+  .sidebar .section-title {
+    height: 28px;
+    margin-top: 8px;
+  }
+  .sidebar .mini-days {
+    row-gap: 0;
+  }
+  .sidebar .brand {
+    height: 64px;
+  }
+  .sidebar .side-footer {
+    padding-block: 6px 8px;
+  }
+}
+.task-link-message {
+  position: fixed;
+  bottom: 1.5rem;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 14px;
+  max-width: 90%;
+  width: max-content;
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow: 0 6px 24px #00000014;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  z-index: 100;
 }

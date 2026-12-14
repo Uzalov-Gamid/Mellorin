@@ -17,15 +17,21 @@ npm ci
 npm run desktop
 ```
 
-Click any time or press **N** to schedule something. Select **No date** to keep an idea in Tasks. Try an example week without affecting your data. Change the language from Settings. For interface work, `npm run dev` runs an isolated browser preview. See [development and tests](CONTRIBUTING.md) and [the implementation checklist](docs/calendar-status.md).
+Press **N** to capture an unscheduled task. Click a time on the grid to plan one directly. Open **Arrange tasks** to drag an item onto the calendar. Try an example week without affecting your own data.
 
-This alpha uses local SQLite. Keep a separate JSON backup before trying recovery. A one-time import creates local copies. Continuous external synchronization, AI lessons and theme switching are future work.
+Click a list name to open its list, board or timeline. The eye controls visibility on the shared calendar. Each view shows the same records.
+
+![A work list with sections in board view](docs/board-en.png)
+
+For interface work, `npm run dev` runs an isolated browser preview. See [development and tests](CONTRIBUTING.md), the [feature guide](docs/calendar-status.md) and the [Obsidian migration guide](docs/port.md).
+
+This alpha uses local SQLite. Keep a separate JSON backup before trying recovery. A one-time import creates local copies. A selected Obsidian calendar snapshot can be previewed and added once. There is no TickTick connection. Reminders require an open main window. Other provider integrations, AI lessons and theme switching are future work.
 
 ## What we are building
 
 | Stage | User outcome | Track |
 | --- | --- | --- |
-| 1 · Calendar | Open an empty calendar without an account. Plan a day with tasks, events, recurring work, editable blocks and optional layers. | [Calendar](https://github.com/Uzalov-Gamid/Mellorin/milestone/1) |
+| 1 · Calendar and lists | Open an empty calendar without an account. Plan a day with tasks, events, recurring work, editable blocks and optional layers. | [Calendar](https://github.com/Uzalov-Gamid/Mellorin/milestone/1) |
 | 2 · Connections | Bring in selected calendars and tasks. Preview every import and keep working offline. | [Integrations](https://github.com/Uzalov-Gamid/Mellorin/milestone/2) |
 | 3 · Learning | Start with one goal, [draw a learning path](docs/learning.md) and adapt each exercise to observed progress. | [Learning](https://github.com/Uzalov-Gamid/Mellorin/milestone/3) |
 

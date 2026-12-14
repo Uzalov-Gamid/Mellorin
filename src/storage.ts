@@ -2,7 +2,18 @@ import { invoke, isTauri } from '@tauri-apps/api/core'
 import type { Snapshot } from './model'
 import { empty, defaults } from './model'
 
-const collections = ['lists', 'tasks', 'blocks', 'sources', 'settings'] as const
+const collections = [
+  'lists',
+  'tasks',
+  'blocks',
+  'sources',
+  'settings',
+  'templates',
+  'countdowns',
+  'sessions',
+  'journal',
+  'markers',
+] as const
 type Bucket = (typeof collections)[number]
 type Row = { bucket: Bucket; id: string; data: Snapshot[Bucket][number] | null }
 type Stored = { revision: number; rows: Row[] }
@@ -44,9 +55,31 @@ async function webLoad(): Promise<Stored> {
     db.close()
   }
 }
+// SQLite tables have no implicit insertion order. First-alpha starter lists
+// had stable identifiers, but no explicit order yet.
+export function readListOrder(lists: Snapshot['lists']) {
+  const defaults = new Map([
+    ['inbox', 0],
+    ['work', 1],
+    ['study', 2],
+  ])
+  const rank = (l: Snapshot['lists'][number]) => l.order ?? defaults.get(l.id) ?? Number.MAX_SAFE_INTEGER
+  return [...lists].sort((a, b) => rank(a) - rank(b))
+}
 export async function load(ru: boolean): Promise<Store> {
   const stored = native ? await invoke<Stored>('read_calendar') : await webLoad()
-  const data: Snapshot = { lists: [], tasks: [], blocks: [], sources: [], settings: [] }
+  const data: Snapshot = {
+    lists: [],
+    tasks: [],
+    blocks: [],
+    sources: [],
+    settings: [],
+    templates: [],
+    countdowns: [],
+    sessions: [],
+    journal: [],
+    markers: [],
+  }
   if (!stored.revision) return { revision: 0, data: empty(ru) }
   for (const row of stored.rows) {
     if (!collections.includes(row.bucket) || !row.data || row.data.id !== row.id)
@@ -55,12 +88,41 @@ export async function load(ru: boolean): Promise<Store> {
   }
   if (!data.settings.length) data.settings.push(defaults(ru))
   if (!data.lists.length) throw new Error('Missing lists')
-  data.lists.sort((a, b) => +(b.id === 'inbox') - +(a.id === 'inbox'))
+  data.lists = readListOrder(data.lists)
   return { revision: stored.revision, data }
 }
-export async function save(store: Store, next: Snapshot) {
+// Two windows may independently observe the exact same timer deadline.
+// Only accept a newer snapshot after proving that it already contains every
+// local change. Do not retry conflicting writes or a partial import.
+export async function save(store: Store, next: Snapshot): Promise<Store & { refreshed?: boolean }> {
+  try {
+    return await writeRevision(store, next)
+  } catch (e) {
+    if (!String(e).includes('stale')) throw e
+    const newer = await load(next.settings[0].language === 'ru')
+    if (newer.revision <= store.revision) throw e
+    const replay = mergeLocalChange(store.data, next, newer.data)
+    if (!sameRecord(replay, newer.data)) throw e
+    return { ...newer, refreshed: true }
+  }
+}
+async function writeRevision(store: Store, next: Snapshot) {
   const { revision: expected, data: prev } = store
-  const start = { lists: [], tasks: [], blocks: [], sources: [], settings: [] }
+  if (next.lists.some((l, i) => l.order !== i)) {
+    next = { ...next, lists: next.lists.map((l, i) => (l.order === i ? l : { ...l, order: i })) }
+  }
+  const start = {
+    lists: [],
+    tasks: [],
+    blocks: [],
+    sources: [],
+    settings: [],
+    templates: [],
+    countdowns: [],
+    sessions: [],
+    journal: [],
+    markers: [],
+  }
   const delta = changes(expected ? prev : start, next)
   if (!delta.length) return { revision: expected, data: next }
   if (native) {
@@ -88,4 +150,103 @@ export async function save(store: Store, next: Snapshot) {
   } finally {
     db.close()
   }
+}
+
+// Navigation can differ between a task popout and the main calendar.
+export function windowView(p: Snapshot['settings'][number]) {
+  const {
+    area,
+    selectedList,
+    selectedFolder,
+    viewport,
+    smart,
+    sidebar,
+    drawer,
+    arrange,
+    collapsed,
+    layer,
+    zoom,
+    count,
+    mode,
+    showDone,
+    minGap,
+  } = p
+  return {
+    area,
+    selectedList,
+    selectedFolder,
+    viewport,
+    smart,
+    sidebar,
+    drawer,
+    arrange,
+    collapsed,
+    layer,
+    zoom,
+    count,
+    mode,
+    showDone,
+    minGap,
+  }
+}
+
+export function sameRecord(a: unknown, b: unknown): boolean {
+  if (a === b) return true
+  if (
+    !a ||
+    !b ||
+    typeof a !== 'object' ||
+    typeof b !== 'object' ||
+    Array.isArray(a) !== Array.isArray(b)
+  )
+    return false
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)])
+  for (const key of keys) if (!sameRecord(Reflect.get(a, key), Reflect.get(b, key))) return false
+  return true
+}
+// A sibling window may have refreshed while this change was already queued.
+// Replay only the user's delta. Never overwrite another editor's changed row.
+export function mergeLocalChange(before: Snapshot, desired: Snapshot, stored: Snapshot): Snapshot {
+  if (before === stored) return desired
+  const next = { ...stored }
+  for (const collection of collections) {
+    if (before[collection] === desired[collection]) continue
+    if (stored[collection] === before[collection]) {
+      Object.assign(next, { [collection]: desired[collection] })
+      continue
+    }
+    const base = new Map<string, Row['data']>(before[collection].map((r) => [r.id, r]))
+    const wanted = new Map<string, Row['data']>(desired[collection].map((r) => [r.id, r]))
+    const current = new Map<string, Row['data']>(stored[collection].map((r) => [r.id, r]))
+    let changed = false
+    for (const id of new Set([...base.keys(), ...wanted.keys()])) {
+      const a = base.get(id),
+        b = wanted.get(id),
+        c = current.get(id)
+      if (sameRecord(a, b) || sameRecord(b, c)) continue
+      if (collection === 'settings' && a && b && c) {
+        const merged = { ...c }
+        for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) {
+          const from = Reflect.get(a, key),
+            to = Reflect.get(b, key),
+            saved = Reflect.get(c, key)
+          if (sameRecord(from, to) || sameRecord(to, saved)) continue
+          if (!sameRecord(from, saved) && !Object.hasOwn(windowView(before.settings[0]), key))
+            throw Error('stale')
+          Reflect.set(merged, key, to)
+        }
+        if (!sameRecord(merged, c)) {
+          current.set(id, merged)
+          changed = true
+        }
+        continue
+      }
+      if (!sameRecord(a, c)) throw Error('stale')
+      if (b) current.set(id, b)
+      else current.delete(id)
+      changed = true
+    }
+    if (changed) Object.assign(next, { [collection]: [...current.values()] })
+  }
+  return next
 }

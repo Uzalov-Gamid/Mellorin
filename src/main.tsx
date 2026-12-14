@@ -4,6 +4,7 @@ import { load } from './storage'
 import './theme.css'
 import './styles.css'
 import './calendar.css'
+import './lists.css'
 const root = createRoot(document.getElementById('root')!)
 const russian = navigator.language.toLowerCase().startsWith('ru')
 async function start() {

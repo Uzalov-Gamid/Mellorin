@@ -6,7 +6,7 @@ import {
   type ReactNode,
   type ButtonHTMLAttributes,
 } from 'react'
-import { X, Check, CalendarDays, Clock3 } from 'lucide-react'
+import { X, Check, CalendarDays, Clock3, FileText } from 'lucide-react'
 import { type Mark, type Occurrence, type Day, type List, asDate, clock, today, sumDays } from './model'
 
 export const Language = createContext(false)
@@ -53,12 +53,14 @@ export function Sheet({
   title,
   close,
   children,
+  onOutside,
   wide = false,
   small = false,
 }: {
   title: string
   close: () => void
   children: ReactNode
+  onOutside?: () => void
   wide?: boolean
   small?: boolean
 }) {
@@ -96,7 +98,7 @@ export function Sheet({
             e.clientY < rect.top ||
             e.clientY > rect.bottom
           )
-            close()
+            (onOutside || close)()
         }
       }}
     >
@@ -135,8 +137,12 @@ export function Row({
       draggable={drag}
       onDragStart={(e) => {
         if (!drag) return
+        e.currentTarget.dataset.dragTask = item.id
         e.dataTransfer.setData('application/x-mellorin', item.id)
         e.dataTransfer.effectAllowed = 'move'
+      }}
+      onDragEnd={(e) => {
+        delete e.currentTarget.dataset.dragTask
       }}
     >
       {item.kind === 'task' ? (
@@ -149,6 +155,8 @@ export function Row({
         >
           {item.done && <Check size={12} />}
         </button>
+      ) : item.kind === 'note' ? (
+        <FileText size={15} />
       ) : (
         <CalendarDays size={15} />
       )}

@@ -4,6 +4,7 @@ use std::time::Duration;
 use tauri_plugin_dialog::DialogExt;
 
 const MAX_FILE: usize = 12 * 1024 * 1024;
+const MAX_EXPORT: usize = 256 * 1024 * 1024;
 
 #[tauri::command]
 pub async fn export_file(
@@ -11,7 +12,7 @@ pub async fn export_file(
     kind: String,
     text: String,
 ) -> Result<bool, String> {
-    if !matches!(kind.as_str(), "ics" | "json") || text.len() > MAX_FILE * 5 {
+    if !matches!(kind.as_str(), "ics" | "json") || text.len() > MAX_EXPORT {
         return Err("invalid-format".into());
     }
     tauri::async_runtime::spawn_blocking(move || {

@@ -20,10 +20,15 @@ import {
   Undo2,
   X,
   ZoomIn,
+  ExternalLink,
+  Maximize,
+  Minimize,
   ArrowRight,
 } from 'lucide-react'
 import {
   type Day,
+  type Area,
+  type Smart,
   type Edit,
   type List,
   type Block,
@@ -35,46 +40,84 @@ import {
   type Occurrence,
   type Scope,
   type Mode,
-  activeTasks,
-  expand,
   frame,
+  firstOpen,
+  UnsupportedShift,
   newTask,
   today,
   sumDays,
   monthAt,
   nextHour,
-  editTasks,
   clock,
   MARKS,
   HOUR_LEVELS,
   clamp,
   id,
-  nowMins,
 } from './model'
-import { native, save, type Store } from './storage'
+import { native, load, save, mergeLocalChange, sameRecord, windowView, type Store } from './storage'
 import { type Zone, updateZone } from './layout'
 import { example } from './example'
-import { Language, IconButton, useText, Sheet, capital } from './ui'
-import { Sidebar, TaskPanel, Preferences } from './Panels'
+import { restorePosition, useViewState } from './viewState'
+import { recordChanges, replay, type Change } from './history'
+import { Language, IconButton, useText, capital, Sheet } from './ui'
+import { TimerStatus } from './deskFocus'
+import './desk.css'
+import { applyBulk, BulkError } from './toolsBulk'
+import { Sidebar, Preferences } from './Panels'
+
+import {
+  position,
+  viewport,
+  openWorkspace,
+  observeRevisions,
+  shareRevision,
+  dismissWindow,
+  changeFullscreen,
+} from './windows'
+import { occurrence } from './model'
+import { calendarItems, dueAlerts, findInCalendar } from './projections'
+import { observeTaskLinks } from './links'
+import { applyEdits, closed, completion, normaliseTree, reorder, resolveRef } from './lists'
+import type { TaskActions } from './taskActions'
 import { TaskEditor, ScopeEditor, ListEditor, BlockEditor, type EditorState } from './Editors'
+import { backup, download } from './backup'
 import Grid from './Grid'
 
+// Load optional workspaces on demand. Keep creation and recovery ready at startup.
+// Tauri embeds these chunks locally, so opening a view never needs a network.
 const Sources = lazy(() => import('./Sources'))
+const ListWorkspace = lazy(() => import('./ListWorkspace'))
+const Desk = lazy(() => import('./Desk').then((m) => ({ default: m.Desk })))
+const Arrange = lazy(() => import('./TaskTools').then((m) => ({ default: m.Arrange })))
+const SearchTasks = lazy(() => import('./TaskTools').then((m) => ({ default: m.SearchTasks })))
+const TaskMenu = lazy(() => import('./TaskTools').then((m) => ({ default: m.TaskMenu })))
+const BulkEditor = lazy(() => import('./TaskTools').then((m) => ({ default: m.BulkEditor })))
 type Dialog =
   | 'settings'
   | 'search'
   | 'sources'
+  | { type: 'bulk'; items: Occurrence[]; drag?: { minutes: number; days: number } }
+  | { type: 'actions'; item: Occurrence; x: number; y: number }
   | { type: 'list'; item: List }
   | { type: 'task'; item: EditorState }
-  | { type: 'scope'; edit: Edit }
+  | { type: 'scope'; edit: Edit; original: Task }
   | { type: 'block'; zone: Zone | null; initial: Block }
   | null
 
 export default function App({ initial }: { initial: Store }) {
-  const [data, setData] = useState(initial.data)
+  const [data, setData] = useState(() =>
+    position
+      ? {
+          ...initial.data,
+          settings: [{ ...initial.data.settings[0], area: 'calendar' as const, drawer: false }],
+        }
+      : initial.data,
+  )
+  const [refresh, setRefresh] = useState(0)
   const [demo, setDemo] = useState<Snapshot | null>(null)
   const [error, setError] = useState('')
   const [pending, setPending] = useState(0)
+  const flushView = useRef(() => {})
   const saved = useRef(initial)
   const queue = useRef(Promise.resolve())
   const failed = useRef(false)
@@ -83,6 +126,7 @@ export default function App({ initial }: { initial: Store }) {
     // Let the last SQLite transaction finish before closing the native window.
     const handle = import('@tauri-apps/api/window').then(({ getCurrentWindow }) =>
       getCurrentWindow().onCloseRequested(async (e) => {
+        flushView.current()
         let current
         do {
           current = queue.current
@@ -103,6 +147,57 @@ export default function App({ initial }: { initial: Store }) {
       void handle.then((stop) => stop())
     }
   }, [])
+  useEffect(() => {
+    let active = true
+    const listen = observeRevisions((revision) => {
+      queue.current = queue.current.then(async () => {
+        if (!active || failed.current || saved.current.revision >= revision) return
+        try {
+          const current = await load(initial.data.settings[0].language === 'ru')
+          if (!active || current.revision <= saved.current.revision) return
+          saved.current = current
+          if (!native) shareRevision(current.revision)
+          setRefresh((n) => n + 1)
+          setData((previous) => ({
+            ...current.data,
+            settings: [{ ...current.data.settings[0], ...windowView(previous.settings[0]) }],
+          }))
+        } catch {
+          setError('failed')
+          failed.current = true
+        }
+      })
+    })
+    return () => {
+      active = false
+      void listen.then((stop) => stop())
+    }
+  }, [])
+  const [unavailable, setUnavailable] = useState(false)
+  useEffect(() => {
+    if (!native || position) return
+    let active = true
+    const listening = observeTaskLinks((link) => {
+      void queue.current
+        .then(async () => {
+          if (!active) return
+          const o = resolveRef(saved.current.data, link)
+          if (!o) {
+            setUnavailable(true)
+            return
+          }
+          setUnavailable(false)
+          await openWorkspace(viewport(o.date || today(), o, o.key))
+        })
+        .catch(() => {
+          if (active) setUnavailable(true)
+        })
+    }).catch(() => () => {})
+    return () => {
+      active = false
+      void listening.then((stop) => stop())
+    }
+  }, [])
   const lang = (demo || data).settings[0].language
   useEffect(() => {
     document.documentElement.lang = lang
@@ -113,11 +208,31 @@ export default function App({ initial }: { initial: Store }) {
       return
     }
     if (failed.current) return
+    const before = data
     setData(next)
     setPending((n) => n + 1)
     queue.current = queue.current.then(async () => {
       try {
-        if (!failed.current) saved.current = await save(saved.current, next)
+        if (!failed.current) {
+          const prior = saved.current
+          // The chosen date, sidebar and workspace in a popout cannot redirect its owner.
+          const payload = position
+            ? { ...next, settings: [{ ...next.settings[0], ...windowView(prior.data.settings[0]) }] }
+            : next
+          const updated = await save(prior, mergeLocalChange(before, payload, prior.data))
+          saved.current = updated
+          if (updated.refreshed) setRefresh((n) => n + 1)
+          if (updated.data !== next)
+            setData((active) =>
+              active === next
+                ? {
+                    ...updated.data,
+                    settings: [{ ...updated.data.settings[0], ...windowView(next.settings[0]) }],
+                  }
+                : active,
+            )
+          if (prior.revision !== updated.revision) shareRevision(updated.revision)
+        }
       } catch (e) {
         failed.current = true
         setError(String(e).includes('stale') ? 'stale' : 'failed')
@@ -138,12 +253,24 @@ export default function App({ initial }: { initial: Store }) {
   }, [pending, error])
   return (
     <Language.Provider value={lang === 'ru'}>
+      {unavailable && (
+        <div className="task-link-message" role="status">
+          {lang === 'ru'
+            ? 'Не удалось открыть задачу по этой ссылке на устройстве.'
+            : 'Could not open this task on this device.'}
+          <button className="plain" onClick={() => setUnavailable(false)}>
+            {lang === 'ru' ? 'Закрыть' : 'Dismiss'}
+          </button>
+        </div>
+      )}
       <Calendar
         key={demo ? 'demo' : 'saved'}
         data={demo || data}
         write={persist}
+        flushView={flushView}
         demo={!!demo}
         exampleMode={() => setDemo(demo ? null : example(today(), lang === 'ru'))}
+        refresh={refresh}
         pending={pending}
         error={error}
       />
@@ -155,40 +282,146 @@ function Calendar({
   write,
   demo,
   exampleMode,
+  flushView,
   pending,
+  refresh,
   error,
 }: {
   data: Snapshot
   write: (s: Snapshot) => void
+  flushView: React.RefObject<() => void>
   demo: boolean
   exampleMode: () => void
   pending: number
+  refresh: number
   error: string
 }) {
   const { t, format } = useText()
   const prefs = data.settings[0]
-  const [anchor, setAnchor] = useState(today)
+  const [anchor, setAnchor] = useState(() => restorePosition(data)?.day || today())
+  const [expanded, setExpanded] = useState(false)
+  const openedTask = useRef(false)
+  useEffect(() => {
+    if (openedTask.current || !position?.task || demo) return
+    openedTask.current = true
+    const task = data.tasks.find((v) => v.id === position?.task)
+    if (task)
+      open(
+        findInCalendar(data, task.id, position.original) ||
+          occurrence(task, position.original || task.date),
+      )
+  }, [])
+  useEffect(() => {
+    if (!demo) {
+      setHistory([])
+      setFuture([])
+    }
+  }, [refresh])
+  useEffect(() => {
+    const sync = () => setExpanded(!!document.fullscreenElement)
+    document.addEventListener('fullscreenchange', sync)
+    return () => document.removeEventListener('fullscreenchange', sync)
+  }, [])
   const [sheet, setSheet] = useState<Dialog>(null)
   const [menu, setMenu] = useState('')
+  const [scopeWarning, warnScope] = useState('')
+  const [draft, keepDraft] = useState<EditorState | null>(null)
+  const [finder, setFinder] = useState({ query: '', reset: 0 })
+  const [plannerSlot, setPlannerSlot] = useState<number>()
+  const [editing, setEditing] = useState(false)
+  const [selected, setSelected] = useState<Set<string>>(new Set())
+  const area = prefs.area || 'calendar'
+  const [carrying, carry] = useState(false)
+  const focused = useRef<string | undefined>(restorePosition(data)?.selected || undefined)
+  useViewState(data, write, anchor, demo, focused, flushView)
+  useEffect(() => {
+    const finish = () => carry(false)
+    const track = (e: Event) => {
+      if (!(e.target instanceof Element)) return
+      const slot = e.target.closest<HTMLElement>('.calendar-main [data-key]')
+      if (slot?.dataset.key) focused.current = slot.dataset.key
+      else if (e.target.closest('.day-cell,.all-cell,.month-cell')) focused.current = undefined
+    }
+    window.addEventListener('dragend', finish)
+    window.addEventListener('drop', finish)
+    window.addEventListener('pointerdown', track, true)
+    window.addEventListener('focusin', track, true)
+    return () => {
+      window.removeEventListener('dragend', finish)
+      window.removeEventListener('drop', finish)
+      window.removeEventListener('pointerdown', track, true)
+      window.removeEventListener('focusin', track, true)
+    }
+  }, [])
   const [message, setMessage] = useState('')
+  const [exportMessage, setExportMessage] = useState('')
   const [small, setSmall] = useState(window.innerWidth < 980)
   const [sideOpen, setSideOpen] = useState(false)
   const [nowCount, goNow] = useState(0)
   const [reveal, setReveal] = useState<{ date: Day; start: number | null } | null>(null)
-  const [history, setHistory] = useState<Snapshot[]>([]),
-    [future, setFuture] = useState<Snapshot[]>([])
+  const [history, setHistory] = useState<Change[]>([]),
+    [future, setFuture] = useState<Change[]>([])
   const toastTimer = useRef(0)
   const mode = prefs.mode
   const days = useMemo(() => frame(anchor, mode, prefs.count), [anchor, mode, prefs.count])
-  const active = useMemo(
-    () => activeTasks(data).filter((t) => prefs.showDone || !t.done || t.rule),
-    [data.tasks, data.lists, prefs.showDone],
-  )
   const shown = useMemo(
-    () => expand(active, days[0], days[days.length - 1]).filter((o) => prefs.showDone || !o.done),
-    [active, days, prefs.showDone],
+    () => calendarItems(data, days[0], days[days.length - 1]),
+    [data.tasks, data.lists, days, prefs.showDone],
   )
+  const selectable = useMemo(
+    () => shown.filter((o) => !prefs.layer || o.layer === prefs.layer),
+    [shown, prefs.layer],
+  )
+  const picked = useMemo(() => selectable.filter((o) => selected.has(o.key)), [selectable, selected])
+  useEffect(() => {
+    setSelected((prev) => {
+      const active = new Set(selectable.map((o) => o.key))
+      return [...prev].some((key) => !active.has(key))
+        ? new Set([...prev].filter((key) => active.has(key)))
+        : prev
+    })
+  }, [selectable])
+  function endSelection() {
+    setEditing(false)
+    setSelected(new Set())
+  }
+  function groupMove(minutes: number, days: number) {
+    if (!picked.length) return
+    if (picked.some((o) => o.recurring)) {
+      dialog({ type: 'bulk', items: picked, drag: { minutes, days } })
+      return
+    }
+    try {
+      commit(
+        applyBulk(data, picked, { kind: 'drag', minutes, days }),
+        t('Tasks moved', 'Задачи перенесены'),
+      )
+      endSelection()
+    } catch (error) {
+      notify(
+        error instanceof BulkError
+          ? t(error.en, error.ru)
+          : t('Cannot move selection', 'Не удалось перенести выбранные записи'),
+      )
+    }
+  }
+  function planner(day: Day, start: number) {
+    close()
+    setAnchor(day)
+    setPlannerSlot(start)
+    setPrefs({ area: 'planner' })
+  }
+  const targetList =
+    area === 'lists'
+      ? prefs.selectedList ||
+        (prefs.selectedFolder
+          ? data.lists.find((l) => l.folder === prefs.selectedFolder && !l.archived)?.id
+          : undefined)
+      : area === 'calendar' && prefs.drawer && prefs.arrange?.by === 'list'
+        ? prefs.arrange.list
+        : undefined
   const defaultList =
+    data.lists.find((l) => l.id === targetList && !l.archived) ||
     data.lists.find((l) => !l.archived && !l.hidden) ||
     data.lists.find((l) => !l.archived) ||
     data.lists[0]
@@ -209,35 +442,54 @@ function Calendar({
   function notify(s: string) {
     clearTimeout(toastTimer.current)
     setMessage(s)
-    toastTimer.current = window.setTimeout(() => setMessage(''), 3600)
+    toastTimer.current = window.setTimeout(() => setMessage(''), 8000)
   }
   function setPrefs(p: Partial<Prefs>) {
     write({ ...data, settings: [{ ...prefs, ...p }] })
   }
-  function commit(next: Snapshot, info: string) {
+  function commit(next: Snapshot, info: string, source?: 'replace' | 'import') {
     if (error) return
-    setHistory((h) => [...h.slice(-39), data])
+    if (sheet && typeof sheet === 'object' && sheet.type === 'bulk') endSelection()
+    if (sheet && typeof sheet === 'object' && sheet.type === 'task' && sheet.item.instance) {
+      const loaded = sheet.item.task
+      const current = data.tasks.find((t) => t.id === loaded.id)
+      if (!current || !sameRecord(loaded, current)) {
+        notify(
+          t(
+            'Another window changed this entry. Reopen it before saving.',
+            'В другом окне запись изменилась. Откройте её заново перед сохранением.',
+          ),
+        )
+        return
+      }
+    }
+    const normal = normaliseTree(next)
+    const result = source ? normal : recordChanges(data, normal)
+    setHistory((h) => [...h.slice(-39), { before: data, after: result, restore: source === 'replace' }])
     setFuture([])
-    write(next)
+    write(result)
     if (info) notify(info)
   }
   function undo() {
     if (!history.length) return
     const prev = history.at(-1)!
-    setFuture((f) => [...f, data])
+    setFuture((f) => [...f, prev])
     setHistory((h) => h.slice(0, -1))
-    write({ ...prev, settings: data.settings })
+    write(replay(data, prev))
     notify(t('Change undone', 'Изменение отменено'))
   }
   function redo() {
     if (!future.length) return
     const next = future.at(-1)!
-    setHistory((h) => [...h, data])
+    setHistory((h) => [...h, next])
     setFuture((f) => f.slice(0, -1))
-    write({ ...next, settings: data.settings })
+    write(replay(data, next, true))
     notify(t('Change restored', 'Изменение возвращено'))
   }
   function close() {
+    if (position?.task && sheet && typeof sheet === 'object' && ['task', 'scope'].includes(sheet.type)) {
+      window.setTimeout(() => void dismissWindow(), 120)
+    }
     setSheet(null)
     setMenu('')
   }
@@ -245,6 +497,27 @@ function Calendar({
     setMenu('')
     setSideOpen(false)
     setSheet(d)
+  }
+  async function separate(o?: Occurrence) {
+    if (demo) {
+      if (o) open(o)
+      return
+    }
+    try {
+      await openWorkspace(viewport(anchor, o, focused.current))
+      setMenu('')
+    } catch {
+      notify(t('Could not open a window', 'Не удалось открыть окно'))
+    }
+  }
+  async function fullscreen() {
+    setMenu('')
+    try {
+      await changeFullscreen(!expanded)
+      setExpanded(!expanded)
+    } catch {
+      notify(t('Full screen is unavailable', 'Полноэкранный режим недоступен'))
+    }
   }
   function toggle(which: string) {
     setMenu((old) => (old === which ? '' : which))
@@ -256,7 +529,7 @@ function Calendar({
   }
   function select(d: Day) {
     setAnchor(d)
-    if (prefs.mode !== 'day') setPrefs({ mode: 'day' })
+    if (prefs.mode !== 'day' || area !== 'calendar') setPrefs({ mode: 'day', area: 'calendar' })
     setSideOpen(false)
   }
   function choose(d: Day) {
@@ -264,7 +537,7 @@ function Calendar({
     setSideOpen(false)
   }
   function step(n: number) {
-    setAnchor((old) => (mode === 'month' ? monthAt(old, n) : sumDays(old, days.length * n)))
+    setAnchor((old) => (mode === 'month' ? monthAt(old, n) : sumDays(old, mode === 'week' ? 7 * n : n)))
   }
   function scale(dir: number) {
     const index = HOUR_LEVELS.indexOf(prefs.zoom)
@@ -281,10 +554,55 @@ function Calendar({
       },
     })
   }
+  function browse(list = '', smart: Smart = 'all', query = '', folder = '') {
+    close()
+    setSideOpen(false)
+    setFinder((f) => ({ query, reset: f.reset + 1 }))
+    setPrefs({ area: 'lists', selectedList: list, smart, selectedFolder: folder })
+  }
+  function navigate(where: Area, list?: string, smart?: Smart, folder?: string) {
+    if (where === 'lists') {
+      browse(list, smart, '', folder)
+      return
+    }
+    close()
+    setSideOpen(false)
+    setPlannerSlot(undefined)
+    if (where !== area) setPrefs({ area: where })
+  }
+  function arrange(list?: List) {
+    close()
+    setSideOpen(false)
+    setPrefs({
+      area: 'calendar',
+      drawer: list || area !== 'calendar' ? true : !prefs.drawer,
+      ...(list ? { arrange: { ...prefs.arrange, by: 'list' as const, list: list.id } } : {}),
+    })
+  }
   function showTasks() {
     setSideOpen(false)
     setMenu('')
     setPrefs({ drawer: !prefs.drawer })
+  }
+  function compose(patch: Partial<Task> = {}) {
+    const task = { ...newTask(defaultList.id, null, null, '', prefs.layer || 1), ...patch }
+    dialog({ type: 'task', item: { task } })
+  }
+  function quickCreate(initial?: Partial<Task>) {
+    if (error) return
+    if (draft && data.lists.some((l) => l.id === draft.task.list && !l.archived)) {
+      dialog({ type: 'task', item: draft })
+      return
+    }
+    const d =
+      area === 'lists' && !targetList
+        ? prefs.smart === 'today'
+          ? today()
+          : prefs.smart === 'tomorrow'
+            ? sumDays(today(), 1)
+            : null
+        : null
+    compose(initial || (d ? { date: d } : {}))
   }
   function create(date: Day | null = anchor, start: number | null = nextHour(), minutes = 60) {
     const task = newTask(defaultList.id, date, start, '', prefs.layer || 1)
@@ -310,6 +628,7 @@ function Calendar({
             : (data.blocks.find((b) => b.id === zone.id)?.members ?? null),
           list: zone.list,
           mark: zone.mark,
+          allLists: zone.allLists,
           replaces: zone.auto ? zone.id : zone.replaces,
         }
       : {
@@ -335,26 +654,37 @@ function Calendar({
       members: zone.members,
       replaces: zone.auto ? zone.id : zone.replaces,
     }
-    commit(updateZone(data, zone, item, shown, true), t('Block moved', 'Блок перенесён'))
+    const moved = updateZone(data, zone, item, shown, true, 'drag')
+    if (moved === data) {
+      notify(t('This block changed. Select it again.', 'Блок изменился. Выберите его заново.'))
+      return
+    }
+    commit(moved, t('Block moved', 'Блок перенесён'))
   }
   function showTarget(date: Day | null, list: string, layer: Layer, source: Snapshot) {
     const hidden = source.lists.some((l) => l.id === list && l.hidden)
     if (date && (date < first || date > last)) setAnchor(date)
     const settings = {
       ...prefs,
-      ...(date ? {} : { drawer: true }),
+      ...(date || area !== 'calendar' ? {} : { drawer: true }),
       ...(prefs.layer && prefs.layer !== layer ? { layer } : {}),
     }
     return {
       ...source,
-      lists: hidden
-        ? source.lists.map((l) => (l.id === list ? { ...l, hidden: false } : l))
-        : source.lists,
+      lists:
+        hidden && date && area === 'calendar'
+          ? source.lists.map((l) => (l.id === list ? { ...l, hidden: false } : l))
+          : source.lists,
       settings: [settings],
     }
   }
-  function add(task: Task) {
-    const v = showTarget(task.date, task.list, task.layer, { ...data, tasks: [...data.tasks, task] })
+  function add(task: Task, children: Task[] = []) {
+    if (error) return
+    const v = showTarget(task.date, task.list, task.layer, {
+      ...data,
+      tasks: [...data.tasks, task, ...children],
+    })
+    if (draft?.task.id === task.id) keepDraft(null)
     if (task.date) setReveal({ date: task.date, start: task.start })
     commit(
       v,
@@ -366,9 +696,26 @@ function Calendar({
     close()
   }
   function apply(edit: Edit, scope: Scope = 'one') {
+    if (error) return
     const { occ, patch } = edit
-    let result = editTasks(data, [edit], scope)
-    if (patch && ('date' in patch || 'list' in patch || 'layer' in patch)) {
+    let result: Snapshot
+    try {
+      result = applyEdits(data, [edit], scope)
+    } catch (e) {
+      if (!(e instanceof UnsupportedShift)) throw e
+      warnScope(
+        t(
+          'This rule cannot include that date. Move this occurrence only or change the repeat pattern.',
+          'Правило не включает эту дату. Перенесите один повтор или измените правило серии.',
+        ),
+      )
+      return
+    }
+    if (
+      patch &&
+      !('done' in patch && patch.completedUndated !== undefined) &&
+      ('date' in patch || 'list' in patch || 'layer' in patch)
+    ) {
       result = showTarget(
         patch.date !== undefined ? patch.date : occ.date,
         patch.list || occ.list,
@@ -393,15 +740,22 @@ function Calendar({
     close()
   }
   function edit(e: Edit) {
+    warnScope('')
     if (
       e.occ.recurring &&
-      !(e.patch && Object.keys(e.patch).every((v) => v === 'done' || v === 'checks'))
-    )
-      dialog({ type: 'scope', edit: e })
-    else apply(e)
+      !(
+        e.patch &&
+        Object.keys(e.patch).every((v) =>
+          ['done', 'abandoned', 'completedOn', 'completedUndated', 'checks'].includes(v),
+        )
+      )
+    ) {
+      const original = data.tasks.find((t) => t.id === e.occ.id)
+      if (original) dialog({ type: 'scope', edit: e, original })
+    } else apply(e)
   }
   function complete(occ: Occurrence) {
-    edit({ occ, patch: { done: !occ.done } })
+    edit({ occ, patch: completion(occ, closed(occ) ? 'open' : 'done') })
   }
   async function permission() {
     if (!native || demo) return
@@ -417,13 +771,9 @@ function Calendar({
   useEffect(() => {
     const reminds = (t: Task) =>
       t.reminder || (!!t.rule && Object.values(t.skip).some((p) => p?.reminder))
-    if (!native || demo || !data.tasks.some(reminds)) return
+    if (!native || demo || position || !data.tasks.some(reminds)) return
     const check = async () => {
-      const rows = expand(
-        data.tasks.filter(reminds).filter((t) => !data.lists.some((l) => l.id === t.list && l.archived)),
-        today(),
-        today(),
-      ).filter((o) => o.date === today() && o.reminder && !o.done && o.start === nowMins())
+      const rows = dueAlerts(data)
       if (!rows.length) return
       const { isPermissionGranted, sendNotification } = await import('@tauri-apps/plugin-notification')
       if (!(await isPermissionGranted())) return
@@ -431,7 +781,10 @@ function Calendar({
         const key = row.key + '/' + row.date + '/' + row.start
         if (!notified.current.has(key)) {
           notified.current.add(key)
-          sendNotification({ title: row.title, body: 'Mellorin · ' + clock(row.start!) })
+          sendNotification({
+            title: row.title,
+            body: 'Mellorin · ' + (row.date !== today() ? row.date + ' · ' : '') + clock(row.start ?? 0),
+          })
         }
       }
     }
@@ -454,28 +807,56 @@ function Calendar({
   }, [])
   useEffect(() => {
     const keys = (e: KeyboardEvent) => {
-      if (sheet || e.defaultPrevented) return
+      if (
+        error ||
+        sheet ||
+        e.defaultPrevented ||
+        e.isComposing ||
+        e.altKey ||
+        document.querySelector('dialog[open]')
+      )
+        return
+      if (
+        e.key === 'Escape' &&
+        area === 'calendar' &&
+        !menu &&
+        !sideOpen &&
+        (selected.size || editing)
+      ) {
+        endSelection()
+        return
+      }
       if (e.key === 'Escape') {
         setMenu('')
         setSideOpen(false)
-        if (!menu && !sideOpen && prefs.drawer) showTasks()
+        if (!menu && !sideOpen && area === 'calendar' && prefs.drawer) showTasks()
+        else if (!menu && !sideOpen && area !== 'calendar') navigate('calendar')
+        else if (!menu && !sideOpen && expanded) void fullscreen()
         return
       }
       if ((e.target as Element).closest('input,textarea,select,[contenteditable]')) return
       if (e.metaKey || e.ctrlKey) {
-        if (e.key.toLowerCase() === 'z') {
+        if (area === 'calendar' && e.code === 'KeyA') {
+          e.preventDefault()
+          setSelected(new Set(selectable.map((o) => o.key)))
+          setEditing(true)
+          return
+        }
+        if (e.code === 'KeyZ') {
           e.preventDefault()
           e.shiftKey ? redo() : undo()
         }
-        if (e.key.toLowerCase() === 'f') {
+        if (e.code === 'KeyF' && !e.shiftKey) {
           e.preventDefault()
           dialog('search')
         }
         return
       }
+      if (e.shiftKey) return
+      if (area !== 'calendar' && !['KeyF', 'KeyN'].includes(e.code)) return
       switch (e.code) {
         case 'KeyN':
-          create()
+          quickCreate()
           break
         case 'KeyT':
           reset()
@@ -501,20 +882,51 @@ function Calendar({
     window.addEventListener('keydown', keys)
     return () => window.removeEventListener('keydown', keys)
   })
-  const taskProps = {
-    data,
+  const taskActions: TaskActions = {
     open,
     complete,
-    close: () => setPrefs({ drawer: false }),
-    add: (title: string) => add(newTask(defaultList.id, null, null, title, prefs.layer || 1)),
-    scheduled: (o: Occurrence) => {
-      if (o.date) {
-        select(o.date)
-        close()
+    compose,
+    quickCreate,
+    arrange,
+    editList,
+    browse,
+    commit,
+    update: write,
+    undo,
+    redo,
+    toggleSide: () => (small ? setSideOpen((old) => !old) : setPrefs({ sidebar: !prefs.sidebar })),
+    find: () => dialog('search'),
+    selectDate: select,
+    notifyPermission: () => void permission(),
+    bulk: (items) => dialog({ type: 'bulk', items }),
+    menu: (item, x, y) => dialog({ type: 'actions', item, x, y }),
+    inspect: (o) => void separate(o),
+    capture: (task) => {
+      commit({ ...data, tasks: [...data.tasks, task] }, t('Added to list', 'Добавлено в список'))
+      close()
+    },
+    jump: (o) => {
+      if (!o.date) {
+        browse(o.list)
+        return
       }
+      setAnchor(o.date)
+      setReveal({ date: o.date, start: o.start })
+      const v = showTarget(o.date, o.list, o.layer, data)
+      write({
+        ...v,
+        lists: v.lists.map((l) => (l.hidden && l.id === o.list ? { ...l, hidden: false } : l)),
+        settings: [{ ...v.settings[0], area: 'calendar', mode: 'day', drawer: false }],
+      })
+      close()
+      setSideOpen(false)
     },
   }
   const common = { data, close }
+  const running =
+    !position && prefs.timer?.active ? (
+      <TimerStatus data={data} actions={taskActions} show={() => navigate('focus')} />
+    ) : null
   const showSide = small ? sideOpen : prefs.sidebar
   const isEmpty = !data.tasks.length && !data.blocks.length
   const focusMode = prefs.layer !== 0
@@ -524,7 +936,7 @@ function Calendar({
         <div className="demo-strip">
           {t('Example week · changes here are temporary', 'Пример недели · изменения здесь временные')}
           <button onClick={exampleMode}>
-            {t('Back to my calendar', 'В мой календарь')} <ArrowRight size={14} />
+            {t('Exit example', 'Выйти из примера')} <ArrowRight size={14} />
           </button>
         </div>
       )}
@@ -534,11 +946,29 @@ function Calendar({
             ? t('A newer copy is available.', 'Есть более новая версия данных.')
             : t('Saving failed.', 'Сохранить не удалось.')}{' '}
           {t('Export your changes before reloading.', 'Сохраните копию перед перезагрузкой.')}
-          <button onClick={() => dialog('sources')}>{t('Export', 'Экспорт')}</button>
+          <button
+            onClick={async () => {
+              setExportMessage('')
+              try {
+                if (await download('json', backup(data)))
+                  setExportMessage(t('Backup saved.', 'Копия сохранена.'))
+              } catch {
+                setExportMessage(
+                  t(
+                    'Could not export. Choose a different location.',
+                    'Не удалось сохранить копию. Выберите другую папку.',
+                  ),
+                )
+              }
+            }}
+          >
+            {t('Export', 'Экспорт')}
+          </button>
+          {exportMessage && <span role="status">{exportMessage}</span>}
           <button onClick={() => location.reload()}>{t('Reload', 'Обновить')}</button>
         </div>
       )}
-      <div className="workspace">
+      <div className="workspace" inert={!!error}>
         {small && showSide && (
           <button
             className="scrim"
@@ -562,17 +992,59 @@ function Calendar({
             close={() => setSideOpen(false)}
             settings={() => dialog('settings')}
             connections={() => dialog('sources')}
-            taskCount={active.filter((o) => !o.date && !o.done).length}
-            showTasks={showTasks}
-            drawer={prefs.drawer}
+            navigate={navigate}
+            arrange={arrange}
+            change={setPrefs}
+            running={running}
+            onTaskDrag={() => {
+              if (area === 'lists') {
+                carry(true)
+                navigate('calendar')
+              }
+            }}
+            moveList={(id, before) => {
+              const moving = data.lists.find((l) => l.id === id),
+                target = data.lists.find((l) => l.id === before)
+              if (!moving || !target || id === before) return
+              const lists = reorder(data.lists, { ...moving, folder: target.folder }, before).map(
+                (l, order) => ({ ...l, order }),
+              )
+              commit({ ...data, lists }, t('Lists reordered', 'Порядок списков изменён'))
+            }}
           />
         )}
-        <main>
+        {!showSide && running && <div hidden>{running}</div>}
+        <Suspense
+          fallback={
+            <div className="sr" role="status">
+              {t('Opening', 'Открытие')}
+            </div>
+          }
+        >
+          {area !== 'calendar' && area !== 'lists' && (
+            <Desk
+              data={data}
+              area={area}
+              actions={taskActions}
+              anchor={anchor}
+              slot={plannerSlot}
+              close={() => navigate('calendar')}
+            />
+          )}
+          {(area === 'lists' || carrying) && (
+            <div className={carrying ? 'carrying-list' : 'active-lists'}>
+              <ListWorkspace
+                data={data}
+                actions={taskActions}
+                initialQuery={finder.query}
+                reset={finder.reset}
+              />
+            </div>
+          )}
+        </Suspense>
+        <main className="calendar-main" hidden={area !== 'calendar'}>
           <div className="toolbar">
-            <IconButton
-              label={t('Toggle sidebar', 'Боковая панель')}
-              onClick={() => (small ? setSideOpen(!sideOpen) : setPrefs({ sidebar: !prefs.sidebar }))}
-            >
+            <IconButton label={t('Toggle sidebar', 'Боковая панель')} onClick={taskActions.toggleSide}>
               <PanelLeft />
             </IconButton>
             <div className="date-nav">
@@ -702,6 +1174,55 @@ function Calendar({
               </IconButton>
               {menu === 'more' && (
                 <div className="pop options">
+                  <button
+                    aria-pressed={editing}
+                    onClick={() => {
+                      if (editing) endSelection()
+                      else setEditing(true)
+                      close()
+                    }}
+                  >
+                    <Check />
+                    {editing
+                      ? t('Finish selection', 'Закончить выделение')
+                      : t('Select multiple', 'Выбрать несколько')}
+                  </button>
+                  <label className="gap-control">
+                    {t('Free time', 'Свободно')}
+                    <select
+                      aria-label={t('Show free time', 'Свободное время')}
+                      value={prefs.minGap ?? 0}
+                      onChange={(e) => {
+                        setPrefs({ minGap: +e.target.value })
+                        close()
+                      }}
+                    >
+                      {[0, 15, 45, 90].map((minutes) => (
+                        <option key={minutes} value={minutes}>
+                          {minutes ? minutes + t(' min or more', ' мин и более') : t('Off', 'Скрыть')}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <button
+                    aria-pressed={!!prefs.showCountdowns}
+                    onClick={() => {
+                      setPrefs({ showCountdowns: !prefs.showCountdowns })
+                      close()
+                    }}
+                  >
+                    <CalendarPlus />
+                    {t('Show countdowns in calendar', 'Отсчёты в календаре')}
+                    {prefs.showCountdowns && <Check />}
+                  </button>
+                  <button onClick={() => arrange()}>
+                    <PanelRight />
+                    {t('Arrange tasks', 'Разобрать задачи')}
+                  </button>
+                  <button onClick={() => navigate('lists')}>
+                    <Inbox />
+                    {t('Task lists', 'Списки задач')}
+                  </button>
                   <button onClick={() => block()}>
                     <SquaresSubtract />
                     {t('New time block', 'Новый блок')}
@@ -762,6 +1283,18 @@ function Calendar({
                     </button>
                   </div>
                   <hr />
+                  <button onClick={() => void fullscreen()}>
+                    {expanded ? <Minimize /> : <Maximize />}
+                    {expanded
+                      ? t('Exit full screen', 'Выйти из полного экрана')
+                      : t('Fill window', 'На весь экран')}
+                  </button>
+                  {!demo && (
+                    <button onClick={() => void separate()}>
+                      <ExternalLink />
+                      {t('Open calendar in new window', 'Открыть календарь в новом окне')}
+                    </button>
+                  )}
                   <button onClick={() => dialog('sources')}>
                     <Link2 />
                     {t('Sources and backups', 'Источники и копии')}
@@ -774,7 +1307,7 @@ function Calendar({
               )}
             </div>
             <button
-              onClick={() => create()}
+              onClick={() => quickCreate()}
               className="primary add-main"
               aria-label={t('Create', 'Создать')}
             >
@@ -789,9 +1322,53 @@ function Calendar({
               <PanelRight />
             </IconButton>
           </div>
+          {(editing || picked.length > 0) && (
+            <div className="selection-strip grid-tools">
+              <IconButton label={t('Clear selection', 'Снять выделение')} onClick={endSelection}>
+                <X />
+              </IconButton>
+              <b>
+                {picked.length} / {selectable.length}
+              </b>
+              <button
+                className="plain"
+                onClick={() => setSelected(new Set(selectable.map((o) => o.key)))}
+              >
+                {t('Select all', 'Выбрать всё')}
+              </button>
+              <span className="selection-note">
+                {t(
+                  'Click cards or drag a rectangle. Esc to finish.',
+                  'Нажимайте на дела или обведите их рамкой. Esc — закончить.',
+                )}
+              </span>
+              <span className="spacer" />
+              <button
+                className="primary"
+                disabled={!picked.length}
+                onClick={() => taskActions.bulk(picked)}
+              >
+                {t('Edit selected', 'Изменить выбранные')}
+              </button>
+            </div>
+          )}
           <div className="calendar-pane">
             <Grid
               data={data}
+              actions={taskActions}
+              planner={planner}
+              selection={selected}
+              chooseMany={setSelected}
+              editMode={editing}
+              groupMove={groupMove}
+              pendingEdit={
+                sheet && typeof sheet === 'object' && sheet.type === 'scope' ? sheet.edit : undefined
+              }
+              pendingDrag={
+                sheet && typeof sheet === 'object' && sheet.type === 'bulk' && sheet.drag
+                  ? { ...sheet.drag, items: sheet.items }
+                  : undefined
+              }
               days={days}
               mode={mode}
               layer={prefs.layer}
@@ -806,7 +1383,7 @@ function Calendar({
               edit={edit}
               editBlock={block}
               moveBlock={moveBlock}
-              navigate={(n) => setAnchor((d) => (mode === 'week' ? sumDays(d, n * 7) : sumDays(d, n)))}
+              navigate={step}
               scale={scale}
               goNow={nowCount}
             />
@@ -844,7 +1421,7 @@ function Calendar({
             )}
             {!isEmpty && data.lists.every((l) => l.archived || l.hidden) && (
               <div className="empty-status">
-                {t('Your calendars are hidden.', 'Все календари скрыты.')}{' '}
+                {t('All lists are hidden from the calendar.', 'Все списки скрыты в календаре.')}{' '}
                 <button
                   className="text-button"
                   onClick={() =>
@@ -857,9 +1434,11 @@ function Calendar({
             )}
           </div>
         </main>
-        {prefs.drawer && (
+        {area === 'calendar' && prefs.drawer && (
           <aside className="drawer">
-            <TaskPanel {...taskProps} />
+            <Suspense fallback={null}>
+              <Arrange data={data} actions={taskActions} close={() => setPrefs({ drawer: false })} />
+            </Suspense>
           </aside>
         )}
       </div>
@@ -872,95 +1451,180 @@ function Calendar({
       <span className="sr" aria-live="polite">
         {pending ? t('Saving', 'Сохранение') : ''}
       </span>
-      {sheet === 'search' && (
-        <Sheet title={t('Search', 'Поиск')} close={close}>
-          <TaskPanel {...taskProps} all />
-        </Sheet>
-      )}
-      {sheet === 'settings' && (
-        <Preferences
-          {...common}
-          change={setPrefs}
-          editList={editList}
-          sources={() => dialog('sources')}
-          example={exampleMode}
-        />
-      )}
-      {sheet === 'sources' && (
-        <Suspense fallback={<div className="toast">…</div>}>
-          <Sources
+      <Suspense fallback={null}>
+        {sheet === 'search' && <SearchTasks {...common} actions={taskActions} />}
+        {sheet && typeof sheet === 'object' && sheet.type === 'bulk' && (
+          <BulkEditor {...common} actions={taskActions} items={sheet.items} drag={sheet.drag} />
+        )}
+        {sheet && typeof sheet === 'object' && sheet.type === 'actions' && (
+          <TaskMenu {...common} actions={taskActions} item={sheet.item} x={sheet.x} y={sheet.y} />
+        )}
+        {sheet === 'settings' && (
+          <Preferences
             {...common}
-            save={(v, replacing) => {
+            change={setPrefs}
+            editList={editList}
+            sources={() => dialog('sources')}
+            example={exampleMode}
+          />
+        )}
+        {sheet === 'sources' && (
+          <Suspense fallback={<div className="toast">…</div>}>
+            <Sources
+              {...common}
+              save={(v, replacing) => {
+                commit(
+                  v,
+                  replacing
+                    ? t('Backup restored', 'Копия восстановлена')
+                    : t('Imported', 'Данные добавлены'),
+                  replacing ? 'replace' : 'import',
+                )
+                close()
+              }}
+            />
+          </Suspense>
+        )}
+        {sheet && typeof sheet === 'object' && sheet.type === 'task' && (
+          <TaskEditor
+            key={sheet.item.task.id}
+            {...common}
+            state={sheet.item}
+            change={edit}
+            add={add}
+            clone={(v) => dialog({ type: 'task', item: { task: v } })}
+            canNotify={native && !demo}
+            update={write}
+            open={open}
+            compose={compose}
+            keepDraft={keepDraft}
+          />
+        )}
+        {sheet &&
+          typeof sheet === 'object' &&
+          sheet.type === 'scope' &&
+          (sameRecord(
+            sheet.original,
+            data.tasks.find((t) => t.id === sheet.original.id),
+          ) ? (
+            <ScopeEditor
+              warning={scopeWarning}
+              first={firstOpen(sheet.original, sheet.edit.occ.original)}
+              close={close}
+              edit={sheet.edit}
+              apply={(scope) => apply(sheet.edit, scope)}
+            />
+          ) : (
+            <Sheet small title={t('Series changed', 'Серия изменилась')} close={close}>
+              <div className="dialog-content" role="alert">
+                {t(
+                  'Another window changed this series. Your changes can be saved as a separate entry.',
+                  'В другом окне изменили серию. Можно сохранить правки отдельной записью.',
+                )}
+              </div>
+              <footer>
+                <button className="plain" onClick={close}>
+                  {t('Cancel', 'Отмена')}
+                </button>
+                {sheet.edit.patch && (
+                  <button
+                    className="primary"
+                    onClick={() => {
+                      const { key, original, recurring, source, ...fields } = sheet.edit.occ
+                      const task = {
+                        ...newTask(fields.list),
+                        ...fields,
+                        ...sheet.edit.patch,
+                        rule: '',
+                        parent: undefined,
+                      }
+                      dialog({
+                        type: 'task',
+                        item: {
+                          task: {
+                            ...task,
+                            id: id(),
+                            list: data.lists.some((l) => l.id === task.list && !l.archived)
+                              ? task.list
+                              : defaultList.id,
+                          },
+                        },
+                      })
+                    }}
+                  >
+                    {t('Save as a copy', 'Сохранить как копию')}
+                  </button>
+                )}
+              </footer>
+            </Sheet>
+          ))}
+        {sheet && typeof sheet === 'object' && sheet.type === 'list' && (
+          <ListEditor
+            {...common}
+            list={sheet.item}
+            save={(list) => {
               commit(
-                v,
-                replacing
-                  ? t('Backup restored', 'Копия восстановлена')
-                  : t('Imported', 'Данные добавлены'),
+                {
+                  ...data,
+                  settings: [
+                    {
+                      ...prefs,
+                      ...(!data.lists.some((l) => l.id === list.id)
+                        ? {
+                            area: 'lists' as const,
+                            selectedList: list.id,
+                            selectedFolder: '',
+                            smart: 'all' as const,
+                          }
+                        : {}),
+                      ...(list.archived && prefs.selectedList === list.id
+                        ? { selectedList: '', selectedFolder: '', smart: 'all' as const }
+                        : {}),
+                      ...(list.archived && prefs.arrange?.list === list.id
+                        ? { arrange: { ...prefs.arrange, list: '' } }
+                        : {}),
+                    },
+                  ],
+                  lists: data.lists.some((l) => l.id === list.id)
+                    ? data.lists.map((l) => (l.id === list.id ? list : l))
+                    : [...data.lists, { ...list, order: data.lists.length }],
+                },
+                t('List saved', 'Список сохранён'),
               )
               close()
             }}
           />
-        </Suspense>
-      )}
-      {sheet && typeof sheet === 'object' && sheet.type === 'task' && (
-        <TaskEditor
-          key={sheet.item.task.id}
-          {...common}
-          state={sheet.item}
-          change={edit}
-          add={add}
-          clone={(v) => dialog({ type: 'task', item: { task: v } })}
-          canNotify={native && !demo}
-        />
-      )}
-      {sheet && typeof sheet === 'object' && sheet.type === 'scope' && (
-        <ScopeEditor close={close} edit={sheet.edit} apply={(scope) => apply(sheet.edit, scope)} />
-      )}
-      {sheet && typeof sheet === 'object' && sheet.type === 'list' && (
-        <ListEditor
-          {...common}
-          list={sheet.item}
-          save={(list) => {
-            commit(
-              {
-                ...data,
-                lists: data.lists.some((l) => l.id === list.id)
-                  ? data.lists.map((l) => (l.id === list.id ? list : l))
-                  : [...data.lists, list],
-              },
-              t('Calendar saved', 'Календарь сохранён'),
-            )
-            close()
-          }}
-        />
-      )}
-      {sheet && typeof sheet === 'object' && sheet.type === 'block' && (
-        <BlockEditor
-          {...common}
-          zone={sheet.zone}
-          initial={sheet.initial}
-          items={shown}
-          save={(b, move) => {
-            commit(updateZone(data, sheet.zone, b, shown, move), t('Block saved', 'Блок сохранён'))
-            setAnchor(b.date)
-            close()
-          }}
-          remove={() => {
-            const b = sheet.initial
-            commit(
-              {
-                ...data,
-                blocks: [
-                  ...data.blocks.filter((x) => x.id !== b.id),
-                  ...(b.replaces ? [{ ...b, hidden: true }] : []),
-                ],
-              },
-              t('Block removed. Tasks kept.', 'Блок убран. Задачи сохранены.'),
-            )
-            close()
-          }}
-        />
-      )}
+        )}
+        {sheet && typeof sheet === 'object' && sheet.type === 'block' && (
+          <BlockEditor
+            {...common}
+            zone={sheet.zone}
+            key={sheet.initial.id}
+            edit={block}
+            initial={sheet.initial}
+            items={shown}
+            save={(b, move, visible) => {
+              commit(updateZone(data, sheet.zone, b, visible, move), t('Block saved', 'Блок сохранён'))
+              setAnchor(b.date)
+              close()
+            }}
+            remove={() => {
+              const b = sheet.initial
+              commit(
+                {
+                  ...data,
+                  blocks: [
+                    ...data.blocks.filter((x) => x.id !== b.id),
+                    ...(b.replaces ? [{ ...b, hidden: true }] : []),
+                  ],
+                },
+                t('Block removed. Tasks kept.', 'Блок убран. Задачи сохранены.'),
+              )
+              close()
+            }}
+          />
+        )}
+      </Suspense>
     </div>
   )
 }

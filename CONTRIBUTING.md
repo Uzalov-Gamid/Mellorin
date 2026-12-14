@@ -15,6 +15,8 @@ Use Node.js 24 or 26, npm, stable Rust and the [Tauri 2 prerequisites](https://v
 | Watch affected [Vitest](https://vitest.dev/guide/cli.html) tests | `npm run test:watch` |
 | Check one module | `npm test -- tests/model.test.ts` |
 | Check types and domain logic in parallel | `npm run quick` |
+| Verify import, rendering data and backup recovery for 50,001 synthetic tasks | `npm run test:large` |
+| Time a 50,001-task SQLite reopen and 100 durable edits, separately from the quick loop | `npm run test:large:native` |
 | Check only Rust and SQLite | `npm run test:native` |
 | Check styles and formatting | `npm run format:check` and `cargo fmt --manifest-path src-tauri/Cargo.toml --check` |
 | Run browser scenarios with locally installed Chrome | `npm run test:ui` |

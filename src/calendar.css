@@ -16,7 +16,7 @@
 }
 .timegrid {
   width: 100%;
-  min-width: calc(var(--ruler) + var(--count) * var(--day-width));
+  min-width: var(--min-tracks, calc(var(--ruler) + var(--count) * var(--day-width)));
   position: relative;
 }
 .grid-header {
@@ -32,7 +32,7 @@
 .all-head,
 .timed-days {
   display: grid;
-  grid-template-columns: var(--ruler) repeat(var(--count), minmax(0, 1fr));
+  grid-template-columns: var(--ruler) var(--tracks, repeat(var(--count), minmax(0, 1fr)));
 }
 .date-head {
   height: 62px;

@@ -59,6 +59,41 @@ export function example(anchor: Day, ru: boolean): Snapshot {
   add(-1, -1, 45, 'Brainstorm ideas', 'Собрать идеи', 'work').priority = 2
   add(-1, -1, 30, 'Call the dentist', 'Позвонить в клинику')
   add(-1, -1, 60, 'Practice Spanish', 'Повторить испанский', 'study')
+  const work = s.lists.find((l) => l.id === 'work')!
+  work.sections = [
+    { id: 'prep', title: c('Preparation', 'Подготовка') },
+    { id: 'sync', title: c('Team meetings', 'Встречи команды') },
+  ]
+  work.view = { details: true, completed: true, width: 282 }
+  const [week, design, brief, standup, slides, demo, draft, ideas] = s.tasks.filter(
+    (v) => v.list === work.id,
+  )
+  for (const entry of [design, standup, demo]) entry.section = 'sync'
+  for (const entry of [brief, slides, draft]) entry.section = 'prep'
+  week.rank = 2
+  ideas.notes = c(
+    'Collect examples of useful onboarding screens.',
+    'Подобрать примеры с понятным первым экраном.',
+  )
+  ideas.tags = [c('ideas', 'идеи')]
+  design.notes = c(
+    'Compare the two layouts on a small screen.',
+    'Сравнить два варианта на небольшом экране.',
+  )
+  brief.notes = c(
+    'Who will use the project and which problem does it solve?',
+    'Кто будет пользоваться проектом и какую задачу он решает?',
+  )
+  brief.checks = [
+    { id: 'audience', title: c('Audience', 'Аудитория'), done: true },
+    { id: 'scope', title: c('First version', 'Первая версия'), done: false },
+  ]
+  slides.tags = [c('demo', 'показ')]
+  draft.priority = 3
+  demo.notes = c(
+    'Show the main flow and answer questions.',
+    'Показать основной сценарий и ответить на вопросы.',
+  )
   s.settings[0].onscreen = false
   if (typeof window !== 'undefined' && window.innerWidth < 680) s.settings[0].mode = 'day'
   return s
