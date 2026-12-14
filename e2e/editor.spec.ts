@@ -93,6 +93,30 @@ test('date and time pickers preserve focus and minute precision, including a mid
   await expect(field(d, 'End')).toHaveValue('00:10')
   await expect(field(d, 'End date')).toHaveValue('2030-04-18')
 })
+test('the last minute of the day keeps a reachable card below the final hour line', async ({ page }) => {
+  const d = await draft(page, 'Last minute', true)
+  await button(d, 'No end time').click()
+  await field(d, 'Start').fill('23:59')
+  await button(d, 'Create').click()
+  await saved(page)
+  const item = card(page, 'Last minute')
+  await expect(item).toHaveCount(1)
+  await page.locator('.grid-wrap').evaluate((grid) => {
+    grid.scrollTop = grid.scrollHeight
+  })
+  await expect
+    .poll(() =>
+      item.evaluate((el) => {
+        const rect = el.getBoundingClientRect()
+        const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)
+        return hit?.closest('.event-body') === el
+      }),
+    )
+    .toBe(true)
+  await item.click()
+  await expect(field(d, 'Start')).toHaveValue('23:59')
+})
+
 test('selects weekly days, recurrence basis and a custom reminder, with separate scopes at the start', async ({
   page: p,
 }) => {

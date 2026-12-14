@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### 1.0.0-alpha.13
+
+- Keep short tasks near midnight fully clickable when scrolling to the bottom of the calendar.
+
 ### 1.0.0-alpha.12
 
 - Respond to small two-finger movements immediately and recognize separate quick swipes in the same direction. Keep the time ruler still while the dates and tasks move together.
