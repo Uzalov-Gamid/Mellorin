@@ -1,9 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { listColor } from './colors'
+import { windowDragRegion, macWindow } from './windowChrome'
+import { useEffect, useDeferredValue, useMemo, useRef, useState } from 'react'
 import {
-  Archive,
-  ArrowDownToLine,
-  CalendarCheck2,
   CalendarDays,
+  PanelLeft,
+  Search,
+  SlidersHorizontal,
+  CirclePlus,
   Eye,
   EyeOff,
   ListTodo,
@@ -29,13 +32,17 @@ import {
   type Prefs,
   today,
   monthAt,
-  monday,
+  weekStart,
+  newTask,
   range,
 } from './model'
 import { groupedLists, navigationCounts, searchKey, smartLabels, smartViews } from './lists'
-import { native } from './storage'
-import { IconButton, Sheet, MarkSample, useText, capital } from './ui'
+
+import { IconButton, useText, capital } from './ui'
 import { useDateNavigation } from './dateNavigation'
+import { type TaskActions } from './taskActions'
+import { SidebarTasks, previewRows } from './SidebarTasks'
+import './sidebar.css'
 
 const minWidth = 176
 const maxWidth = 360
@@ -57,6 +64,9 @@ export function Sidebar({
   moveList,
   running,
   onTaskDrag,
+  railOnly,
+  toggle,
+  actions,
   settings,
   connections,
   close,
@@ -72,12 +82,15 @@ export function Sidebar({
   moveList: (id: string, before: string) => void
   running: React.ReactNode
   onTaskDrag: () => void
+  railOnly: boolean
+  toggle: () => void
+  actions: TaskActions
   settings: () => void
   connections: () => void
 }) {
   const { t, format } = useText()
   const [month, setMonth] = useState(monthAt(anchor, 0))
-  const firstDay = monday(month)
+  const firstDay = weekStart(month, data.settings[0].weekStartsOn)
   const gridDates = range(firstDay, 42)
   const mini = gridDates[35].slice(0, 7) === month.slice(0, 7) ? gridDates : gridDates.slice(0, 35)
   const {
@@ -106,12 +119,84 @@ export function Sidebar({
   const activeList = inLists ? prefs.selectedList : ''
   const activeFolder = inLists ? prefs.selectedFolder : ''
   const activeTag = inLists && !activeList && !activeFolder ? prefs.selectedTag : undefined
-  const folders = groupedLists(data.lists, prefs.savedFolders)
-  const folded = new Set(prefs.collapsed || [])
+  const [expanded, setExpanded] = useState(new Set<string>())
+  const [drafts, setDrafts] = useState(new Map<string, string>())
+  const [filtering, setFiltering] = useState(false)
+  const [text, setText] = useState('')
+  const [undated, setUndated] = useState(false)
+  const [miniOpen, setMiniOpen] = useState(true)
+  const [filterFolded, setFilterFolded] = useState(new Set<string>())
+  const [filterFolders, setFilterFolders] = useState<string[]>([])
+  const filterInput = useRef<HTMLInputElement>(null)
+  const filterTrigger = useRef<HTMLButtonElement>(null)
+  const query = useDeferredValue(searchKey(text.trim()))
+  const activeFilter = !!query || undated
   const day = today()
+  const rows = useMemo(
+    () => (railOnly ? new Map<string, never[]>() : previewRows(data, day, expanded, query, undated)),
+    [railOnly, data.tasks, data.lists, day, expanded, query, undated],
+  )
+  const folders = groupedLists(
+    activeFilter ? data.lists.filter((l) => rows.has(l.id)) : data.lists,
+    activeFilter ? [] : prefs.savedFolders,
+  )
+  useEffect(() => {
+    if (filtering && !railOnly) filterInput.current?.focus()
+  }, [filtering, railOnly])
+  function hideFilter() {
+    setText('')
+    setUndated(false)
+    setFiltering(false)
+    setFilterFolders([])
+    setFilterFolded(new Set())
+    filterTrigger.current?.focus({ preventScroll: true })
+  }
+  function expandList(id: string, next: boolean) {
+    const set = activeFilter ? setFilterFolded : setExpanded
+    set((old) => {
+      const state = new Set(old)
+      if (activeFilter ? !next : next) state.add(id)
+      else state.delete(id)
+      return state
+    })
+  }
+  function typeDraft(id: string, title?: string) {
+    setDrafts((previous) => {
+      const next = new Map(previous)
+      if (title === undefined) next.delete(id)
+      else next.set(id, title)
+      return next
+    })
+  }
+  // App re-renders Sidebar at the same breakpoint as the overlay.
+  const mobile = window.innerWidth < 980
+  const headerActions = (
+    <div className="sidebar-controls">
+      <button
+        className="icon"
+        tabIndex={0}
+        type="button"
+        ref={filterTrigger}
+        title={t('Filter sidebar tasks', 'Фильтр задач на панели')}
+        aria-label={t('Filter sidebar tasks', 'Фильтр задач на панели')}
+        aria-expanded={filtering}
+        onClick={() => (filtering ? hideFilter() : setFiltering(true))}
+      >
+        <SlidersHorizontal />
+      </button>
+      <IconButton
+        tabIndex={0}
+        label={t('Create task from sidebar', 'Создать задачу из панели')}
+        onClick={() => actions.quickCreate()}
+      >
+        <Plus />
+      </IconButton>
+    </div>
+  )
+  const folded = new Set(activeFilter ? filterFolders : prefs.collapsed || [])
   const counts = useMemo(
-    () => navigationCounts(data.tasks, data.lists, day),
-    [data.tasks, data.lists, day],
+    () => navigationCounts(railOnly ? [] : data.tasks, data.lists, day),
+    [railOnly, data.tasks, data.lists, day],
   )
   const [tagLimit, setTagLimit] = useState(20)
   const tags = useMemo(() => {
@@ -126,16 +211,8 @@ export function Sidebar({
     visibleTags.push([selectedTag, activeTag])
   const resize = useRef<{ id: number; width: number; x: number } | null>(null)
   const [preview, setPreview] = useState<number>()
-  const [measured, setMeasured] = useState(241)
-  const sidebar = useRef<HTMLElement>(null)
-  useEffect(() => {
-    const el = sidebar.current!
-    const observer = new ResizeObserver(() => setMeasured(el.offsetWidth))
-    observer.observe(el)
-    return () => observer.disconnect()
-  }, [])
   const width = preview ?? prefs.sidebarWidth
-  const currentWidth = width ?? measured
+  const currentWidth = width ?? 328
   function cancelResize() {
     resize.current = null
     setPreview(undefined)
@@ -154,490 +231,579 @@ export function Sidebar({
     const show = l.hidden
       ? t('Show in calendar', 'Показать в календаре')
       : t('Hide from calendar', 'Скрыть в календаре')
+    const open = activeFilter ? !filterFolded.has(l.id) : expanded.has(l.id)
+    const entries = rows.get(l.id) || []
+    const n = activeFilter ? entries.length : counts.byList.get(l.id)
+    const draft = drafts.get(l.id)
     return (
-      <div
-        key={l.id}
-        className={
-          'cal-list' + (activeList === l.id ? ' selected' : '') + (l.hidden ? ' muted-list' : '')
-        }
-        onDragOver={(e) => {
-          if (e.dataTransfer.types.includes('application/x-mellorin-list')) e.preventDefault()
-        }}
-        onDrop={(e) => {
-          const key = e.dataTransfer.getData('application/x-mellorin-list')
-          if (key) {
-            e.preventDefault()
-            moveList(key, l.id)
+      <div className="sidebar-list" key={l.id}>
+        <div
+          className={
+            'cal-list' + (activeList === l.id ? ' selected' : '') + (l.hidden ? ' muted-list' : '')
           }
-        }}
-      >
-        <button
-          tabIndex={0}
-          className="list-toggle"
-          draggable
-          onDragStart={(e) => {
-            e.dataTransfer.setData('application/x-mellorin-list', l.id)
-            e.dataTransfer.effectAllowed = 'move'
+          onDragOver={(e) => {
+            if (e.dataTransfer.types.includes('application/x-mellorin-list')) e.preventDefault()
           }}
-          aria-current={activeList === l.id ? 'page' : undefined}
-          title={l.title}
-          aria-label={l.title}
-          aria-description={describe(counts.byList.get(l.id))}
-          onClick={() => navigate('lists', l.id)}
+          onDrop={(e) => {
+            const key = e.dataTransfer.getData('application/x-mellorin-list')
+            if (key) {
+              e.preventDefault()
+              moveList(key, l.id)
+            }
+          }}
         >
-          <MarkSample mark={l.mark} />
-          <span className="ellipsis">{l.title}</span>
-          {(inLists || !!counts.byList.get(l.id)) && count(counts.byList.get(l.id))}
-        </button>
-        <IconButton
-          tabIndex={0}
-          className="list-eye"
-          label={show + ' · ' + l.title}
-          onClick={() => showList(l)}
-        >
-          {l.hidden ? <EyeOff /> : <Eye />}
-        </IconButton>
-        <IconButton tabIndex={0} label={t('Edit ', 'Изменить ') + l.title} onClick={() => editList(l)}>
-          <Ellipsis />
-        </IconButton>
+          <button
+            tabIndex={0}
+            className="list-toggle"
+            draggable
+            onDragStart={(e) => {
+              e.dataTransfer.setData('application/x-mellorin-list', l.id)
+              e.dataTransfer.effectAllowed = 'move'
+            }}
+            aria-current={activeList === l.id ? 'page' : undefined}
+            title={l.title}
+            aria-label={l.title}
+            aria-description={describe(n)}
+            onClick={() => navigate('lists', l.id)}
+          >
+            <span
+              aria-hidden="true"
+              className="sidebar-dot mark-sample"
+              style={{ color: listColor(l) }}
+            />
+            <span className="ellipsis">{l.title}</span>
+            {count(n)}
+          </button>
+          <IconButton
+            className="sidebar-add"
+            tabIndex={0}
+            label={t('Add task to ', 'Добавить задачу · ') + l.title}
+            onClick={(e) => {
+              const group = e.currentTarget.closest('.sidebar-list')
+              expandList(l.id, true)
+              if (draft === undefined) typeDraft(l.id, '')
+              requestAnimationFrame(() =>
+                group?.querySelector<HTMLInputElement>('.sidebar-new-task input')?.focus(),
+              )
+            }}
+          >
+            <Plus />
+          </IconButton>
+          <IconButton
+            tabIndex={0}
+            className="list-eye"
+            label={show + ' · ' + l.title}
+            onClick={() => showList(l)}
+          >
+            {l.hidden ? <EyeOff /> : <Eye />}
+          </IconButton>
+          <IconButton tabIndex={0} label={t('Edit ', 'Изменить ') + l.title} onClick={() => editList(l)}>
+            <Ellipsis />
+          </IconButton>
+          <IconButton
+            tabIndex={0}
+            className="sidebar-fold-list"
+            aria-expanded={open}
+            label={
+              (open
+                ? t('Collapse tasks in ', 'Свернуть задачи · ')
+                : t('Expand tasks in ', 'Раскрыть задачи · ')) + l.title
+            }
+            onClick={() => expandList(l.id, !open)}
+          >
+            {open ? <ChevronDown /> : <ChevronLeft />}
+          </IconButton>
+        </div>
+        {open && (
+          <SidebarTasks
+            key={query + ':' + undated}
+            list={l}
+            items={entries}
+            actions={actions}
+            draft={draft}
+            type={(value) => typeDraft(l.id, value)}
+            cancel={() => typeDraft(l.id)}
+            submit={() => {
+              if (!draft?.trim()) return
+              actions.capture(newTask(l.id, null, null, draft.trim(), prefs.layer || 1))
+              typeDraft(l.id, '')
+              if (activeFilter) {
+                hideFilter()
+                setExpanded((values) => new Set([...values, l.id]))
+              }
+            }}
+          />
+        )}
       </div>
     )
   }
-  return (
-    <aside
-      className={width ? 'sidebar sidebar-sized' : 'sidebar'}
-      ref={sidebar}
-      style={width ? ({ '--sidebar-width': width + 'px' } as React.CSSProperties) : undefined}
-    >
-      <div className="brand">
-        <img src={new URL('../docs/mark.svg', import.meta.url).href} alt="" draggable={false} />
-        Mellorin
+  const miniCalendar = !activeFilter && current === 'calendar' && (
+    <div className="mini-calendar">
+      <div className="mini-caption">
+        <IconButton
+          className="mini-toggle"
+          tabIndex={0}
+          label={
+            miniOpen
+              ? t('Collapse mini calendar', 'Свернуть мини-календарь')
+              : t('Expand mini calendar', 'Раскрыть мини-календарь')
+          }
+          aria-expanded={miniOpen}
+          onClick={() => setMiniOpen(!miniOpen)}
+        >
+          {miniOpen ? <ChevronDown /> : <ChevronRight />}
+        </IconButton>
+        <b className="ellipsis">
+          {capital(format(month, { month: 'long', year: 'numeric' }).replace(' г.', ''))}
+        </b>
         <span className="spacer" />
         <IconButton
           tabIndex={0}
-          className="mobile-close"
-          label={t('Hide sidebar', 'Скрыть панель')}
-          onClick={close}
+          label={t('Previous month', 'Предыдущий месяц')}
+          onClick={() => browseMonth(-1)}
         >
-          <X />
+          <ChevronLeft />
+        </IconButton>
+        <IconButton
+          tabIndex={0}
+          label={t('Next month', 'Следующий месяц')}
+          onClick={() => browseMonth(1)}
+        >
+          <ChevronRight />
         </IconButton>
       </div>
-      <div className="side-scroll">
-        {current === 'calendar' && (
-          <div className="mini-calendar">
-            <div className="mini-caption">
-              <b>{capital(format(month, { month: 'long', year: 'numeric' }).replace(' г.', ''))}</b>
-              <span className="spacer" />
-              <IconButton
-                tabIndex={0}
-                label={t('Previous month', 'Предыдущий месяц')}
-                onClick={() => browseMonth(-1)}
-              >
-                <ChevronLeft />
-              </IconButton>
-              <IconButton
-                tabIndex={0}
-                label={t('Next month', 'Следующий месяц')}
-                onClick={() => browseMonth(1)}
-              >
-                <ChevronRight />
-              </IconButton>
-            </div>
-            <div
-              className="mini-days"
-              ref={group}
-              role="group"
-              aria-label={t('Mini calendar', 'Мини-календарь')}
-              aria-description={t(
-                'Left and right move by day. Up and down move by week. Press Enter or Space to select.',
-                'Влево и вправо — по дням, вверх и вниз — по неделям. Для выбора нажмите Enter или пробел.',
-              )}
-            >
-              {mini.slice(0, 7).map((d) => (
-                <span key={d}>{format(d, { weekday: 'short' }).slice(0, 2)}</span>
-              ))}
-              {mini.map((d) => (
-                <button
-                  key={d}
-                  {...dateButton(d)}
-                  title={format(d, { dateStyle: 'long' })}
-                  className={
-                    (days.length < 15 && days.includes(d) ? 'inrange ' : '') +
-                    (d === anchor ? 'selected ' : '') +
-                    (d.slice(0, 7) !== month.slice(0, 7) ? 'outside ' : '') +
-                    (d === today() ? 'today' : '')
-                  }
-                >
-                  <span>{Number(d.slice(8))}</span>
-                </button>
-              ))}
-            </div>
-          </div>
+      <div
+        className={miniOpen ? 'mini-days' : 'mini-days mini-folded'}
+        ref={group}
+        role="group"
+        aria-label={t('Mini calendar', 'Мини-календарь')}
+        aria-description={t(
+          'Left and right move by day. Up and down move by week. Press Enter or Space to select.',
+          'Влево и вправо — по дням, вверх и вниз — по неделям. Для выбора нажмите Enter или пробел.',
         )}
-        <nav className="main-nav" aria-label={t('Workspace', 'Разделы')}>
+      >
+        {mini.slice(0, 7).map((d) => (
+          <span key={d}>{format(d, { weekday: 'short' }).slice(0, 2)}</span>
+        ))}
+        {mini.map((d) => (
           <button
-            tabIndex={0}
-            className={'side-btn ' + (current === 'calendar' ? 'selected' : '')}
-            onClick={() => navigate('calendar')}
-            onDragEnter={(e) => {
-              if (e.dataTransfer.types.includes('application/x-mellorin')) {
-                e.preventDefault()
-                onTaskDrag()
-              }
-            }}
-            onDragOver={(e) => {
-              if (e.dataTransfer.types.includes('application/x-mellorin')) e.preventDefault()
-            }}
-          >
-            <CalendarDays />
-            {t('Calendar', 'Календарь')}
-          </button>
-          <button
-            tabIndex={0}
+            key={d}
+            {...dateButton(d)}
+            title={format(d, { dateStyle: 'long' })}
             className={
-              'side-btn ' +
-              (inLists &&
-              !activeList &&
-              !activeFolder &&
-              !activeTag &&
-              (!prefs.smart || prefs.smart === 'all')
-                ? 'selected'
-                : '')
+              (days.length < 15 && days.includes(d) ? 'inrange ' : '') +
+              (d === anchor ? 'selected ' : '') +
+              (d.slice(0, 7) !== month.slice(0, 7) ? 'outside ' : '') +
+              (d === today() ? 'today' : '')
             }
-            onClick={() => navigate('lists', '', 'all')}
-            aria-description={describe(counts.smart.all)}
           >
-            <ListTodo />
-            <span className="ellipsis">{t('All tasks', 'Все задачи')}</span>
-            {count(counts.smart.all)}
+            <span>{Number(d.slice(8))}</span>
           </button>
-          {inLists &&
-            smartViews.slice(1).map((smart) => (
-              <button
-                tabIndex={0}
-                key={smart}
-                className={
-                  'side-btn smart-link ' +
-                  (!activeList && !activeFolder && !activeTag && prefs.smart === smart ? 'selected' : '')
-                }
-                onClick={() => navigate('lists', '', smart)}
-                aria-description={describe(counts.smart[smart])}
-                title={t(...smartLabels[smart])}
-              >
-                <span className="ellipsis">{t(...smartLabels[smart])}</span>
-                {count(counts.smart[smart])}
-              </button>
-            ))}
-          {!inLists && (
-            <button
-              tabIndex={0}
-              className={'side-btn ' + (current === 'calendar' && prefs.drawer ? 'selected' : '')}
-              onClick={() => arrange()}
-            >
-              <PanelRight />
-              {t('Arrange tasks', 'Разобрать задачи')}
-            </button>
-          )}
-        </nav>
-        <div className="section-title">
-          {t('Lists', 'Списки')}
-          <span className="spacer" />
-          <IconButton tabIndex={0} label={t('Add list', 'Добавить список')} onClick={() => editList()}>
-            <Plus />
-          </IconButton>
-        </div>
-        {folders.map(([folder, lists]) =>
-          !folder ? (
-            lists.map(drawList)
-          ) : (
-            <section key={folder} className="folder">
-              <div className={'folder-link ' + (activeFolder === folder ? 'selected' : '')}>
-                <button
-                  tabIndex={0}
-                  className="icon"
-                  aria-expanded={!folded.has(folder)}
-                  aria-label={
-                    (folded.has(folder)
-                      ? t('Expand folder', 'Раскрыть папку')
-                      : t('Collapse folder', 'Свернуть папку')) +
-                    ' ' +
-                    folder
-                  }
-                  onClick={() => {
-                    if (folded.has(folder)) folded.delete(folder)
-                    else folded.add(folder)
-                    change({ collapsed: [...folded] })
-                  }}
-                >
-                  {folded.has(folder) ? <ChevronRight /> : <ChevronDown />}
-                </button>
-                <button
-                  tabIndex={0}
-                  className="side-btn"
-                  onClick={() => navigate('lists', '', 'all', folder)}
-                  aria-description={describe(counts.byFolder.get(folder))}
-                  title={folder}
-                >
-                  <span className="ellipsis">{folder}</span>
-                  {count(counts.byFolder.get(folder))}
-                </button>
-              </div>
-              {!folded.has(folder) && lists.map(drawList)}
-            </section>
-          ),
-        )}
-        {inLists && visibleTags.length > 0 && (
-          <nav className="tag-nav" aria-label={t('Tags', 'Метки')}>
-            <div className="section-title">{t('Tags', 'Метки')}</div>
-            {visibleTags.map(([key, tag]) => (
-              <button
-                key={key}
-                className={'side-btn' + (key === selectedTag ? ' selected' : '')}
-                aria-current={key === selectedTag ? 'page' : undefined}
-                aria-description={describe(counts.byTag.get(key))}
-                title={'#' + tag}
-                onClick={() => navigate('lists', '', 'all', '', tag)}
-              >
-                <span className="ellipsis">#{tag}</span>
-                {count(counts.byTag.get(key))}
-              </button>
-            ))}
-            {visibleTags.length < tags.length && (
-              <button className="plain" onClick={() => setTagLimit((n) => n + 40)}>
-                {t('Show more tags', 'Показать ещё метки')}
-              </button>
-            )}
-          </nav>
-        )}
-        <div className="section-title">{t('Tools', 'Инструменты')}</div>
+        ))}
+      </div>
+    </div>
+  )
+  const addList = !activeFilter && (
+    <button type="button" tabIndex={0} className="side-btn add-sidebar-list" onClick={() => editList()}>
+      <CirclePlus />
+      {t('Add list', 'Добавить список')}
+    </button>
+  )
+  const taskDrag = {
+    onDragEnter: (e: React.DragEvent) => {
+      if (e.dataTransfer.types.includes('application/x-mellorin')) {
+        e.preventDefault()
+        onTaskDrag()
+      }
+    },
+    onDragOver: (e: React.DragEvent) => {
+      if (e.dataTransfer.types.includes('application/x-mellorin')) e.preventDefault()
+    },
+  }
+  const mainNavigation = !activeFilter && (
+    <nav className="main-nav" aria-label={t('Workspace', 'Разделы')}>
+      <button
+        tabIndex={0}
+        className={'side-btn ' + (current === 'calendar' ? 'selected' : '')}
+        onClick={() => navigate('calendar')}
+        {...taskDrag}
+      >
+        <CalendarDays />
+        {t('Calendar', 'Календарь')}
+      </button>
+      <button
+        tabIndex={0}
+        className={
+          'side-btn ' +
+          (inLists &&
+          !activeList &&
+          !activeFolder &&
+          !activeTag &&
+          (!prefs.smart || prefs.smart === 'all')
+            ? 'selected'
+            : '')
+        }
+        onClick={() => navigate('lists', '', 'all')}
+        aria-description={describe(counts.smart.all)}
+      >
+        <ListTodo />
+        <span className="ellipsis">{t('All tasks', 'Все задачи')}</span>
+        {count(counts.smart.all)}
+      </button>
+      {inLists &&
+        smartViews.slice(1).map((smart) => (
+          <button
+            tabIndex={0}
+            key={smart}
+            className={
+              'side-btn smart-link ' +
+              (!activeList && !activeFolder && !activeTag && prefs.smart === smart ? 'selected' : '')
+            }
+            onClick={() => navigate('lists', '', smart)}
+            aria-description={describe(counts.smart[smart])}
+            title={t(...smartLabels[smart])}
+          >
+            <span className="ellipsis">{t(...smartLabels[smart])}</span>
+            {count(counts.smart[smart])}
+          </button>
+        ))}
+      {!inLists && (
         <button
           tabIndex={0}
-          className={'side-btn ' + (current === 'planner' ? 'selected' : '')}
+          className={'side-btn ' + (current === 'calendar' && prefs.drawer ? 'selected' : '')}
+          onClick={() => arrange()}
+        >
+          <PanelRight />
+          {t('Arrange tasks', 'Разобрать задачи')}
+        </button>
+      )}
+    </nav>
+  )
+  const menu = (
+    <nav className="workspace-rail" aria-label={t('Quick navigation', 'Быстрая навигация')}>
+      <div className="rail-drag" data-tauri-drag-region={windowDragRegion} />
+      <div className="rail-buttons">
+        <IconButton
+          tabIndex={0}
+          label={t('Toggle sidebar', 'Боковая панель')}
+          aria-expanded={!railOnly}
+          onClick={toggle}
+        >
+          <PanelLeft />
+        </IconButton>
+        <IconButton
+          tabIndex={0}
+          label={t('Open calendar workspace', 'Открыть календарь')}
+          aria-current={current === 'calendar' ? 'page' : undefined}
+          onClick={() => navigate('calendar')}
+          {...taskDrag}
+        >
+          <CalendarDays />
+        </IconButton>
+        <IconButton
+          tabIndex={0}
+          label={t('Open all tasks', 'Открыть все задачи')}
+          aria-current={inLists ? 'page' : undefined}
+          onClick={() => navigate('lists', '', 'all')}
+        >
+          <ListTodo />
+        </IconButton>
+        <IconButton
+          tabIndex={0}
+          label={t('Open day planner', 'Открыть план дня')}
+          aria-current={current === 'planner' ? 'page' : undefined}
           onClick={() => navigate('planner')}
         >
           <CalendarRange />
-          {t('Day planner', 'План дня')}
-        </button>
-        <button
+        </IconButton>
+        <IconButton
           tabIndex={0}
-          className={'side-btn ' + (current === 'countdowns' ? 'selected' : '')}
+          label={t('Open countdowns', 'Открыть отсчёты')}
+          aria-current={current === 'countdowns' ? 'page' : undefined}
           onClick={() => navigate('countdowns')}
         >
           <CalendarHeart />
-          {t('Countdown', 'Отсчёты')}
-        </button>
-        <button
+        </IconButton>
+        <IconButton
           tabIndex={0}
-          className={'side-btn ' + (current === 'focus' ? 'selected' : '')}
+          label={t('Open focus timer', 'Открыть таймер фокуса')}
+          aria-current={current === 'focus' ? 'page' : undefined}
           onClick={() => navigate('focus')}
         >
           <Timer />
-          {t('Focus', 'Фокус')}
-        </button>
-        <button tabIndex={0} className="connect-link" onClick={connections}>
+        </IconButton>
+        <span className="rail-divider" />
+        <IconButton
+          tabIndex={0}
+          label={t('Search everywhere', 'Поиск по приложению')}
+          onClick={actions.find}
+        >
+          <Search />
+        </IconButton>
+        <span className="spacer" data-tauri-drag-region={windowDragRegion} />
+        <IconButton
+          tabIndex={0}
+          label={t('Manage data sources', 'Управление источниками')}
+          onClick={connections}
+        >
           <Link2 />
-          {t('Connect a source', 'Подключить источник')}
-        </button>
-      </div>
-      <div className="side-footer">
-        {running}
-        <button tabIndex={0} className="side-btn" onClick={settings}>
+        </IconButton>
+        <IconButton
+          tabIndex={0}
+          label={t('Application preferences', 'Настройки приложения')}
+          onClick={settings}
+        >
           <Settings2 />
-          {t('Settings', 'Настройки')}
-        </button>
+        </IconButton>
       </div>
-      <div
-        role="separator"
-        tabIndex={0}
-        className="sidebar-grip"
-        aria-orientation="vertical"
-        aria-label={t('Sidebar width', 'Ширина боковой панели')}
-        aria-valuemin={minWidth}
-        aria-valuemax={maxWidth}
-        aria-valuenow={currentWidth}
-        title={t(
-          'Drag to resize. Double-click to reset.',
-          'Потяните, чтобы изменить ширину. Двойной щелчок сбрасывает размер.',
-        )}
-        onKeyDown={(e) => {
-          if (e.key === 'Escape' && resize.current) {
-            e.preventDefault()
-            e.stopPropagation()
-            cancelResize()
-            return
-          }
-          if (resize.current || !['Home', 'End', 'ArrowLeft', 'ArrowRight'].includes(e.key)) return
-          e.preventDefault()
-          e.stopPropagation()
-          const next =
-            e.key === 'Home'
-              ? minWidth
-              : e.key === 'End'
-                ? maxWidth
-                : currentWidth + (e.key === 'ArrowLeft' ? -1 : 1) * (e.shiftKey ? 1 : 10)
-          change({ sidebarWidth: sidebarWidth(next) })
-        }}
-        onDoubleClick={() => change({ sidebarWidth: undefined })}
-        onPointerDown={(e) => {
-          if (e.button !== 0 || !e.isPrimary || resize.current) return
-          e.preventDefault()
-          e.currentTarget.focus({ preventScroll: true })
-          e.currentTarget.setPointerCapture(e.pointerId)
-          resize.current = { id: e.pointerId, width: currentWidth, x: e.clientX }
-        }}
-        onPointerMove={(e) => {
-          const start = resize.current
-          if (!start || start.id !== e.pointerId) return
-          setPreview(sidebarWidth(start.width + e.clientX - start.x))
-        }}
-        onPointerUp={(e) => {
-          const start = resize.current
-          if (!start || start.id !== e.pointerId) return
-          const next = sidebarWidth(start.width + e.clientX - start.x)
-          cancelResize()
-          if (next !== start.width) change({ sidebarWidth: next })
-        }}
-        onPointerCancel={cancelResize}
-        onLostPointerCapture={cancelResize}
-      />
-    </aside>
+    </nav>
   )
-}
-
-export function Preferences({
-  data,
-  close,
-  change,
-  editList,
-  sources,
-  example,
-}: Shared & {
-  change: (p: Partial<Prefs>) => void
-  editList: (v: List) => void
-  sources: () => void
-  example: () => void
-}) {
-  const { t } = useText()
-  const prefs = data.settings[0]
-  const [names, setNames] = useState(prefs.names)
   return (
-    <Sheet title={t('Settings', 'Настройки')} close={close}>
-      <div className="dialog-content">
-        <label className="field-pair">
-          <span>{t('Language', 'Язык')}</span>
-          <select
-            aria-label={t('Language', 'Язык')}
-            value={prefs.language}
-            onChange={(e) => change({ language: e.target.value as 'en' | 'ru' })}
-          >
-            <option value="en">English</option>
-            <option value="ru">Русский</option>
-          </select>
-        </label>
-        <label className="toggle">
-          <input
-            type="checkbox"
-            checked={prefs.showDone}
-            onChange={(e) => change({ showDone: e.target.checked })}
-          />
-          {t('Show completed tasks', 'Показывать выполненные задачи')}
-        </label>
-        <label className="toggle">
-          <input
-            type="checkbox"
-            checked={prefs.onscreen}
-            onChange={(e) => change({ onscreen: e.target.checked })}
-          />
-          {t('Show hints on an empty calendar', 'Подсказки в пустом календаре')}
-        </label>
-        <details>
-          <summary>{t('Layer names', 'Названия слоёв')}</summary>
-          <p className="hint">
-            {t(
-              'Choose a layer to bring its tasks forward. The other layers stay visible in the background.',
-              'Выберите слой, чтобы вывести его задачи на первый план. Остальные останутся на фоне.',
-            )}
-          </p>
-          {names.map((n, i) => (
-            <input
-              key={i}
-              aria-label={t('Layer ', 'Слой ') + (i + 1)}
-              value={n}
-              maxLength={24}
-              onChange={(e) => {
-                const next = [...names] as Prefs['names']
-                next[i] = e.target.value
-                setNames(next)
-              }}
-            />
-          ))}
-          <button
-            className="secondary"
-            disabled={names.some((n) => !n.trim())}
-            onClick={() => change({ names })}
-          >
-            {t('Apply names', 'Сохранить названия')}
-          </button>
-        </details>
-        <details>
-          <summary>{t('Keyboard shortcuts', 'Горячие клавиши')}</summary>
-          <div className="shortcuts">
-            {[
-              ['N', t('New task', 'Новая задача')],
-              ['T', t('Today', 'Сегодня')],
-              ['F', t('Find', 'Поиск')],
-              ['← →', t('Previous / next day', 'Вчера / завтра')],
-              ['1 2 3 4', t('Day / Week / Multi-Day / Month', 'День / Неделя / Дни / Месяц')],
-              ['⌘ / Ctrl + / −', t('Zoom in / out', 'Изменить масштаб')],
-              ['⌘ / Ctrl 0', t('Reset zoom', 'Сбросить масштаб')],
-              ['⌘ / Ctrl Z', t('Undo', 'Отмена действия')],
-              ['Esc', t('Cancel or close', 'Отменить или закрыть')],
-            ].map(([key, title]) => (
-              <div key={key}>
-                <kbd>{key}</kbd>
-                {title}
-              </div>
-            ))}
+    <>
+      {menu}
+      {!railOnly && (
+        <aside
+          className={
+            'sidebar task-sidebar' +
+            (width ? ' sidebar-sized' : '') +
+            (macWindow ? ' native-sidebar' : '')
+          }
+          style={width ? ({ '--sidebar-width': width + 'px' } as React.CSSProperties) : undefined}
+        >
+          <div className="brand" data-tauri-drag-region={windowDragRegion}>
+            <span className="ellipsis">{t('Tasks', 'Задачи')}</span>
+            <span className="spacer" />
+            {!mobile && headerActions}
+            <IconButton
+              tabIndex={0}
+              className="mobile-close"
+              label={t('Hide sidebar', 'Скрыть панель')}
+              onClick={close}
+            >
+              <X />
+            </IconButton>
           </div>
-        </details>
-        {data.lists.some((l) => l.archived) && (
-          <details>
-            <summary>{t('Archived lists', 'Списки в архиве')}</summary>
-            {data.lists
-              .filter((l) => l.archived)
-              .map((l) => (
-                <button className="side-btn" key={l.id} onClick={() => editList(l)}>
-                  <Archive />
-                  {l.title}
-                </button>
-              ))}
-          </details>
-        )}
-        <button className="secondary" onClick={sources}>
-          <ArrowDownToLine />
-          {t('Import, export and backups', 'Импорт, экспорт и резервные копии')}
-        </button>
-        <button className="secondary" onClick={example}>
-          <CalendarCheck2 />
-          {t('Explore an example week', 'Открыть пример недели')}
-        </button>
-        <p className="hint">
-          {native
-            ? t(
-                'All calendar data stays in SQLite on this device.',
-                'Данные календаря хранятся в SQLite на устройстве.',
-              )
-            : t(
-                'Browser preview. Data is isolated from the installed app.',
-                'Предпросмотр. Данные браузера хранятся отдельно от приложения.',
+          {filtering && (
+            <div className="sidebar-filter">
+              <div className="sidebar-query">
+                <Search aria-hidden="true" />
+                <input
+                  ref={filterInput}
+                  aria-label={t('Find in sidebar', 'Поиск в панели')}
+                  placeholder={t('Find a list or task', 'Найти список или задачу')}
+                  value={text}
+                  onChange={(e) => {
+                    setText(e.target.value)
+                    setFilterFolded(new Set())
+                    setFilterFolders([])
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape' && !e.nativeEvent.isComposing) {
+                      e.preventDefault()
+                      e.stopPropagation()
+                      hideFilter()
+                    }
+                  }}
+                />
+                <IconButton
+                  tabIndex={0}
+                  label={t('Close sidebar filter', 'Закрыть фильтр панели')}
+                  onClick={hideFilter}
+                >
+                  <X />
+                </IconButton>
+              </div>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={undated}
+                  onChange={(e) => {
+                    setUndated(e.target.checked)
+                    setFilterFolded(new Set())
+                    setFilterFolders([])
+                  }}
+                />
+                {t('Only unscheduled', 'Только без даты')}
+              </label>
+            </div>
+          )}
+          <div className="side-scroll">
+            {mobile && miniCalendar}
+            {mobile && mainNavigation}
+            <div className="section-title">{t('Lists', 'Списки')}</div>
+            <div className="sidebar-lists">
+              {mobile && addList}
+              {activeFilter && !folders.length && (
+                <p role="status" className="sidebar-empty">
+                  {t('No matching lists or tasks', 'Списков и задач не найдено')}
+                </p>
               )}
-        </p>
-      </div>
-      <footer>
-        <button className="primary" onClick={close}>
-          {t('Done', 'Готово')}
-        </button>
-      </footer>
-    </Sheet>
+              {folders.map(([folder, lists]) =>
+                !folder ? (
+                  lists.map(drawList)
+                ) : (
+                  <section key={folder} className="folder">
+                    <div className={'folder-link ' + (activeFolder === folder ? 'selected' : '')}>
+                      <button
+                        tabIndex={0}
+                        className="icon"
+                        aria-expanded={!folded.has(folder)}
+                        aria-label={
+                          (folded.has(folder)
+                            ? t('Expand folder', 'Раскрыть папку')
+                            : t('Collapse folder', 'Свернуть папку')) +
+                          ' ' +
+                          folder
+                        }
+                        onClick={() => {
+                          if (folded.has(folder)) folded.delete(folder)
+                          else folded.add(folder)
+                          if (activeFilter) setFilterFolders([...folded])
+                          else change({ collapsed: [...folded] })
+                        }}
+                      >
+                        {folded.has(folder) ? <ChevronRight /> : <ChevronDown />}
+                      </button>
+                      <button
+                        tabIndex={0}
+                        className="side-btn"
+                        onClick={() => navigate('lists', '', 'all', folder)}
+                        aria-description={describe(counts.byFolder.get(folder))}
+                        title={folder}
+                      >
+                        <span className="ellipsis">{folder}</span>
+                        {count(counts.byFolder.get(folder))}
+                      </button>
+                    </div>
+                    {!folded.has(folder) && lists.map(drawList)}
+                  </section>
+                ),
+              )}
+              {!mobile && addList}
+            </div>
+            {!mobile && mainNavigation}
+            {!activeFilter && inLists && visibleTags.length > 0 && (
+              <nav className="tag-nav" aria-label={t('Tags', 'Метки')}>
+                <div className="section-title">{t('Tags', 'Метки')}</div>
+                {visibleTags.map(([key, tag]) => (
+                  <button
+                    key={key}
+                    className={'side-btn' + (key === selectedTag ? ' selected' : '')}
+                    aria-current={key === selectedTag ? 'page' : undefined}
+                    aria-description={describe(counts.byTag.get(key))}
+                    title={'#' + tag}
+                    onClick={() => navigate('lists', '', 'all', '', tag)}
+                  >
+                    <span className="ellipsis">#{tag}</span>
+                    {count(counts.byTag.get(key))}
+                  </button>
+                ))}
+                {visibleTags.length < tags.length && (
+                  <button className="plain" onClick={() => setTagLimit((n) => n + 40)}>
+                    {t('Show more tags', 'Показать ещё метки')}
+                  </button>
+                )}
+              </nav>
+            )}
+            {!activeFilter && (
+              <div className="sidebar-tools">
+                <div className="section-title">{t('Tools', 'Инструменты')}</div>
+                <button
+                  tabIndex={0}
+                  className={'side-btn ' + (current === 'planner' ? 'selected' : '')}
+                  onClick={() => navigate('planner')}
+                >
+                  <CalendarRange />
+                  {t('Day planner', 'План дня')}
+                </button>
+                <button
+                  tabIndex={0}
+                  className={'side-btn ' + (current === 'countdowns' ? 'selected' : '')}
+                  onClick={() => navigate('countdowns')}
+                >
+                  <CalendarHeart />
+                  {t('Countdown', 'Отсчёты')}
+                </button>
+                <button
+                  tabIndex={0}
+                  className={'side-btn ' + (current === 'focus' ? 'selected' : '')}
+                  onClick={() => navigate('focus')}
+                >
+                  <Timer />
+                  {t('Focus', 'Фокус')}
+                </button>
+              </div>
+            )}
+            {!mobile && miniCalendar}
+          </div>
+          {mobile && <div className="mobile-actions">{headerActions}</div>}
+          <div className="side-footer">
+            {running}
+            <button tabIndex={0} className="connect-link" onClick={connections}>
+              <Link2 />
+              <span className="ellipsis">{t('Connect a source', 'Подключить источник')}</span>
+            </button>
+            <button tabIndex={0} className="side-btn" onClick={settings}>
+              <Settings2 />
+              <span className="ellipsis">{t('Settings', 'Настройки')}</span>
+            </button>
+          </div>
+          <div
+            role="separator"
+            tabIndex={0}
+            className="sidebar-grip"
+            aria-orientation="vertical"
+            aria-label={t('Sidebar width', 'Ширина боковой панели')}
+            aria-valuemin={minWidth}
+            aria-valuemax={maxWidth}
+            aria-valuenow={currentWidth}
+            title={t(
+              'Drag to resize. Double-click to reset.',
+              'Потяните, чтобы изменить ширину. Двойной щелчок сбрасывает размер.',
+            )}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape' && resize.current) {
+                e.preventDefault()
+                e.stopPropagation()
+                cancelResize()
+                return
+              }
+              if (resize.current || !['Home', 'End', 'ArrowLeft', 'ArrowRight'].includes(e.key)) return
+              e.preventDefault()
+              e.stopPropagation()
+              const next =
+                e.key === 'Home'
+                  ? minWidth
+                  : e.key === 'End'
+                    ? maxWidth
+                    : currentWidth + (e.key === 'ArrowLeft' ? -1 : 1) * (e.shiftKey ? 1 : 10)
+              change({ sidebarWidth: sidebarWidth(next) })
+            }}
+            onDoubleClick={() => change({ sidebarWidth: undefined })}
+            onPointerDown={(e) => {
+              if (e.button !== 0 || !e.isPrimary || resize.current) return
+              e.preventDefault()
+              e.currentTarget.focus({ preventScroll: true })
+              e.currentTarget.setPointerCapture(e.pointerId)
+              resize.current = { id: e.pointerId, width: currentWidth, x: e.clientX }
+            }}
+            onPointerMove={(e) => {
+              const start = resize.current
+              if (!start || start.id !== e.pointerId) return
+              setPreview(sidebarWidth(start.width + e.clientX - start.x))
+            }}
+            onPointerUp={(e) => {
+              const start = resize.current
+              if (!start || start.id !== e.pointerId) return
+              const next = sidebarWidth(start.width + e.clientX - start.x)
+              cancelResize()
+              if (next !== start.width) change({ sidebarWidth: next })
+            }}
+            onPointerCancel={cancelResize}
+            onLostPointerCapture={cancelResize}
+          />
+        </aside>
+      )}
+    </>
   )
 }

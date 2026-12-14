@@ -87,82 +87,72 @@ export function EditorDetails({
   return (
     <section className="editor-stack editor-details">
       {fields.kind !== 'note' && (
-        <>
-          <textarea
-            maxLength={100000}
-            aria-label={t('Notes', 'Заметки')}
-            rows={3}
-            value={fields.notes}
-            placeholder={t('Add notes', 'Добавьте заметку')}
-            onChange={(e) => patch({ notes: e.target.value })}
-          />
-          <div className="editor-checks">
-            {fields.checks.map((c, i) => (
-              <div className="check-input" key={c.id}>
-                <input
-                  type="checkbox"
-                  checked={c.done}
-                  aria-label={c.title || t('Complete item', 'Отметить пункт')}
-                  onChange={() => changeCheck(c, { done: !c.done })}
-                />
-                <input
-                  type="text"
-                  required
-                  value={c.title}
-                  aria-label={t('Checklist item', 'Пункт чек-листа')}
-                  onChange={(e) => changeCheck(c, { title: e.target.value })}
-                />
-                {fields.checks.length > 1 && (
-                  <>
-                    <IconButton
-                      label={t('Move item up', 'Переместить выше')}
-                      disabled={!i}
-                      onClick={() => patch({ checks: reordered(fields.checks, i, -1) })}
-                    >
-                      <ArrowUp />
-                    </IconButton>
-                    <IconButton
-                      label={t('Move item down', 'Переместить ниже')}
-                      disabled={i === fields.checks.length - 1}
-                      onClick={() => patch({ checks: reordered(fields.checks, i, 1) })}
-                    >
-                      <ArrowDown />
-                    </IconButton>
-                  </>
-                )}
-                <IconButton
-                  label={t('Remove item', 'Убрать пункт')}
-                  onClick={() => patch({ checks: fields.checks.filter((row) => row.id !== c.id) })}
-                >
-                  <X />
-                </IconButton>
-              </div>
-            ))}
-            {fields.checks.length < 500 && (
-              <div className="check-input">
-                <input
-                  aria-label={t('Add a checklist item', 'Добавить пункт в чек-лист')}
-                  placeholder={t('Add a checklist item', 'Добавить пункт в чек-лист')}
-                  value={step}
-                  onChange={(e) => setStep(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' && !e.nativeEvent.isComposing && !e.metaKey && !e.ctrlKey) {
-                      e.preventDefault()
-                      saveItem()
-                    }
-                  }}
-                />
-                <IconButton
-                  label={t('Add item', 'Добавить пункт')}
-                  disabled={!step.trim()}
-                  onClick={saveItem}
-                >
-                  <Plus />
-                </IconButton>
-              </div>
-            )}
-          </div>
-        </>
+        <div className="editor-checks">
+          {fields.checks.map((c, i) => (
+            <div className="check-input" key={c.id}>
+              <input
+                type="checkbox"
+                checked={c.done}
+                aria-label={c.title || t('Complete item', 'Отметить пункт')}
+                onChange={() => changeCheck(c, { done: !c.done })}
+              />
+              <input
+                type="text"
+                required
+                value={c.title}
+                aria-label={t('Checklist item', 'Пункт чек-листа')}
+                onChange={(e) => changeCheck(c, { title: e.target.value })}
+              />
+              {fields.checks.length > 1 && (
+                <>
+                  <IconButton
+                    label={t('Move item up', 'Переместить выше')}
+                    disabled={!i}
+                    onClick={() => patch({ checks: reordered(fields.checks, i, -1) })}
+                  >
+                    <ArrowUp />
+                  </IconButton>
+                  <IconButton
+                    label={t('Move item down', 'Переместить ниже')}
+                    disabled={i === fields.checks.length - 1}
+                    onClick={() => patch({ checks: reordered(fields.checks, i, 1) })}
+                  >
+                    <ArrowDown />
+                  </IconButton>
+                </>
+              )}
+              <IconButton
+                label={t('Remove item', 'Убрать пункт')}
+                onClick={() => patch({ checks: fields.checks.filter((row) => row.id !== c.id) })}
+              >
+                <X />
+              </IconButton>
+            </div>
+          ))}
+          {fields.checks.length < 500 && (
+            <div className="check-input">
+              <input
+                aria-label={t('Add a checklist item', 'Добавить пункт в чек-лист')}
+                placeholder={t('Add a checklist item', 'Добавить пункт в чек-лист')}
+                value={step}
+                onChange={(e) => setStep(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.nativeEvent.isComposing && !e.metaKey && !e.ctrlKey) {
+                    e.preventDefault()
+                    saveItem()
+                  }
+                }}
+              />
+              <IconButton
+                label={t('Add item', 'Добавить пункт')}
+                disabled={!step.trim()}
+                onClick={saveItem}
+              >
+                <Plus />
+              </IconButton>
+            </div>
+          )}
+        </div>
       )}
       <label className="field-pair">
         <span>
@@ -181,24 +171,6 @@ export function EditorDetails({
           ))}
         </select>
       </label>
-      {fields.kind !== 'note' && (
-        <label className="field-pair">
-          <span>{t('Priority', 'Приоритет')}</span>
-          <select
-            aria-label={t('Priority', 'Приоритет')}
-            value={fields.priority}
-            onChange={(e) => patch({ priority: Number(e.target.value) })}
-          >
-            {[t('None', 'Нет'), t('Low', 'Низкий'), t('Medium', 'Средний'), t('High', 'Высокий')].map(
-              (n, i) => (
-                <option key={i} value={i}>
-                  {n}
-                </option>
-              ),
-            )}
-          </select>
-        </label>
-      )}
       <label className="field-pair">
         <span>{t('Tags', 'Теги')}</span>
         <input

@@ -1,0 +1,7 @@
+{
+  "identifier": "macos-titlebar",
+  "description": "Allow dragging a calendar window from its integrated macOS toolbar.",
+  "platforms": ["macOS"],
+  "windows": ["main", "calendar-*"],
+  "permissions": ["core:window:allow-start-dragging"]
+}

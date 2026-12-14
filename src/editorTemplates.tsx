@@ -153,6 +153,13 @@ export function TemplateLibrary({
                 aria-label={t('Template preview', 'Предпросмотр шаблона')}
               >
                 <header>
+                  {active.color && (
+                    <span
+                      className="editor-sample"
+                      title={active.color}
+                      style={{ backgroundColor: active.color }}
+                    />
+                  )}
                   <span>
                     {active.kind === 'note'
                       ? t('Note', 'Заметка')
@@ -239,10 +246,15 @@ export function TemplateLibrary({
           <div className="editor-confirm">
             <p>
               {mode === 'replace'
-                ? t(
-                    'Replace the title, text, priority, tags and checklist? Your list and schedule will be kept.',
-                    'Заменить название, текст, приоритет, теги и чек-лист? Список и расписание останутся прежними.',
-                  )
+                ? active.color
+                  ? t(
+                      'Replace the title, text, color, priority, tags and checklist? Your list and schedule will be kept.',
+                      'Заменить название, текст, цвет, приоритет, теги и чек-лист? Список и расписание останутся прежними.',
+                    )
+                  : t(
+                      'Replace the title, text, priority, tags and checklist? Your list and schedule will be kept.',
+                      'Заменить название, текст, приоритет, теги и чек-лист? Список и расписание останутся прежними.',
+                    )
                 : mode === 'save'
                   ? t(
                       'Replace this template with the current entry?',

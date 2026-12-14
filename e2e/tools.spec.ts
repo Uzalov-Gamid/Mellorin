@@ -211,9 +211,9 @@ test('Group duration and recurrence persist as one edit across a restart', async
   await save(p)
   await p.reload()
   await expect(p.locator('.event-body').filter({ hasText: 'Class A' })).toHaveCount(6)
-  await expect(p.locator('.event-body').filter({ hasText: 'Class B' }).first()).toContainText(
-    '10:15–11:00',
-  )
+  const firstB = p.locator('.event-body').filter({ hasText: 'Class B' }).first()
+  await expect(firstB).toHaveAccessibleName('Class B · 10:15–11:00')
+  await expect(firstB.locator('.event-time')).toHaveText('10:15 → 11')
 })
 
 test('Narrow Russian panel and context menu fit a compact screen', async ({ page: p }) => {
@@ -310,7 +310,8 @@ test('Import from Obsidian previews locally, cancels, adds once, undoes and redo
   await load()
   await button(d, 'Import new records').click()
   await expect(row).toHaveCount(1)
-  await expect(row).toContainText('10:00–10:45')
+  await expect(row).toHaveAccessibleName('Practice piano · 10:00–10:45')
+  await expect(row.locator('.event-time')).toHaveText('10 → 10:45')
   await button(p.locator('.toolbar'), 'Undo').click()
   await expect(row).toHaveCount(0)
   await button(p.locator('.toolbar'), 'Redo').click()
@@ -342,7 +343,8 @@ test('Drag Arrange tasks to a timed slot and the all-day row, clear a date and u
   await first.dragTo(lane, { targetPosition: { x: box.width / 2, y: (box.height * 11) / 24 } })
   await expect(first).toHaveCount(0)
   const appointment = lane.locator('.event-body').filter({ hasText: 'Quartet rehearsal' })
-  await expect(appointment).toContainText('11:00–12:00')
+  await expect(appointment).toHaveAccessibleName('Quartet rehearsal · 11:00–12:00')
+  await expect(appointment.locator('.event-time')).toHaveText('11 → 12')
   await second.dragTo(top)
   await expect(top.locator('.all-item')).toHaveText('Buy strings')
   await expect(rows).toHaveCount(0)
@@ -353,7 +355,8 @@ test('Drag Arrange tasks to a timed slot and the all-day row, clear a date and u
   await expect(first).toHaveCount(1)
   await expect(appointment).toHaveCount(0)
   await button(p.locator('.toolbar'), 'Undo').click()
-  await expect(appointment).toContainText('11:00–12:00')
+  await expect(appointment).toHaveAccessibleName('Quartet rehearsal · 11:00–12:00')
+  await expect(appointment.locator('.event-time')).toHaveText('11 → 12')
   await expect(rows).toHaveCount(0)
   await expect(top.locator('.all-item')).toHaveText('Buy strings')
 })

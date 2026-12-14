@@ -150,7 +150,7 @@ function TimerTask({
 }
 
 export function FocusDesk({ data, actions }: Base) {
-  const { t, format, lang, ru } = useText()
+  const { t, format, lang, ru, time } = useText()
   const { timer, now } = useSession({ data, actions }, true)
   const { active, mode, minutes } = timer
   const [form, setForm, stale] = useDraft((key: 'minutes' | 'task' | 'history') =>
@@ -167,10 +167,10 @@ export function FocusDesk({ data, actions }: Base) {
   const base = useMemo(() => overview(history, day), [history, day])
   const stats = liveTotals(base, active, now)
   const duration = (n: number) => asDuration(n / 60_000, ru)
-  const timeFormatter = useMemo(
-    () => new Intl.DateTimeFormat(lang, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }),
-    [lang],
-  )
+  const localTime = (stamp: number) => {
+    const date = new Date(stamp)
+    return time(date.getHours() * 60 + date.getMinutes())
+  }
   const [limit, setLimit] = useState(60)
   function apply(action: Parameters<typeof advanceTimer>[1]) {
     if (stale && (action.type === 'duration' || action.type === 'task')) return
@@ -237,7 +237,7 @@ export function FocusDesk({ data, actions }: Base) {
               cy="100"
               r="96"
               fill="none"
-              stroke="var(--ink)"
+              stroke="var(--desk-highlight)"
               strokeWidth="3"
               pathLength="1"
               strokeDasharray={String(ratio) + ' 1'}
@@ -326,7 +326,7 @@ export function FocusDesk({ data, actions }: Base) {
                 <div>
                   <b>{r.task?.title || type}</b>
                   <small>
-                    {timeFormatter.format(r.startedAt)}–{timeFormatter.format(r.endedAt)}
+                    {localTime(r.startedAt)}–{localTime(r.endedAt)}
                   </small>
                 </div>
                 <span>{duration(r.durationMs)}</span>

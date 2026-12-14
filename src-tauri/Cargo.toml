@@ -1,6 +1,6 @@
 [package]
 name = "mellorin-calendar"
-version = "1.0.0-alpha.5"
+version = "1.0.0-alpha.6"
 description = "Mellorin local calendar"
 edition = "2021"
 license-file = "../LICENSE"
@@ -21,6 +21,10 @@ tauri-plugin-notification = "2"
 tauri-plugin-deep-link = "2"
 percent-encoding = "2"
 time = { version = "0.3", features = ["macros", "parsing"] }
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSButton", "NSControl", "NSResponder", "NSView", "NSWindow", "objc2-core-foundation"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSGeometry", "objc2-core-foundation"] }
 [target.'cfg(any(windows, target_os = "linux"))'.dependencies]
 tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }
 [dev-dependencies]

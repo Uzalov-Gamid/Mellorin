@@ -4,6 +4,7 @@ import { FileUp } from 'lucide-react'
 import type { Snapshot } from './model'
 import type { TaskActions } from './taskActions'
 import { Sheet, useText } from './ui'
+import { spanLabel } from './deskPlan'
 
 export type Base = { data: Snapshot; actions: TaskActions }
 export function useClock(period: number | null) {
@@ -27,6 +28,16 @@ export function useClock(period: number | null) {
     }
   }, [period])
   return stamp
+}
+
+// Preserve the end-of-day boundary ("24:00") in 24-hour mode. In 12-hour
+// mode show both meridiems so a range crossing noon stays unambiguous.
+export function useTimeRange() {
+  const { prefs, time } = useText()
+  return (start: number, end: number, brief = false) => {
+    if (prefs.hourFormat !== '12') return spanLabel(start, end)
+    return time(start, brief) + (start === end ? '' : '–' + time(end, brief))
+  }
 }
 
 export function asDuration(minutes: number, ru: boolean) {

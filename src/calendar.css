@@ -572,7 +572,7 @@
   border-radius: 50%;
 }
 .month-cell.today > div:first-child > button:first-child {
-  background: var(--accent);
+  background: var(--action);
   color: var(--accent-label);
 }
 .month-cell .icon {

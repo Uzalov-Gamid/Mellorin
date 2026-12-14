@@ -2,23 +2,27 @@ import {
   createContext,
   useContext,
   useEffect,
+  useLayoutEffect,
   useRef,
   type ReactNode,
   type ButtonHTMLAttributes,
 } from 'react'
 import { X, Check, CalendarDays, Clock3, FileText } from 'lucide-react'
+import { macWindow } from './windowChrome'
 import {
+  type Prefs,
+  displayTime,
   type Mark,
   type Occurrence,
   type Day,
   type List,
   asDate,
-  clock,
-  timeLabel,
   today,
   sumDays,
 } from './model'
 
+export const PopupOrigin = createContext<{ x: number; y: number } | null>(null)
+export const UiPreferences = createContext<Partial<Prefs>>({})
 export const Language = createContext(false)
 export function useText() {
   const ru = useContext(Language)
@@ -38,7 +42,9 @@ export function useText() {
               month: 'short',
               ...(date.slice(0, 4) !== today().slice(0, 4) ? { year: 'numeric' } : {}),
             })
-  return { t, ru, lang, format, when }
+  const prefs = useContext(UiPreferences)
+  const time = (minutes: number, brief = false) => displayTime(minutes, prefs.hourFormat, brief)
+  return { t, ru, lang, format, when, time, prefs }
 }
 export const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 export function IconButton({
@@ -75,6 +81,35 @@ export function Sheet({
   small?: boolean
 }) {
   const r = useRef<HTMLDialogElement>(null)
+  const origin = useContext(PopupOrigin)
+  useLayoutEffect(() => {
+    const dialog = r.current!
+    if (!origin || !dialog.querySelector(':scope > .editor-sheet')) return
+    const resize = () => {
+      if (innerWidth < 740) {
+        dialog.style.cssText = ''
+        return
+      }
+      const { width: w, height: h } = dialog.getBoundingClientRect()
+      if (!w || !h) return
+      const x = origin.x + w + 28 < innerWidth ? origin.x + 14 : origin.x - w - 14
+      const top = Math.max(macWindow ? 44 : 12, Math.min(innerHeight - h - 12, origin.y - 58))
+      Object.assign(dialog.style, {
+        margin: '0',
+        left: Math.max(12, Math.min(x, innerWidth - w - 12)) + 'px',
+        top: top + 'px',
+        right: 'auto',
+        bottom: 'auto',
+      })
+    }
+    const observer = new ResizeObserver(resize)
+    observer.observe(dialog)
+    window.addEventListener('resize', resize)
+    return () => {
+      observer.disconnect()
+      window.removeEventListener('resize', resize)
+    }
+  }, [origin])
   const { t } = useText()
   useEffect(() => {
     const dialog = r.current!
@@ -140,7 +175,7 @@ export function Row({
   drag?: boolean
   info?: ReactNode
 }) {
-  const { t, when } = useText()
+  const { t, when, time } = useText()
   return (
     <div
       className={'task-line' + (item.done ? ' completed' : '')}
@@ -182,7 +217,7 @@ export function Row({
           {item.date && (
             <>
               {' '}
-              · {when(item.date)} {item.start != null && clock(item.start)}
+              · {when(item.date)} {item.start != null && time(item.start)}
             </>
           )}
           {info}
@@ -193,7 +228,7 @@ export function Row({
   )
 }
 export function TaskTime({ item }: { item: Occurrence }) {
-  const { when, t } = useText()
+  const { when, t, time } = useText()
   return (
     <span className="meta">
       <Clock3 size={14} />
@@ -201,7 +236,7 @@ export function TaskTime({ item }: { item: Occurrence }) {
       {item.date &&
         (item.start == null
           ? ' · ' + t('All day', 'Весь день')
-          : ' · ' + timeLabel(item.start, item.duration))}
+          : ' · ' + time(item.start) + (item.duration ? '–' + time(item.start + item.duration) : ''))}
     </span>
   )
 }

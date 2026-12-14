@@ -2,6 +2,8 @@ mod files;
 mod links;
 #[cfg(test)]
 mod volume;
+#[cfg(target_os = "macos")]
+mod window_chrome;
 mod windows;
 use rusqlite::{params, Connection, TransactionBehavior};
 use serde::{Deserialize, Serialize};
@@ -181,7 +183,10 @@ async fn commit_calendar(
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let context = tauri::generate_context!();
     let builder = tauri::Builder::default();
+    #[cfg(target_os = "macos")]
+    let (builder, context) = window_chrome::install(builder, context);
     // Windows and Linux launch a second process for each link. Forward its
     // arguments before initializing other plugins. macOS sends an Opened event.
     #[cfg(any(windows, target_os = "linux"))]
@@ -218,7 +223,7 @@ pub fn run() {
             files::export_file,
             files::read_feed
         ])
-        .run(tauri::generate_context!())
+        .run(context)
         .expect("Mellorin failed to start");
 }
 

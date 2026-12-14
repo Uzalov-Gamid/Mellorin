@@ -32,6 +32,7 @@ const key = z
   .max(128)
   .refine((k) => !['__proto__', 'constructor', 'prototype'].includes(k) && !/[\r\n\u0000]/.test(k))
 const date = z.string().refine(validDay)
+const color = z.string().regex(/^#[0-9a-fA-F]{6}$/)
 const time = z.number().int().min(0).max(1439)
 const layer = z.union([z.literal(1), z.literal(2), z.literal(3)])
 const view = z.object({
@@ -48,6 +49,7 @@ const view = z.object({
   completed: z.boolean().optional(),
 })
 const fields = z.object({
+  color: color.optional(),
   title: z.string().min(1).max(500),
   date: date.nullable(),
   start: time.nullable(),
@@ -83,7 +85,11 @@ const taskSchema = fields.extend({
     date,
     fields
       .partial()
-      .extend({ parent: key.or(z.literal('')).optional(), section: key.or(z.literal('')).optional() })
+      .extend({
+        parent: key.or(z.literal('')).optional(),
+        section: key.or(z.literal('')).optional(),
+        color: color.or(z.literal('')).optional(),
+      })
       .nullable(),
   ),
   source: key.optional(),
@@ -103,6 +109,7 @@ const schema = z.object({
         title: z.string().trim().min(1).max(160),
         provisionalTitle: z.string().trim().min(1).max(160).optional(),
         mark: z.enum(MARKS),
+        color: color.optional(),
         role: z.enum(['regular', 'sport', 'english', 'college', 'routine']),
         hidden: z.boolean().optional(),
         archived: z.boolean().optional(),
@@ -133,6 +140,7 @@ const schema = z.object({
       replaces: z.string().optional(),
       hidden: z.boolean().optional(),
       mark: z.enum(MARKS).optional(),
+      color: color.optional(),
     }),
   ),
   sources: z.array(
@@ -146,66 +154,81 @@ const schema = z.object({
   ),
   settings: z
     .array(
-      z.object({
-        id: z.literal('ui'),
-        language: z.enum(['en', 'ru']),
-        mode: z.enum(['day', 'multi', 'month', 'week']),
-        count: z.number().int().min(1).max(14),
-        compactAllDay: z.boolean().optional(),
-        allDayHeight: z.number().int().min(24).max(65535).optional(),
-        sidebarWidth: z.number().int().min(176).max(360).optional(),
-        selectedTag: z.string().max(120).optional(),
-        savedTags: z.array(z.string().trim().min(1).max(120)).optional(),
-        savedFolders: z.array(z.string().trim().min(1).max(120)).optional(),
-        zoom: z
-          .number()
-          .int()
-          .refine((n) => HOUR_LEVELS.includes(n)),
-        layer: z.union([layer, z.literal(0)]),
-        names: z.tuple([
-          z.string().min(1).max(24),
-          z.string().min(1).max(24),
-          z.string().min(1).max(24),
-        ]),
-        onscreen: z.boolean(),
-        sidebar: z.boolean(),
-        drawer: z.boolean(),
-        showDone: z.boolean(),
-        arrange: z
-          .object({
-            by: z.enum(['list', 'tag', 'priority']),
-            list: z.string().optional(),
-            priority: z.string().optional(),
-            tag: z.string().optional(),
-            hideNotes: z.boolean().optional(),
-            flat: z.boolean().optional(),
-            overdue: z.boolean().optional(),
-          })
-          .optional(),
-        selectedList: z.string().optional(),
-        listView: view.optional(),
-        viewport: z
-          .object({
-            day: date,
-            recorded: date,
-            scroll: z.number().min(0),
-            left: z.number().min(0),
-            selected: z.string().max(640).optional(),
-          })
-          .optional(),
-        selectedFolder: z.string().max(120).optional(),
-        listViews: z.record(z.string().regex(/^(folder:|smart:|tag:).+/), view).optional(),
-        area: z.enum(['calendar', 'lists', 'countdowns', 'focus', 'planner']).optional(),
-        smart: z
-          .enum(['all', 'today', 'tomorrow', 'week', 'undated', 'overdue', 'completed', 'abandoned'])
-          .optional(),
-        collapsed: z.array(z.string()).optional(),
-        minGap: z.number().int().min(0).max(1440).optional(),
-        showCountdowns: z.boolean().optional(),
-        showMarkers: z.boolean().optional(),
-        timer: timerSchema.optional(),
-        recurrence: z.enum(['due', 'completion']).optional(),
-      }),
+      z
+        .object({
+          id: z.literal('ui'),
+          language: z.enum(['en', 'ru']),
+          workStart: time.optional(),
+          workEnd: time.optional(),
+          defaultDuration: z.number().int().min(5).max(240).optional(),
+          defaultListId: key.optional(),
+          defaultReminder: z
+            .number()
+            .int()
+            .refine((n) => [0, 5, 10, 15, 30, 60, 1440].includes(n))
+            .optional(),
+          remindersEnabled: z.boolean().optional(),
+          hourFormat: z.enum(['12', '24']).optional(),
+          weekStartsOn: z.union([z.literal(0), z.literal(1), z.literal(6)]).optional(),
+          showWeekends: z.boolean().optional(),
+          mode: z.enum(['day', 'multi', 'month', 'week']),
+          count: z.number().int().min(1).max(14),
+          compactAllDay: z.boolean().optional(),
+          allDayHeight: z.number().int().min(24).max(65535).optional(),
+          sidebarWidth: z.number().int().min(176).max(360).optional(),
+          selectedTag: z.string().max(120).optional(),
+          savedTags: z.array(z.string().trim().min(1).max(120)).optional(),
+          savedFolders: z.array(z.string().trim().min(1).max(120)).optional(),
+          zoom: z
+            .number()
+            .int()
+            .refine((n) => HOUR_LEVELS.includes(n)),
+          layer: z.union([layer, z.literal(0)]),
+          names: z.tuple([
+            z.string().min(1).max(24),
+            z.string().min(1).max(24),
+            z.string().min(1).max(24),
+          ]),
+          onscreen: z.boolean(),
+          sidebar: z.boolean(),
+          drawer: z.boolean(),
+          showDone: z.boolean(),
+          arrange: z
+            .object({
+              by: z.enum(['list', 'tag', 'priority']),
+              list: z.string().optional(),
+              priority: z.string().optional(),
+              tag: z.string().optional(),
+              hideNotes: z.boolean().optional(),
+              flat: z.boolean().optional(),
+              overdue: z.boolean().optional(),
+            })
+            .optional(),
+          selectedList: z.string().optional(),
+          listView: view.optional(),
+          viewport: z
+            .object({
+              day: date,
+              recorded: date,
+              scroll: z.number().min(0),
+              left: z.number().min(0),
+              selected: z.string().max(640).optional(),
+            })
+            .optional(),
+          selectedFolder: z.string().max(120).optional(),
+          listViews: z.record(z.string().regex(/^(folder:|smart:|tag:).+/), view).optional(),
+          area: z.enum(['calendar', 'lists', 'countdowns', 'focus', 'planner']).optional(),
+          smart: z
+            .enum(['all', 'today', 'tomorrow', 'week', 'undated', 'overdue', 'completed', 'abandoned'])
+            .optional(),
+          collapsed: z.array(z.string()).optional(),
+          minGap: z.number().int().min(0).max(1440).optional(),
+          showCountdowns: z.boolean().optional(),
+          showMarkers: z.boolean().optional(),
+          timer: timerSchema.optional(),
+          recurrence: z.enum(['due', 'completion']).optional(),
+        })
+        .refine((p) => (p.workStart ?? 9 * 60) < (p.workEnd ?? 18 * 60)),
     )
     .length(1),
 })
@@ -304,6 +327,8 @@ function metadata(c: Component, t: Task) {
   t.notes = [val(c, 'location'), val(c, 'description')].filter(Boolean).join('\n').slice(0, 100000)
   const kind = val(c, 'x-mellorin-kind').toLowerCase()
   if (kind === 'task' || kind === 'note' || kind === 'event') t.kind = kind
+  const tint = val(c, 'x-mellorin-color')
+  if (/^#[0-9A-Fa-f]{6}$/.test(tint)) t.color = tint
   const state = val(c, 'x-mellorin-status').toUpperCase() || val(c, 'status').toUpperCase()
   t.done = state === 'COMPLETED'
   if (state === 'ABANDONED') {
@@ -418,6 +443,7 @@ function exception(c: Component, t: Task) {
   }
   const own = c.hasProperty('x-mellorin-kind')
   if (next.title !== t.title) patch.title = next.title
+  if (own && next.color !== t.color) patch.color = next.color || ''
   if (next.duration !== t.duration) patch.duration = next.duration
   if (next.notes !== t.notes && (own || c.hasProperty('description') || c.hasProperty('location')))
     patch.notes = next.notes
@@ -682,6 +708,7 @@ export function exportIcs(s: Snapshot) {
       'SUMMARY:' + clean(row.title),
       'X-MELLORIN-KIND:' + row.kind.toUpperCase(),
     )
+    if (row.color) lines.push('X-MELLORIN-COLOR:' + row.color)
     if (row.notes) lines.push('DESCRIPTION:' + clean(row.notes))
     if (row.tags.length) lines.push('CATEGORIES:' + row.tags.map(clean).join(','))
     if (row.priority) lines.push('PRIORITY:' + [0, 9, 5, 1][row.priority])

@@ -35,6 +35,7 @@ export type Area = 'calendar' | 'lists' | 'countdowns' | 'focus' | 'planner'
 export type Smart =
   'all' | 'today' | 'tomorrow' | 'week' | 'undated' | 'overdue' | 'completed' | 'abandoned'
 export type List = {
+  color?: string
   id: string
   title: string
   provisionalTitle?: string
@@ -49,6 +50,7 @@ export type List = {
 }
 export type Check = { id: string; title: string; done: boolean }
 export type Fields = {
+  color?: string
   title: string
   notes: string
   list: string
@@ -94,6 +96,7 @@ export type Occurrence = Fields & {
 }
 export type Segment = { occ: Occurrence; date: Day; start: number; end: number; offset: number }
 export type Block = {
+  color?: string
   id: string
   title: string
   date: Day
@@ -125,6 +128,15 @@ export type CalendarPosition = {
 export type Prefs = {
   id: 'ui'
   language: 'ru' | 'en'
+  workStart?: number
+  workEnd?: number
+  defaultDuration?: number
+  defaultListId?: string
+  defaultReminder?: number
+  remindersEnabled?: boolean
+  hourFormat?: '12' | '24'
+  weekStartsOn?: 0 | 1 | 6
+  showWeekends?: boolean
   mode: Mode
   count: number
   zoom: number
@@ -222,12 +234,39 @@ export function monthAt(date: Day, offset: number) {
   d.setUTCMonth(d.getUTCMonth() + offset)
   return iso(d)
 }
-export const frame = (anchor: Day, mode: Mode, n: number) =>
-  mode === 'month'
-    ? range(monday(monthAt(anchor, 0)), 42)
-    : mode === 'week'
-      ? range(monday(anchor), 7)
-      : range(anchor, mode === 'multi' ? clamp(n, 1, 14) : 1)
+export const weekStart = (d: Day, first: 0 | 1 | 6 = 1) => sumDays(d, -((weekday(d) + 8 - first) % 7))
+export function weekNumber(day: Day) {
+  const thursday = sumDays(monday(day), 3)
+  return 1 + Math.floor(distance(monday(thursday.slice(0, 4) + '-01-04'), thursday) / 7)
+}
+export function frame(
+  anchor: Day,
+  mode: Mode,
+  n: number,
+  prefs?: Pick<Prefs, 'weekStartsOn' | 'showWeekends'>,
+) {
+  if (mode === 'month') return range(weekStart(monthAt(anchor, 0), prefs?.weekStartsOn), 42)
+  if (mode === 'week') {
+    const dates = range(weekStart(anchor, prefs?.weekStartsOn), 7)
+    return prefs?.showWeekends === false ? dates.filter((d) => weekday(d) < 5) : dates
+  }
+  return range(anchor, mode === 'multi' ? clamp(n, 1, 14) : 1)
+}
+export function displayTime(minute: number, format: Prefs['hourFormat'] = '24', brief = false) {
+  const raw = clock(minute)
+  const hours = Number(raw.slice(0, 2))
+  const suffix = brief && raw.endsWith(':00') ? '' : raw.slice(2)
+  return format === '12'
+    ? (hours % 12 || 12) + suffix + (hours >= 12 ? ' PM' : ' AM')
+    : brief
+      ? hours + suffix
+      : raw
+}
+export function newReminder(p: Partial<Prefs>) {
+  return p.remindersEnabled !== false && p.defaultReminder !== undefined
+    ? { reminder: true, remindBefore: p.defaultReminder }
+    : {}
+}
 export function newTask(
   list: string,
   date: Day | null = null,
@@ -276,6 +315,7 @@ export const keyFor = (task: Task, date: Day | null) => task.id + (task.rule && 
 export function occurrence(task: Task, original: Day | null = task.date): Occurrence {
   const {
     id,
+    color,
     title,
     notes,
     list,
@@ -300,6 +340,7 @@ export function occurrence(task: Task, original: Day | null = task.date): Occurr
   } = task
   return {
     id,
+    color,
     title,
     notes,
     list,
@@ -336,6 +377,7 @@ export function occurrence(task: Task, original: Day | null = task.date): Occurr
         }
       : {}),
     ...(original && task.skip[original]?.section === '' ? { section: undefined } : {}),
+    ...(original && task.skip[original]?.color === '' ? { color: undefined } : {}),
     ...(original && task.skip[original]?.parent === '' ? { parent: undefined } : {}),
   }
 }
@@ -655,6 +697,7 @@ export function editTasks(data: Snapshot, edits: Edit[], scope: Scope = 'one'): 
         fields.parent = patch.parent || ''
       if (patch && ('section' in patch || (patch.list && patch.list !== t.list)))
         fields.section = patch.section || ''
+      if (patch && 'color' in patch) fields.color = patch.color || ''
       tasks[i] = {
         ...t,
         skip: {
@@ -724,7 +767,11 @@ export function editTasks(data: Snapshot, edits: Edit[], scope: Scope = 'one'): 
         if (split && d < original) continue
         const shifted = sumDays(d, delta)
         if (frozen(p, d)) {
-          if (!changeRule) skip[shifted] = closedCopy(t, d)
+          if (!changeRule) {
+            const copy = closedCopy(t, d)
+            if (!copy.color && (t.color || patch.color)) copy.color = ''
+            skip[shifted] = copy
+          }
           continue
         }
         if (!p) {
@@ -770,6 +817,7 @@ export function difference(before: Occurrence, after: Fields): Patch {
   const patch: Patch = {}
   for (const k of [
     'title',
+    'color',
     'list',
     'kind',
     'layer',

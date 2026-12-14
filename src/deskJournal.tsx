@@ -10,7 +10,7 @@ type Part = Base & { day: Day }
 const foods = ['breakfast', 'lunch', 'dinner'] as const
 type Meal = (typeof foods)[number]
 function Sleep({ data, actions, day }: Part) {
-  const { t, format, ru } = useText()
+  const { t, format, ru, time } = useText()
   const [date, setDate] = useState(day)
   const [error, setError] = useState('')
   const rows = useMemo(() => sleepWeek(data, date), [data.tasks, data.journal, date])
@@ -56,7 +56,7 @@ function Sleep({ data, actions, day }: Part) {
       </div>
       {prefs.sleepGoal && (
         <small>
-          {t('Goal', 'Цель')} · {clock(prefs.sleepGoal.bed)}–{clock(prefs.sleepGoal.wake)}
+          {t('Goal', 'Цель')} · {time(prefs.sleepGoal.bed)}–{time(prefs.sleepGoal.wake)}
         </small>
       )}
       <div className="desk-sleep-header">
@@ -117,12 +117,12 @@ function Sleep({ data, actions, day }: Part) {
           <strong>{duration(current.total)}</strong>
           {current.bed !== undefined && current.wake !== undefined && (
             <small>
-              {t('Bedtime', 'Отбой')} · {clock(current.bed)} · {t('Wake-up', 'Подъём')} ·{' '}
-              {clock(current.wake)}
+              {t('Bedtime', 'Отбой')} · {time(current.bed)} · {t('Wake-up', 'Подъём')} ·{' '}
+              {time(current.wake)}
             </small>
           )}
           {(current.spans.length > 1 || current.bed === undefined) && (
-            <small>{current.spans.map(([a, b]) => clock(a) + '–' + clock(b)).join(' · ')}</small>
+            <small>{current.spans.map(([a, b]) => time(a) + '–' + time(b)).join(' · ')}</small>
           )}
         </>
       ) : (
@@ -139,7 +139,7 @@ function Sleep({ data, actions, day }: Part) {
           <br />
           {t('Average', 'В среднем')} · {duration(summary.mean)}{' '}
           {summary.bed != null && summary.wake != null
-            ? ' · ' + clock(summary.bed) + '–' + clock(summary.wake)
+            ? ' · ' + time(summary.bed) + '–' + time(summary.wake)
             : ''}
         </small>
       )}

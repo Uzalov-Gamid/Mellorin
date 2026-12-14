@@ -63,7 +63,7 @@ input[type='checkbox'] {
   flex-shrink: 0;
   min-height: 0;
   margin: 0;
-  accent-color: var(--accent);
+  accent-color: var(--action);
 }
 input[type='date'],
 input[type='time'] {
@@ -248,7 +248,7 @@ hr {
 }
 .primary {
   color: var(--accent-label);
-  background: var(--accent);
+  background: var(--action);
   box-shadow:
     0 1px 2px #00000022,
     inset 0 1px 0 #ffffff17;
@@ -268,7 +268,7 @@ hr {
   color: var(--muted);
 }
 .danger {
-  background: var(--accent);
+  background: var(--action);
   color: var(--paper);
 }
 .text-button {
@@ -529,7 +529,7 @@ main {
 }
 .mini-days button.today > span {
   color: var(--accent-label);
-  background: var(--accent);
+  background: var(--action);
   font-weight: 600;
 }
 .mobile-close,
@@ -1241,7 +1241,7 @@ details select {
   gap: 14px;
   padding: 9px 16px;
   justify-content: center;
-  background: var(--accent);
+  background: var(--action);
   color: var(--accent-label);
   font-size: 13px;
 }

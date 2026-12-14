@@ -2,6 +2,7 @@ import {
   type Day,
   type Task,
   type Fields,
+  type Prefs,
   type Check,
   type Occurrence,
   type List,
@@ -10,6 +11,9 @@ import {
   sumDays,
   distance,
   newTask,
+  newReminder,
+  nextHour,
+  today,
   occurrence,
   id,
   duration,
@@ -118,7 +122,9 @@ export function asFields(o: Occurrence) {
   return fields
 }
 export function emptyContent(f: Fields) {
-  return !f.title.trim() && !f.notes.trim() && !f.tags.length && !f.checks.length && !f.priority
+  return (
+    !f.title.trim() && !f.notes.trim() && !f.tags.length && !f.checks.length && !f.priority && !f.color
+  )
 }
 export function copyChecks(checks: Check[]): Check[] {
   return checks.map((c) => ({ id: id(), title: c.title, done: false }))
@@ -128,6 +134,7 @@ export function createTemplate(name: string, fields: Fields): Task {
   return {
     ...newTask(source.list),
     templateName: name.trim(),
+    color: source.color,
     title: source.title.trim(),
     kind: source.kind,
     priority: source.priority,
@@ -140,11 +147,27 @@ export function applyTemplate(fields: Fields, template: Task): Fields {
   return {
     ...fields,
     title: template.title,
+    color: template.color || fields.color,
     notes: template.notes,
     priority: template.priority,
     kind: template.kind,
     tags: [...template.tags],
     checks: copyChecks(template.checks),
+  }
+}
+export function timedFields(fields: Fields, prefs: Partial<Prefs>, template?: Task) {
+  // Content-only templates and undated tasks store newTask's placeholder of 60 minutes.
+  const saved =
+    template && (template.start != null || template.duration !== 60) ? template.duration : undefined
+  const minutes =
+    fields.duration > 0 && fields.duration !== 60 && fields.duration < 1440
+      ? fields.duration
+      : (prefs.defaultDuration ?? 60)
+  return {
+    date: fields.date || today(),
+    start: fields.start ?? nextHour(),
+    duration: saved ?? minutes,
+    ...(fields.kind !== 'note' && !fields.reminder ? newReminder(prefs) : {}),
   }
 }
 export function duplicateTask(fields: Fields): Task {

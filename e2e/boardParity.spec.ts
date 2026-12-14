@@ -325,7 +325,7 @@ test('sidebar resizing clamps, cancels and persists with desktop keyboard or mou
   await p.reload()
   await expect(side).toHaveCSS('width', '280px')
   await grip.dblclick()
-  await expect(side).toHaveCSS('width', '241px')
+  await expect(side).toHaveCSS('width', '328px')
   await p.setViewportSize({ width: 830, height: 760 })
   await button(p, 'Toggle sidebar').click()
   await expect(side).toHaveCSS('width', '260px')

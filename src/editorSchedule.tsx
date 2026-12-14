@@ -1,5 +1,16 @@
-import { useState, useRef, useEffect, type KeyboardEvent } from 'react'
-import { Bell, CalendarDays, ChevronLeft, ChevronRight, Clock3, Repeat2, X } from 'lucide-react'
+import { useState, useRef, useEffect, type KeyboardEvent, type ReactNode } from 'react'
+import {
+  Bell,
+  CalendarDays,
+  ChevronLeft,
+  ChevronRight,
+  Clock3,
+  Flag,
+  Plus,
+  Repeat2,
+  Sun,
+  X,
+} from 'lucide-react'
 import {
   type Fields,
   type Day,
@@ -9,10 +20,9 @@ import {
   today,
   sumDays,
   range,
-  nextHour,
   mins,
   monthAt,
-  monday,
+  weekStart,
   pad,
 } from './model'
 import { IconButton, capital, useText } from './ui'
@@ -27,6 +37,7 @@ import {
   reminderSteps,
   repeated,
   spanDuration,
+  timedFields,
   toggleWeekday,
   units,
   WEEKDAYS,
@@ -42,7 +53,7 @@ function MonthPicker({ value, min = minDay, max = maxDay, choose, close }: DateI
   const [cursor, setCursor] = useState(value)
   const dayRef = useRef<HTMLButtonElement>(null)
   const month = monthAt(cursor, 0)
-  const dates = range(monday(month), 42)
+  const dates = range(weekStart(month, useText().prefs.weekStartsOn), 42)
   function move(delta: number) {
     const target = monthAt(month, delta)
     setCursor(target < min ? min : target > max ? max : target)
@@ -194,12 +205,25 @@ function Recurrence({
   )[freq]
   return (
     <>
-      <div className="field-pair">
+      <div
+        className="field-pair editor-repeat editor-option"
+        data-active={!!rule}
+        title={
+          t('Repeat', 'Повтор') +
+          ' · ' +
+          (repeatChoices[presets.indexOf(choice)] || t('Imported rule', 'Правило из файла'))
+        }
+      >
         <label htmlFor="repeat">
-          <Repeat2 />
-          {t('Repeat', 'Повтор')}
+          <Repeat2 aria-hidden="true" />
+          <span>{t('Repeat', 'Повтор')}</span>
         </label>
-        <select id="repeat" value={choice} onChange={(e) => setRule(e.target.value)}>
+        <select
+          id="repeat"
+          aria-label={t('Repeat', 'Повтор')}
+          value={choice}
+          onChange={(e) => setRule(e.target.value)}
+        >
           {presets.map((v, i) => (
             <option key={v} value={v}>
               {repeatChoices[i]}
@@ -320,10 +344,18 @@ function Alert({ fields, patch, canNotify }: { fields: Fields; patch: Change; ca
   }
   return (
     <>
-      <label className="field-pair">
-        <span>
+      <label
+        className="field-pair editor-reminder editor-option"
+        data-active={fields.reminder}
+        title={
+          t('Reminder', 'Напоминание') +
+          (fields.reminder
+            ? ' · ' + (labels[reminderSteps.indexOf(minutes)] || minutes + t(' min', ' мин'))
+            : '')
+        }
+      >
+        <span aria-hidden="true">
           <Bell />
-          {t('Reminder', 'Напоминание')}
         </span>
         <select
           aria-label={t('Reminder', 'Напоминание')}
@@ -405,7 +437,15 @@ export function EditorSchedule({
   setRule,
   basis,
   canNotify,
+  leading,
+  entry,
+  actions,
+  children,
 }: {
+  leading: ReactNode
+  entry: ReactNode
+  actions: ReactNode
+  children: ReactNode
   fields: Fields
   patch: Change
   rule: string
@@ -413,9 +453,13 @@ export function EditorSchedule({
   basis: Fields['repeatFrom']
   canNotify: boolean
 }) {
-  const { t, when } = useText()
+  const { t, when, prefs, time } = useText()
+  const [expanded, setExpanded] = useState(false)
+  const panel = useRef<HTMLDivElement>(null)
+  const toggle = useRef<HTMLButtonElement>(null)
   const [picker, setPicker] = useState<Picker | null>(null)
-  const [rangeEnd, showEnd] = useState(!!daySpan(fields))
+  const span = daySpan(fields)
+  const [rangeEnd, showEnd] = useState(!!span)
   const [invalidEnd, setInvalidEnd] = useState<Day | null>(null)
   const endInput = useRef<HTMLInputElement>(null)
   const problem = invalidEnd
@@ -431,10 +475,38 @@ export function EditorSchedule({
   const { date, start } = fields
   const timed = date !== null && start !== null
   const last = endDate(fields)
+  const canEnd = !timed || fields.duration > 0
+  const hasEndDate = rangeEnd || span > 0
   const selected = !date ? 'none' : timed ? 'time' : 'day'
   function close() {
     setPicker(null)
-    origin.current?.focus({ preventScroll: true })
+    if (origin.current?.isConnected) origin.current.focus({ preventScroll: true })
+    else toggle.current?.focus()
+  }
+  function expand(target: 'date' | 'time' | 'pick' | 'end') {
+    setExpanded(true)
+    if (target === 'pick') {
+      origin.current = toggle.current
+      setPicker('date')
+    } else {
+      requestAnimationFrame(() => {
+        const selector =
+          target === 'date' ? '#task-date' : target === 'end' ? '#task-end-date' : 'input[type="time"]'
+        const field = panel.current?.querySelector<HTMLInputElement>(selector)
+        if (field) field.focus()
+        else panel.current?.querySelector<HTMLButtonElement>('button.on')?.focus()
+      })
+    }
+  }
+  function collapse() {
+    const invalid = panel.current?.querySelector<HTMLInputElement>('input:invalid, select:invalid')
+    if (invalid) {
+      invalid.reportValidity()
+      return
+    }
+    setPicker(null)
+    setExpanded(false)
+    toggle.current?.focus()
   }
   function trigger(target: Picker, label: string) {
     return (
@@ -467,12 +539,7 @@ export function EditorSchedule({
       setRule('')
     } else if (mode === 'day') {
       patch({ date: date || today(), start: null, duration: Math.min(fields.duration || 60, 1440) })
-    } else
-      patch({
-        date: date || today(),
-        start: start ?? nextHour(),
-        duration: fields.duration >= 1440 ? 60 : fields.duration,
-      })
+    } else patch(timedFields(fields, prefs))
   }
   function chooseDay(d: Day, ending = false, fromPicker = false) {
     if (ending) {
@@ -490,250 +557,423 @@ export function EditorSchedule({
     setInvalidEnd(null)
     setPicker(null)
     showEnd(false)
-    patch({ duration: point ? 0 : 60 })
+    patch({ duration: point ? 0 : (prefs.defaultDuration ?? 60) })
   }
   function setTime(v: number, end = false) {
-    patch(end ? { duration: editedEnd(fields, v) } : { start: v })
+    const change = end ? { duration: editedEnd(fields, v) } : { start: v }
+    if (!expanded && !span && daySpan({ ...fields, ...change })) expand('end')
+    patch(change)
     setInvalidEnd(null)
     if (picker) close()
   }
-  return (
-    <div
-      className="editor-schedule editor-stack"
-      onKeyDown={(e) => {
-        if (picker && e.key === 'Escape') {
-          e.preventDefault()
-          e.stopPropagation()
-          close()
+
+  const priorities = [t('None', 'Нет'), t('Low', 'Низкий'), t('Medium', 'Средний'), t('High', 'Высокий')]
+  const schedule = t('Schedule', 'Когда')
+  const compactToggle = !date && !expanded ? t('Pick date', 'Выбрать дату') : schedule
+  const summary = date
+    ? when(date) +
+      (timed ? ' · ' + time(start) + (fields.duration ? '–' + time(start + fields.duration) : '') : '') +
+      (span && last ? ' · ' + when(last) : '')
+    : t('No date', 'Без даты')
+  const dateField = date && (
+    <input
+      id="task-date"
+      type="date"
+      aria-label={t('Date', 'Дата')}
+      min={minDay}
+      max={maxDay}
+      required
+      value={date}
+      onChange={(e) => {
+        if (validDay(e.target.value)) {
+          patch({ date: e.target.value })
+          setInvalidEnd(null)
         }
       }}
-    >
-      <div className="field-pair">
-        <span>
-          <Clock3 />
-          {t('Schedule', 'Когда')}
-        </span>
-        <div className="segmented">
-          {fields.kind !== 'event' && (
-            <button
-              type="button"
-              className={selected === 'none' ? 'on' : ''}
-              aria-pressed={selected === 'none'}
-              onClick={() => changeMode('none')}
-            >
-              {t('No date', 'Без даты')}
-            </button>
-          )}
-          <button
-            type="button"
-            className={selected === 'day' ? 'on' : ''}
-            aria-pressed={selected === 'day'}
-            onClick={() => changeMode('day')}
-          >
-            {t('All day', 'Весь день')}
-          </button>
-          <button
-            type="button"
-            className={selected === 'time' ? 'on' : ''}
-            aria-pressed={selected === 'time'}
-            onClick={() => changeMode('time')}
-          >
-            {t('Set time', 'Ко времени')}
-          </button>
-        </div>
-      </div>
-      <div className="field-pair">
-        <label htmlFor="task-date">
+    />
+  )
+  const startField = timed && (
+    <input
+      aria-label={t('Start', 'Начало')}
+      type="time"
+      required
+      value={clock(start)}
+      onChange={(e) => {
+        if (e.target.value) setTime(mins(e.target.value))
+      }}
+    />
+  )
+  const endField = timed && fields.duration > 0 && (
+    <input
+      aria-label={t('End', 'Конец')}
+      type="time"
+      required
+      value={clock(start + fields.duration)}
+      onChange={(e) => {
+        if (e.target.value) setTime(mins(e.target.value), true)
+        else if (!e.target.validity.badInput) setPoint(true)
+      }}
+    />
+  )
+  return (
+    <>
+      <div className="editor-task-head">
+        {leading}
+        <button
+          type="button"
+          className="editor-open-schedule"
+          ref={toggle}
+          title={compactToggle + ' · ' + summary}
+          aria-label={compactToggle}
+          aria-description={summary}
+          aria-expanded={expanded}
+          aria-controls="entry-schedule"
+          onKeyDown={(e) => {
+            if (e.key === 'Escape' && expanded && !e.nativeEvent.isComposing) {
+              e.preventDefault()
+              e.stopPropagation()
+              collapse()
+            }
+          }}
+          onClick={() => {
+            if (expanded) collapse()
+            else expand(date ? 'date' : 'pick')
+          }}
+        >
           <CalendarDays />
-          {t('Date', 'Дата')}
-        </label>
-        <div className="control-row">
-          {date && (
-            <div className="editor-field">
-              <input
-                id="task-date"
-                type="date"
-                aria-label={t('Date', 'Дата')}
-                min={minDay}
-                max={maxDay}
-                required
-                value={date}
-                onChange={(e) => {
-                  if (validDay(e.target.value)) {
-                    patch({ date: e.target.value })
-                    setInvalidEnd(null)
-                  }
-                }}
-              />
-              {trigger('date', t('Choose date', 'Выбрать дату'))}
-            </div>
-          )}
-          {!date && (
-            <button
-              type="button"
-              className="text-button editor-pick-day"
-              aria-expanded={picker === 'date'}
-              onClick={(e) => {
-                origin.current = e.currentTarget
-                setPicker(picker === 'date' ? null : 'date')
-              }}
-            >
-              {t('Pick date', 'Выбрать дату')}
-            </button>
-          )}
-          {date !== today() && (
-            <button type="button" className="text-button" onClick={() => chooseDay(today())}>
-              {when(today())}
-            </button>
-          )}
-          {date !== sumDays(today(), 1) && (
-            <button type="button" className="text-button" onClick={() => chooseDay(sumDays(today(), 1))}>
-              {when(sumDays(today(), 1))}
-            </button>
-          )}
-        </div>
-      </div>
-      {picker === 'date' && (
-        <MonthPicker value={date || today()} choose={(d) => chooseDay(d, false, true)} close={close} />
-      )}
-      {timed && (
-        <div className="field-pair">
-          <span>{t('Time', 'Время')}</span>
-          <div className="control-row">
-            <div className="editor-field">
-              <input
-                aria-label={t('Start', 'Начало')}
-                type="time"
-                required
-                value={clock(start)}
-                onChange={(e) => {
-                  if (e.target.value) setTime(mins(e.target.value))
-                }}
-              />
-              {trigger('start', t('Choose start time', 'Выбрать начало'))}
-            </div>
-            {fields.duration > 0 && (
-              <>
-                <span>–</span>
-                <div className="editor-field">
-                  <input
-                    aria-label={t('End', 'Конец')}
-                    type="time"
-                    required
-                    value={clock(start + fields.duration)}
-                    onChange={(e) => {
-                      if (e.target.value) setTime(mins(e.target.value), true)
-                      else if (!e.target.validity.badInput) setPoint(true)
+          {expanded && <span className="ellipsis">{summary}</span>}
+        </button>
+        {!expanded && (
+          <div className="editor-quick-date">
+            {dateField || (
+              <button
+                className="editor-unset-date"
+                type="button"
+                aria-pressed="true"
+                onClick={() => expand('pick')}
+              >
+                {t('No date', 'Без даты')}
+              </button>
+            )}
+            {timed ? (
+              <div className="editor-quick-time">
+                {startField}
+                {endField ? (
+                  <>
+                    <span>–</span>
+                    {endField}
+                  </>
+                ) : (
+                  <IconButton
+                    label={t('Add end time', 'Указать окончание')}
+                    onClick={() => {
+                      setPoint(false)
+                      expand('time')
                     }}
-                  />
-                  {trigger('end', t('Choose end time', 'Выбрать конец'))}
+                  >
+                    <Plus />
+                  </IconButton>
+                )}
+              </div>
+            ) : (
+              <>
+                {!date && (
+                  <IconButton
+                    label={t('All day', 'Весь день')}
+                    onClick={() => {
+                      changeMode('day')
+                      expand('date')
+                    }}
+                  >
+                    <Sun />
+                  </IconButton>
+                )}
+                <IconButton
+                  label={t('Set time', 'Ко времени')}
+                  onClick={() => {
+                    changeMode('time')
+                    expand('time')
+                  }}
+                >
+                  <Clock3 />
+                </IconButton>
+              </>
+            )}
+            {span > 0 && (
+              <button
+                type="button"
+                className="editor-span"
+                title={last || undefined}
+                onClick={() => expand('end')}
+              >
+                +{span}
+              </button>
+            )}
+          </div>
+        )}
+        {fields.kind !== 'note' && (
+          <label
+            className="editor-option editor-priority"
+            data-priority={fields.priority}
+            title={t('Priority', 'Приоритет') + ' · ' + priorities[fields.priority]}
+          >
+            <Flag aria-hidden="true" fill={fields.priority ? 'currentColor' : 'none'} />
+            <select
+              aria-label={t('Priority', 'Приоритет')}
+              value={fields.priority}
+              onChange={(e) => patch({ priority: Number(e.target.value) })}
+            >
+              {priorities.map((text, i) => (
+                <option key={i} value={i}>
+                  {text}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+      </div>
+      <div className="dialog-content">
+        {entry}
+        <div
+          className={expanded ? 'editor-schedule editor-stack' : 'editor-quick-actions'}
+          id="entry-schedule"
+          ref={panel}
+          onInvalidCapture={() => setExpanded(true)}
+          onKeyDown={(e) => {
+            if (e.key !== 'Escape' || !expanded || e.nativeEvent.isComposing) return
+            e.preventDefault()
+            e.stopPropagation()
+            if (picker) close()
+            else collapse()
+          }}
+        >
+          {expanded && (
+            <>
+              <div className="field-pair">
+                <span>{t('Schedule', 'Когда')}</span>
+                <div className="segmented">
+                  {fields.kind !== 'event' && (
+                    <button
+                      type="button"
+                      className={selected === 'none' ? 'on' : ''}
+                      aria-pressed={selected === 'none'}
+                      onClick={() => changeMode('none')}
+                    >
+                      {t('No date', 'Без даты')}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className={selected === 'day' ? 'on' : ''}
+                    aria-pressed={selected === 'day'}
+                    onClick={() => changeMode('day')}
+                  >
+                    {t('All day', 'Весь день')}
+                  </button>
+                  <button
+                    type="button"
+                    className={selected === 'time' ? 'on' : ''}
+                    aria-pressed={selected === 'time'}
+                    onClick={() => changeMode('time')}
+                  >
+                    {t('Set time', 'Ко времени')}
+                  </button>
                 </div>
-                <small>
-                  {daySpan(fields) === 1
-                    ? t('Next day', 'След. день')
-                    : daySpan(fields) > 1
-                      ? '+' + daySpan(fields) + t(' d', ' дн.')
-                      : fields.duration + t(' min', ' мин')}
-                </small>
+              </div>
+              <div className="field-pair">
+                {date ? (
+                  <label htmlFor="task-date">{t('Date', 'Дата')}</label>
+                ) : (
+                  <span>{t('Date', 'Дата')}</span>
+                )}
+                <div className="control-row">
+                  {date && (
+                    <div className="editor-field">
+                      {dateField}
+                      {trigger('date', t('Choose date', 'Выбрать дату'))}
+                    </div>
+                  )}
+                  {!date && (
+                    <button
+                      type="button"
+                      className="text-button editor-pick-day"
+                      aria-expanded={picker === 'date'}
+                      onClick={(e) => {
+                        origin.current = e.currentTarget
+                        setPicker(picker === 'date' ? null : 'date')
+                      }}
+                    >
+                      {t('Pick date', 'Выбрать дату')}
+                    </button>
+                  )}
+                  {date !== today() && (
+                    <button type="button" className="text-button" onClick={() => chooseDay(today())}>
+                      {when(today())}
+                    </button>
+                  )}
+                  {date !== sumDays(today(), 1) && (
+                    <button
+                      type="button"
+                      className="text-button"
+                      onClick={() => chooseDay(sumDays(today(), 1))}
+                    >
+                      {when(sumDays(today(), 1))}
+                    </button>
+                  )}
+                </div>
+              </div>
+              {picker === 'date' && (
+                <MonthPicker
+                  value={date || today()}
+                  choose={(d) => chooseDay(d, false, true)}
+                  close={close}
+                />
+              )}
+              {timed && (
+                <div className="field-pair">
+                  <span>{t('Time', 'Время')}</span>
+                  <div className="control-row">
+                    <div className="editor-field">
+                      {startField}
+                      {trigger('start', t('Choose start time', 'Выбрать начало'))}
+                    </div>
+                    {fields.duration > 0 && (
+                      <>
+                        <span>–</span>
+                        <div className="editor-field">
+                          {endField}
+                          {trigger('end', t('Choose end time', 'Выбрать конец'))}
+                        </div>
+                        <small>
+                          {span === 1
+                            ? t('Next day', 'След. день')
+                            : span > 1
+                              ? '+' + span + t(' d', ' дн.')
+                              : fields.duration + t(' min', ' мин')}
+                        </small>
+                      </>
+                    )}
+                  </div>
+                </div>
+              )}
+              {timed && (picker === 'start' || picker === 'end') && (
+                <TimePicker
+                  key={picker}
+                  value={start + (picker === 'end' ? fields.duration : 0)}
+                  choose={(v) => setTime(v, picker === 'end')}
+                  close={close}
+                />
+              )}
+              {date && last && (timed || !hasEndDate) && (
+                <div className="editor-indent editor-time-actions">
+                  {timed && (
+                    <button
+                      type="button"
+                      className="text-button point-toggle"
+                      onClick={() => setPoint(fields.duration !== 0)}
+                    >
+                      {fields.duration
+                        ? t('No end time', 'Без времени окончания')
+                        : t('Add end time', 'Указать окончание')}
+                    </button>
+                  )}
+                  {canEnd && !hasEndDate && (
+                    <button
+                      type="button"
+                      className="text-button editor-add-end"
+                      onClick={() => showEnd(true)}
+                    >
+                      {t('Add end date', 'Добавить дату окончания')}
+                    </button>
+                  )}
+                </div>
+              )}
+            </>
+          )}
+          {date && last && canEnd && (
+            <>
+              {hasEndDate && (
+                <div className="field-pair">
+                  <label htmlFor="task-end-date">{t('End date', 'Дата окончания')}</label>
+                  <div className="control-row">
+                    <div className="editor-field">
+                      <input
+                        id="task-end-date"
+                        type="date"
+                        required
+                        min={date}
+                        max={maxDay}
+                        value={invalidEnd ?? last}
+                        ref={endInput}
+                        aria-invalid={invalidEnd !== null}
+                        aria-describedby={invalidEnd !== null ? 'end-date-problem' : undefined}
+                        onChange={(e) => chooseDay(e.target.value, true)}
+                      />
+                      {trigger('endDate', t('Choose end date', 'Выбрать дату окончания'))}
+                    </div>
+                    <button
+                      type="button"
+                      className="text-button"
+                      onClick={() => {
+                        showEnd(false)
+                        setPicker(null)
+                        setInvalidEnd(null)
+                        patch({
+                          duration: timed ? Math.min(fields.duration, Math.max(1, 1439 - start)) : 60,
+                        })
+                      }}
+                    >
+                      {timed && start === 1439
+                        ? t('End at midnight', 'До полуночи')
+                        : t('One day', 'Один день')}
+                    </button>
+                  </div>
+                </div>
+              )}
+              {picker === 'endDate' && (
+                <MonthPicker
+                  min={date}
+                  value={last}
+                  choose={(d) => chooseDay(d, true, true)}
+                  close={close}
+                />
+              )}
+              {problem && (
+                <p id="end-date-problem" className="error" role="alert">
+                  {problem}
+                </p>
+              )}
+            </>
+          )}
+          {expanded && !date && (
+            <p className="hint">
+              {t(
+                'This entry stays in its list. Drag it to the calendar later.',
+                'Запись останется в списке. Позже её можно перетащить в календарь.',
+              )}
+            </p>
+          )}
+          <div className="editor-plan-options" onChange={() => setExpanded(true)}>
+            {date && fields.kind !== 'note' && (
+              <>
+                <Recurrence
+                  fields={fields}
+                  patch={patch}
+                  rule={rule}
+                  setRule={(value) => {
+                    setRule(value)
+                    setExpanded(true)
+                  }}
+                  basis={basis}
+                />
+                <Alert fields={fields} patch={patch} canNotify={canNotify} />
               </>
             )}
           </div>
-          <button
-            type="button"
-            className="text-button point-toggle"
-            onClick={() => setPoint(fields.duration !== 0)}
-          >
-            {fields.duration
-              ? t('No end time', 'Без времени окончания')
-              : t('Add end time', 'Указать окончание')}
-          </button>
+          {actions}
         </div>
-      )}
-      {timed && (picker === 'start' || picker === 'end') && (
-        <TimePicker
-          key={picker}
-          value={start + (picker === 'end' ? fields.duration : 0)}
-          choose={(v) => setTime(v, picker === 'end')}
-          close={close}
-        />
-      )}
-      {date && last && (!timed || fields.duration > 0) && (
-        <>
-          {rangeEnd || daySpan(fields) > 0 ? (
-            <div className="field-pair">
-              <label htmlFor="task-end-date">{t('End date', 'Дата окончания')}</label>
-              <div className="control-row">
-                <div className="editor-field">
-                  <input
-                    id="task-end-date"
-                    type="date"
-                    required
-                    min={date}
-                    max={maxDay}
-                    value={invalidEnd ?? last}
-                    ref={endInput}
-                    aria-invalid={invalidEnd !== null}
-                    aria-describedby={invalidEnd !== null ? 'end-date-problem' : undefined}
-                    onChange={(e) => chooseDay(e.target.value, true)}
-                  />
-                  {trigger('endDate', t('Choose end date', 'Выбрать дату окончания'))}
-                </div>
-                <button
-                  type="button"
-                  className="text-button"
-                  onClick={() => {
-                    showEnd(false)
-                    setPicker(null)
-                    setInvalidEnd(null)
-                    patch({
-                      duration: timed ? Math.min(fields.duration, Math.max(1, 1439 - start)) : 60,
-                    })
-                  }}
-                >
-                  {timed && start === 1439
-                    ? t('End at midnight', 'До полуночи')
-                    : t('One day', 'Один день')}
-                </button>
-              </div>
-            </div>
-          ) : (
-            <button
-              type="button"
-              className="text-button editor-indent editor-add-end"
-              onClick={() => showEnd(true)}
-            >
-              {t('Add end date', 'Добавить дату окончания')}
-            </button>
-          )}
-          {picker === 'endDate' && (
-            <MonthPicker
-              min={date}
-              value={last}
-              choose={(d) => chooseDay(d, true, true)}
-              close={close}
-            />
-          )}
-          {problem && (
-            <p id="end-date-problem" className="error" role="alert">
-              {problem}
-            </p>
-          )}
-        </>
-      )}
-      {!date && (
-        <p className="hint">
-          {t(
-            'This entry stays in its list. Drag it to the calendar later.',
-            'Запись останется в списке. Позже её можно перетащить в календарь.',
-          )}
-        </p>
-      )}
-      {date && fields.kind !== 'note' && (
-        <>
-          <Recurrence fields={fields} patch={patch} rule={rule} setRule={setRule} basis={basis} />
-          <Alert fields={fields} patch={patch} canNotify={canNotify} />
-        </>
-      )}
-    </div>
+        {children}
+      </div>
+    </>
   )
 }

@@ -100,10 +100,18 @@ test('retains the folder, board layout, empty sections, custom order, input and 
   await expect(p.locator('.time-unscheduled')).toContainText('Outline')
   await btn(p, 'Board').click()
   await expect(field(p, 'Add to Review')).toHaveValue('Unsaved text')
-  await card(p, 'Draft').dragTo(
-    p.locator('.list-group').filter({ hasText: 'Later' }).locator('.column-heading'),
-  )
-  await expect(p.locator('.list-group').filter({ hasText: 'Later' })).toContainText('Draft')
+  const later = p.getByRole('region', { name: 'Later', exact: true })
+  const destination = later.locator('.column-heading')
+  // Reveal both columns before pointerdown. Scrolling mid-drag can move the
+  // Review text area under the pointer before Chrome starts the drag.
+  await destination.scrollIntoViewIfNeeded()
+  await expect(card(p, 'Draft')).toBeInViewport({ ratio: 1 })
+  await card(p, 'Draft').dragTo(destination)
+  await expect(later.locator('.card-line')).toHaveText(['Draft'])
+  await expect(p.getByRole('region', { name: 'Active', exact: true }).locator('.card-line')).toHaveText([
+    'Outline',
+  ])
+  await expect(field(p, 'Add to Review')).toHaveValue('Unsaved text')
   await btn(p, 'Group and sort').click()
   await dlg(p).getByRole('combobox', { name: 'Column width' }).selectOption({ label: 'Wide' })
   await field(dlg(p), 'Show input box').uncheck()
