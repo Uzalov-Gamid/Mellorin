@@ -1,5 +1,6 @@
 import { ArrowLeft, Maximize, Minimize, PanelLeft, Redo2, Search, Undo2 } from 'lucide-react'
 import type { Day } from './model'
+import { windowDragRegion } from './windowChrome'
 import { IconButton, useText } from './ui'
 import { CountdownDesk } from './deskDates'
 import { FocusDesk } from './deskFocus'
@@ -37,7 +38,7 @@ export function Desk({
         : t('Countdown', 'Отсчёты')
   return (
     <main className="calendar-desk">
-      <header className="desk-bar">
+      <header className="desk-bar" data-tauri-drag-region={windowDragRegion}>
         <IconButton
           tabIndex={0}
           label={t('Toggle sidebar', 'Боковая панель')}

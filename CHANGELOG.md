@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### 1.0.0-alpha.6
+
+- Browse lists from a dark desktop sidebar, jump between views from the navigation rail and use native macOS window controls.
+- Edit tasks in a compact card and choose list, task and block colors from the palette or by hex value.
+- Search application settings and set work hours, calendar layout, task defaults and reminders locally.
+- Review a proposed schedule on the grid, drag tasks, skip suggestions or adjust breaks. Applying a plan is a single undoable change.
+
 ### 1.0.0-alpha.5
 
 - Jump to a date from the month heading or with G. Schedule an entry at a single time, even at midnight, and keep it through moves and calendar exchange.

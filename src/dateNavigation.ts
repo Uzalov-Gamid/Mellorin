@@ -2,7 +2,7 @@ import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from '
 import { asDate, monday, monthAt, sumDays, today, validDay, weekday, type Day } from './model'
 import { useText } from './ui'
 
-function calendarMove(day: Day, key: string) {
+function calendarMove(day: Day, key: string, first: Day) {
   switch (key) {
     case 'ArrowLeft':
       return sumDays(day, -1)
@@ -13,9 +13,9 @@ function calendarMove(day: Day, key: string) {
     case 'ArrowDown':
       return sumDays(day, 7)
     case 'Home':
-      return monday(day)
+      return sumDays(day, -((weekday(day) - weekday(first) + 7) % 7))
     case 'End':
-      return sumDays(monday(day), 6)
+      return sumDays(day, 6 - ((weekday(day) - weekday(first) + 7) % 7))
   }
 }
 
@@ -88,7 +88,7 @@ export function useDateNavigation({ days, selected, initial, choose, month, chan
       return
     if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return
     event.preventDefault()
-    const next = month ? calendarMove(day, event.key) : activityMove(days, day, event.key)
+    const next = month ? calendarMove(day, event.key, days[0]) : activityMove(days, day, event.key)
     if (!next || next === day || (month && !validDay(next))) return
     moving.current = true
     setCursor(next)

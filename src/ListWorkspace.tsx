@@ -1,3 +1,4 @@
+import { windowDragRegion } from './windowChrome'
 import {
   useState,
   useRef,
@@ -8,7 +9,14 @@ import {
   type RefObject,
 } from 'react'
 import {
-  ArrowDownUp,
+  AlarmClock,
+  CheckSquare,
+  Clock3,
+  Flag,
+  ListChecks,
+  ListPlus,
+  Repeat2,
+  SlidersHorizontal,
   CalendarDays,
   Check,
   ChevronDown,
@@ -35,6 +43,7 @@ import {
   type ListOptions,
   type Section,
   type ListMode,
+  type List,
   type Task,
   range,
   distance,
@@ -42,7 +51,6 @@ import {
   sumDays,
   id,
   newTask,
-  clock,
   occurrence,
 } from './model'
 import { type TaskActions } from './taskActions'
@@ -62,7 +70,23 @@ import {
   transfer,
   type Column,
 } from './lists'
-import { Sheet, IconButton, MarkSample, useText } from './ui'
+import { Sheet, IconButton, useText } from './ui'
+import { listColor } from './colors'
+
+function listTone(list?: List, task?: Occurrence) {
+  const color = task?.color || listColor(list)
+  return { '--list-color': color } as React.CSSProperties
+}
+
+function ListDot({ list }: { list?: List }) {
+  return list ? <span aria-hidden="true" className="list-dot" style={listTone(list)} /> : null
+}
+
+function shortDuration(minutes: number, ru: boolean) {
+  const h = Math.floor(minutes / 60),
+    m = minutes % 60
+  return [h && h + (ru ? ' ч' : 'h'), m && m + (ru ? ' мин' : 'm')].filter(Boolean).join(' ')
+}
 
 // Only limit the rows mounted in the DOM. Search, counts, selection and
 // reordering always operate on the complete list.
@@ -118,7 +142,9 @@ function ViewSettings({
   editing,
   edit,
   chronological,
+  anchor,
 }: {
+  anchor: RefObject<HTMLButtonElement | null>
   view: ListOptions
   change: (v: ListOptions) => void
   close: () => void
@@ -127,12 +153,36 @@ function ViewSettings({
   chronological: boolean
 }) {
   const { t } = useText()
+  const body = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const trigger = anchor.current
+    const sheet = body.current?.closest('dialog')
+    if (!trigger || !sheet) return
+    const align = () => {
+      const rect = trigger.getBoundingClientRect()
+      const left = Math.max(
+        12,
+        Math.min(rect.right - sheet.offsetWidth, window.innerWidth - sheet.offsetWidth - 12),
+      )
+      const top = Math.max(12, Math.min(rect.bottom + 5, window.innerHeight - sheet.offsetHeight - 12))
+      sheet.style.setProperty('--view-left', left + 'px')
+      sheet.style.setProperty('--view-top', top + 'px')
+    }
+    const observer = new ResizeObserver(align)
+    observer.observe(sheet)
+    window.addEventListener('resize', align)
+    return () => {
+      observer.disconnect()
+      window.removeEventListener('resize', align)
+    }
+  }, [anchor])
   return (
     <Sheet title={t('View options', 'Вид списка')} close={close} small>
-      <div className="dialog-content editor-controls">
+      <div ref={body} className="dialog-content editor-controls list-view-options">
         <label>
           {t('Group by', 'Группировка')}
           <select
+            data-focus
             aria-label={t('Group by', 'Группировка')}
             value={view.group || 'section'}
             onChange={(e) => change({ group: e.target.value as ListOptions['group'] })}
@@ -236,6 +286,10 @@ const firstTimelineDay = '1900-01-01',
 function timelineDay(value: Day) {
   return value < firstTimelineDay ? firstTimelineDay : value > lastTimelineDay ? lastTimelineDay : value
 }
+function isWeekend(d: Day) {
+  const day = new Date(d).getUTCDay()
+  return day === 0 || day === 6
+}
 function occupiedDays(o: Occurrence) {
   return Math.max(1, Math.ceil(((o.start ?? 0) + o.duration) / 1440))
 }
@@ -264,7 +318,9 @@ function Timeline({
   view,
   change,
   scroll,
+  owners,
 }: {
+  owners: Map<string, List>
   items: Occurrence[]
   query: string
   open: (o: Occurrence) => void
@@ -274,10 +330,11 @@ function Timeline({
   change: (patch: ListOptions) => void
   scroll: RefObject<HTMLDivElement | null>
 }) {
-  const { t, format } = useText()
+  const { t, format, time } = useText()
   const [origin] = useState(() => timelineOrigin(items, selected))
   const start = timelineDay(view.timelineStart || origin)
   const days = range(start, 14)
+  const weekends = new Set(days.filter(isWeekend))
   const now = today()
   const { extra, more } = useBatches(JSON.stringify([start, query]))
   const scheduledLimit = pageSize + extra('scheduled')
@@ -348,7 +405,7 @@ function Timeline({
         </b>
       </div>
       <div
-        className="time-scroll"
+        className={time(1439).length > 5 ? 'time-scroll long-hours' : 'time-scroll'}
         ref={scroll}
         onScroll={(e) => {
           const left = Math.round(Math.max(0, e.currentTarget.scrollLeft))
@@ -366,6 +423,8 @@ function Timeline({
             <button
               key={d}
               title={short(d)}
+              className={weekends.has(d) ? 'rest-day' : ''}
+              aria-label={format(d, { dateStyle: 'full' })}
               aria-current={d === now ? 'date' : undefined}
               onClick={() => choose(d)}
             >
@@ -375,27 +434,49 @@ function Timeline({
           ))}
         </div>
         {scheduled.slice(0, scheduledLimit).map(({ o, from, to, first, last }) => (
-          <div key={o.key} className={'time-row' + (selected.has(o.key) ? ' marked' : '')}>
+          <div
+            key={o.key}
+            style={listTone(owners.get(o.list), o)}
+            className={
+              'time-row' + (selected.has(o.key) ? ' marked' : '') + (closed(o) ? ' finished' : '')
+            }
+          >
             <button
               className="time-name"
               title={o.title}
               aria-pressed={selected.has(o.key)}
               onClick={() => open(o)}
             >
+              <ListDot list={owners.get(o.list)} />
               <span className="ellipsis">{o.title}</span>
             </button>
             {days.map((d, i) => (
-              <i key={d} style={{ gridColumn: i + 2 }} className={d === now ? 'now' : ''} />
+              <i
+                key={d}
+                style={{ gridColumn: i + 2 }}
+                className={d === now ? 'now' : weekends.has(d) ? 'rest-day' : ''}
+              />
             ))}
             <button
               className="time-bar"
-              title={o.title + ' · ' + short(first) + (last === first ? '' : ' – ' + short(last))}
+              title={
+                o.title +
+                ' · ' +
+                short(first) +
+                (last === first ? '' : ' – ' + short(last)) +
+                (o.start !== null ? ' · ' + time(o.start) : '')
+              }
+              aria-description={
+                short(first) +
+                (last === first ? '' : ' – ' + short(last)) +
+                (o.start !== null ? ' · ' + time(o.start) : '')
+              }
               aria-label={o.title}
               aria-pressed={selected.has(o.key)}
               style={{ gridColumn: from + 2 + ' / ' + (to + 2) }}
               onClick={() => open(o)}
             >
-              <span className="ellipsis">{o.start == null ? o.title : clock(o.start)}</span>
+              <span className="ellipsis">{o.start == null ? o.title : time(o.start)}</span>
             </button>
           </div>
         ))}
@@ -408,15 +489,19 @@ function Timeline({
       </div>
       {unscheduled.length > 0 && (
         <div className="time-unscheduled">
-          <strong>{t('No date', 'Без даты')}</strong>
+          <strong>
+            {t('No date', 'Без даты')}
+            <small>{unscheduled.length}</small>
+          </strong>
           {unscheduled.slice(0, undatedLimit).map((o) => (
             <button
               key={o.key}
-              className="side-btn"
+              className={'side-btn' + (closed(o) ? ' finished' : '')}
               aria-pressed={selected.has(o.key)}
               onClick={() => open(o)}
             >
-              {o.title}
+              <ListDot list={owners.get(o.list)} />
+              <span>{o.title}</span>
             </button>
           ))}
           <ShowMore count={undatedLimit} total={unscheduled.length} onClick={() => more('undated')} />
@@ -465,7 +550,7 @@ type DropTarget = { mark: string; before?: string }
 type Draft = { title: string; notes: string }
 type SectionDialog = { before?: string; edit?: Section; position?: number }
 export default function Lists({ data, actions: a, initialQuery, reset }: Props) {
-  const { t, ru, when } = useText()
+  const { t, ru, when, time } = useText()
   const prefs = data.settings[0]
   const list = data.lists.find((l) => l.id === prefs.selectedList && !l.archived)
   const folder =
@@ -521,6 +606,7 @@ export default function Lists({ data, actions: a, initialQuery, reset }: Props) 
   const scroll = useRef(new Map<string, [number, number]>())
   const single = useRef(0)
   const filter = useRef<HTMLInputElement>(null)
+  const optionsButton = useRef<HTMLButtonElement>(null)
   const activeLists = useMemo(
     () => data.lists.filter((l) => !l.archived && (!folder || l.folder === folder)),
     [data.lists, folder],
@@ -746,7 +832,11 @@ export default function Lists({ data, actions: a, initialQuery, reset }: Props) 
   }
   const editingSections = list && sections
   function initial(c?: Column): Partial<Task> {
-    const listId = list?.id || c?.list || activeLists[0].id
+    const listId =
+      list?.id ||
+      c?.list ||
+      activeLists.find((l) => l.id === prefs.defaultListId)?.id ||
+      activeLists[0].id
     const patch: Partial<Task> = { list: listId }
     if (tag) patch.tags = [tag]
     else if (!c && query.startsWith('#') && query.slice(1).trim()) patch.tags = [query.slice(1).trim()]
@@ -811,7 +901,7 @@ export default function Lists({ data, actions: a, initialQuery, reset }: Props) 
           } else e.currentTarget.querySelector('input')?.focus()
         }}
       >
-        <Plus size={16} />
+        <span aria-hidden="true" className="capture-indicator" />
         <input
           maxLength={500}
           aria-label={c ? t('Add to ', 'Добавить в ') + c.title : t('Quick add', 'Быстрая задача')}
@@ -981,11 +1071,14 @@ export default function Lists({ data, actions: a, initialQuery, reset }: Props) 
     if (!dates.has(day)) dates.set(day, when(day))
     return dates.get(day)
   }
-  function card(o: Occurrence, depth: number, hasChildren: boolean, token: string) {
+  function card(o: Occurrence, depth: number, hasChildren: boolean, token: string, owner?: string) {
     const l = titleIndex.get(o.list)
     const details = view.details !== false
     const checked = picked.has(o.key)
     const title = o.title
+    const listMeta = !list && l && owner !== o.list
+    const hasMeta =
+      listMeta || o.date || o.recurring || o.checks.length || o.tags.length || o.priority || o.reminder
     return (
       <article
         key={o.key}
@@ -1026,20 +1119,6 @@ export default function Lists({ data, actions: a, initialQuery, reset }: Props) 
           a.menu(o, e.clientX, e.clientY)
         }}
       >
-        {hasChildren && (
-          <IconButton
-            className="fold-children"
-            label={
-              (fold.has(token)
-                ? t('Expand subtasks of ', 'Раскрыть подзадачи · ')
-                : t('Collapse subtasks of ', 'Свернуть подзадачи · ')) + title
-            }
-            aria-expanded={!fold.has(token)}
-            onClick={() => toggleFold(token)}
-          >
-            {fold.has(token) ? <ChevronRight /> : <ChevronDown />}
-          </IconButton>
-        )}
         {editing ? (
           <input
             type="checkbox"
@@ -1059,13 +1138,23 @@ export default function Lists({ data, actions: a, initialQuery, reset }: Props) 
             {o.done ? <Check /> : o.abandoned ? <X /> : null}
           </button>
         ) : o.kind === 'note' ? (
-          <FileText size={16} />
+          <span className="card-kind" title={t('Note', 'Заметка')}>
+            <FileText size={15} />
+          </span>
         ) : (
-          <CalendarDays size={16} />
+          <span className="card-kind" title={t('Event', 'Событие')}>
+            <CalendarDays size={15} />
+          </span>
         )}
         <button
           className="card-title"
           aria-label={title}
+          onKeyDown={(e) => {
+            if (e.key !== 'ContextMenu' && !(e.shiftKey && e.key === 'F10')) return
+            e.preventDefault()
+            const box = e.currentTarget.getBoundingClientRect()
+            a.menu(o, box.left, box.bottom)
+          }}
           onClick={(e) => {
             if (editing || e.ctrlKey || e.metaKey || e.shiftKey) {
               setEditing(true)
@@ -1083,40 +1172,79 @@ export default function Lists({ data, actions: a, initialQuery, reset }: Props) 
         >
           <span className="card-line">{title}</span>
           {details && o.notes && <span className="card-notes">{o.notes}</span>}
-          {details && (
+          {details && !!hasMeta && (
             <span className="card-meta">
-              {!list && l && (
-                <span>
-                  <MarkSample mark={l.mark} /> {l.title}
+              {listMeta && (
+                <span className="card-owner">
+                  <ListDot list={l} /> {l.title}
                 </span>
               )}
-              {!!o.date && (
-                <span>
-                  {dayLabel(o.date)} {o.start !== null ? clock(o.start) : ''}
+              {o.date && (
+                <span className="card-date">
+                  <CalendarDays aria-hidden="true" />
+                  {dayLabel(o.date)}
+                  {o.start !== null ? ' · ' + time(o.start) : ''}
                 </span>
               )}
-              {o.recurring && <span>↻</span>}
+              {o.start !== null && o.duration > 0 && (
+                <span title={t('Duration', 'Длительность')}>
+                  <Clock3 aria-hidden="true" />
+                  {shortDuration(o.duration, ru)}
+                </span>
+              )}
+              {o.recurring && (
+                <span title={t('Repeating task', 'Повторяющаяся задача')}>
+                  <Repeat2 aria-hidden="true" />
+                </span>
+              )}
+              {o.reminder && (
+                <span title={t('Reminder', 'Напоминание')}>
+                  <AlarmClock aria-hidden="true" />
+                </span>
+              )}
               {o.checks.length > 0 && (
-                <span>
-                  ✓ {o.checks.filter((c) => c.done).length}/{o.checks.length}
+                <span title={t('Checklist', 'Чек-лист')}>
+                  <ListChecks aria-hidden="true" />
+                  {o.checks.filter((c) => c.done).length}/{o.checks.length}
                 </span>
               )}
               {o.tags.map((tag) => (
                 <span key={tag}>#{tag}</span>
               ))}
-              {!!o.priority && <b>{'!'.repeat(o.priority)}</b>}
+              {!!o.priority && (
+                <span className={'card-priority p' + o.priority} title={t('Priority', 'Приоритет')}>
+                  <Flag aria-hidden="true" />
+                  {'!'.repeat(o.priority)}
+                </span>
+              )}
             </span>
           )}
         </button>
+        {hasChildren && (
+          <IconButton
+            className="fold-children"
+            label={
+              (fold.has(token)
+                ? t('Expand subtasks of ', 'Раскрыть подзадачи · ')
+                : t('Collapse subtasks of ', 'Свернуть подзадачи · ')) + title
+            }
+            aria-expanded={!fold.has(token)}
+            onClick={() => toggleFold(token)}
+          >
+            {fold.has(token) ? <ChevronRight /> : <ChevronDown />}
+          </IconButton>
+        )}
         <IconButton
           className="card-more"
+          aria-haspopup="menu"
           label={t('Actions for ', 'Действия · ') + title}
           onClick={(e) => {
+            e.currentTarget.focus({ preventScroll: true })
             const b = e.currentTarget.getBoundingClientRect()
             a.menu(o, b.left, b.bottom)
           }}
         >
-          <Ellipsis />
+          {hasChildren ? <Ellipsis /> : <ChevronDown />}
         </IconButton>
       </article>
     )
@@ -1127,7 +1255,7 @@ export default function Lists({ data, actions: a, initialQuery, reset }: Props) 
     const section = c.section ? sectionIndex.get(c.section) : undefined
     const cards = visible
       .slice(0, limit)
-      .map(({ o, depth, hasChildren }) => card(o, depth, hasChildren, foldKey(c, o.key)))
+      .map(({ o, depth, hasChildren }) => card(o, depth, hasChildren, foldKey(c, o.key), c.list))
     // Dropping below the last mounted card must insert before the next
     // unmounted root, even if the page boundary splits a subtree.
     let next = limit
@@ -1192,14 +1320,11 @@ export default function Lists({ data, actions: a, initialQuery, reset }: Props) 
             }}
             onDragEnd={stopDrag}
           >
-            {editingSections && !!section && <GripVertical size={13} />}
-            <IconButton
-              label={t('Collapse or expand ', 'Свернуть или раскрыть ') + c.title}
-              aria-expanded={!collapsed}
-              onClick={() => toggleFold(token)}
-            >
-              {collapsed ? <ChevronRight /> : <ChevronDown />}
-            </IconButton>
+            {editingSections && !!section ? (
+              <GripVertical aria-hidden="true" className="section-grip" size={13} />
+            ) : c.list ? (
+              <ListDot list={titleIndex.get(c.list)} />
+            ) : null}
             <strong
               className="ellipsis"
               title={c.title}
@@ -1211,16 +1336,9 @@ export default function Lists({ data, actions: a, initialQuery, reset }: Props) 
             </strong>
             <small>{count}</small>
             <span className="spacer" />
-            {editingSections && section && (
-              <IconButton
-                label={t('Edit section ', 'Изменить секцию ') + c.title}
-                onClick={() => showSection({ edit: section })}
-              >
-                <Ellipsis />
-              </IconButton>
-            )}
             {acceptsInput && (
               <IconButton
+                className="section-action add-to-section"
                 label={t('New task in ', 'Новая задача · ') + c.title}
                 onClick={() => {
                   if (collapsed) toggleFold(token)
@@ -1230,6 +1348,24 @@ export default function Lists({ data, actions: a, initialQuery, reset }: Props) 
                 <Plus />
               </IconButton>
             )}
+            {editingSections && section && (
+              <IconButton
+                className="section-action"
+                aria-haspopup="dialog"
+                label={t('Edit section ', 'Изменить секцию ') + c.title}
+                onClick={() => showSection({ edit: section })}
+              >
+                <Ellipsis />
+              </IconButton>
+            )}
+            <IconButton
+              className="collapse-section"
+              label={t('Collapse or expand ', 'Свернуть или раскрыть ') + c.title}
+              aria-expanded={!collapsed}
+              onClick={() => toggleFold(token)}
+            >
+              {collapsed ? <ChevronRight /> : <ChevronDown />}
+            </IconButton>
           </header>
         )}
         {board && editingSections && n > 0 && (
@@ -1265,10 +1401,11 @@ export default function Lists({ data, actions: a, initialQuery, reset }: Props) 
   }
   return (
     <main className="list-workspace">
-      <header className="toolbar ws-toolbar">
+      <header className="toolbar ws-toolbar" data-tauri-drag-region={windowDragRegion}>
         <IconButton label={t('Toggle sidebar', 'Боковая панель')} onClick={a.toggleSide}>
           <PanelLeft />
         </IconButton>
+        <ListDot list={list} />
         <h1 className="ellipsis" title={heading}>
           {heading}
         </h1>
@@ -1303,7 +1440,7 @@ export default function Lists({ data, actions: a, initialQuery, reset }: Props) 
         </button>
       </header>
       <div className="list-tools">
-        <div className="segmented" aria-label={t('View', 'Представление')}>
+        <div className="list-modes" role="group" aria-label={t('View', 'Представление')}>
           {modes.map((m, i) => {
             const label = [t('List', 'Список'), t('Board', 'Доска'), t('Timeline', 'Шкала времени')][i]
             const Icon = [ListIcon, Columns3, GanttChart][i]
@@ -1322,8 +1459,9 @@ export default function Lists({ data, actions: a, initialQuery, reset }: Props) 
             )
           })}
         </div>
-        <div className="field-search list-find">
-          <Search />
+        <span className="spacer" />
+        <div className={'field-search list-find' + (query ? ' filtering' : '')}>
+          <Search aria-hidden="true" />
           <input
             ref={filter}
             value={query}
@@ -1332,35 +1470,54 @@ export default function Lists({ data, actions: a, initialQuery, reset }: Props) 
             onChange={(e) => setQuery(e.target.value)}
           />
           {query && (
-            <IconButton label={t('Clear filter', 'Снять фильтр')} onClick={() => setQuery('')}>
+            <IconButton
+              label={t('Clear filter', 'Снять фильтр')}
+              onClick={() => {
+                setQuery('')
+                filter.current?.focus()
+              }}
+            >
               <X />
             </IconButton>
           )}
         </div>
-        <span className="spacer" />
-        <IconButton
-          label={t('Group and sort', 'Группировка и сортировка')}
-          onClick={() => setSettings(true)}
+        <button
+          type="button"
+          className="plain view-trigger"
+          ref={optionsButton}
+          aria-label={t('Group and sort', 'Группировка и сортировка')}
+          title={t('Group and sort', 'Группировка и сортировка')}
+          aria-haspopup="dialog"
+          aria-expanded={settings}
+          onClick={(e) => {
+            e.currentTarget.focus({ preventScroll: true })
+            setSettings(true)
+          }}
         >
-          <ArrowDownUp />
-        </IconButton>
+          <SlidersHorizontal aria-hidden="true" />
+          <span>{t('View', 'Вид')}</span>
+        </button>
         {editingSections && mode !== 'timeline' && (
           <IconButton
             label={t('Add section', 'Добавить секцию')}
+            aria-haspopup="dialog"
             onClick={() => showSection({ before: list.sections?.[0]?.id })}
           >
-            <Plus />
+            <ListPlus />
           </IconButton>
         )}
         <button
-          className={editing ? 'primary' : 'secondary'}
+          className={'select-trigger ' + (editing ? 'primary' : 'plain')}
           aria-pressed={editing}
+          aria-label={editing ? t('Done', 'Готово') : t('Select', 'Выбрать')}
+          title={editing ? t('Done', 'Готово') : t('Select', 'Выбрать')}
           onClick={() => {
             setEditing(!editing)
             pick(new Set())
           }}
         >
-          {editing ? t('Done', 'Готово') : t('Select', 'Выбрать')}
+          <CheckSquare aria-hidden="true" />
+          <span>{editing ? t('Done', 'Готово') : t('Select', 'Выбрать')}</span>
         </button>
       </div>
       {editing && (
@@ -1396,6 +1553,7 @@ export default function Lists({ data, actions: a, initialQuery, reset }: Props) 
           <Timeline
             key={key}
             items={rows}
+            owners={titleIndex}
             query={query}
             open={(o) => (editing ? toggle(o.key) : a.open(o))}
             choose={a.selectDate}
@@ -1427,6 +1585,7 @@ export default function Lists({ data, actions: a, initialQuery, reset }: Props) 
       </div>
       {settings && (
         <ViewSettings
+          anchor={optionsButton}
           view={view}
           chronological={smart === 'today'}
           editing={!!list}

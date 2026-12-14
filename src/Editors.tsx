@@ -2,15 +2,20 @@ import { useState, useRef, useMemo, type FormEvent } from 'react'
 import {
   Bookmark,
   CalendarDays,
-  Check,
+  Square,
   CheckSquare2,
-  ChevronDown,
-  ChevronUp,
+  ListChecks,
+  ChevronRight,
+  MoreHorizontal,
+  Circle,
   Copy,
   FileText,
+  ListEnd,
+  Repeat2,
   Trash2,
 } from 'lucide-react'
 import {
+  newReminder,
   type Block,
   type Occurrence,
   type Task,
@@ -38,6 +43,8 @@ import { type Zone } from './layout'
 import { completion, closed } from './lists'
 import { useText, IconButton, Sheet, MarkSample, TaskTime } from './ui'
 import { EditorSchedule } from './editorSchedule'
+import { ColorPicker } from './ColorPicker'
+import { listColor } from './colors'
 import { TemplateLibrary } from './editorTemplates'
 import { EditorDetails } from './editorDetails'
 import {
@@ -92,14 +99,14 @@ export function TaskEditor({
   const { task, instance, draft } = state
   const prefs = data.settings[0]
   const [fields, set] = useState<Fields>(() => draft?.fields ?? initialFields(task, instance))
-  const patch = (p: Partial<Fields>) => set((old) => ({ ...old, ...p }))
+  const patch = (p: Partial<Fields>) =>
+    set((old) => {
+      const timed = p.start != null && old.start == null && old.kind !== 'note' && !old.reminder
+      return { ...old, ...(timed ? newReminder(prefs) : {}), ...p }
+    })
   const childrenExist = !!instance && data.tasks.some((t) => t.parent === task.id)
   const [more, setMore] = useState(
-    state.expanded ??
-      ((!!fields.notes && fields.kind !== 'note') ||
-        !!fields.checks.length ||
-        !!fields.parent ||
-        childrenExist),
+    state.expanded ?? (!!fields.checks.length || !!fields.parent || childrenExist),
   )
   const [repeat, setRepeat] = useState(draft?.rule ?? task.rule)
   const [isRemoving, setRemoving] = useState(false)
@@ -265,6 +272,7 @@ export function TaskEditor({
     if (value.kind === 'event' && !value.date) {
       value.date = today()
       value.start = nextHour()
+      if (!value.reminder) Object.assign(value, newReminder(prefs))
     }
     set(value)
     setTags(value.tags.join(', '))
@@ -278,7 +286,7 @@ export function TaskEditor({
     <>
       <Sheet title={label + ' ' + suffix} close={instance ? outside : cancel} onOutside={outside}>
         <form
-          className="editor-form"
+          className="editor-form editor-sheet"
           ref={form}
           onSubmit={submit}
           onChange={() => setError('')}
@@ -296,149 +304,172 @@ export function TaskEditor({
             }
           }}
         >
-          <div className="dialog-content">
-            {instance && draft && !stale && (
-              <p className="hint" role="status">
-                {t(
-                  'Unsaved draft restored. Cancel to discard it.',
-                  'Открыт черновик. «Отмена» сбросит изменения.',
-                )}
-              </p>
-            )}
-            <div className="editor-kind">
-              <div className="segmented kinds">
-                {(['task', 'note', 'event'] as const).map((v, i) => (
-                  <button
-                    key={v}
-                    type="button"
-                    className={fields.kind === v ? 'on' : ''}
-                    aria-pressed={fields.kind === v}
-                    disabled={v !== 'task' && hasChildren}
-                    title={v !== 'task' && hasChildren ? childrenHint : undefined}
-                    onClick={() => {
-                      if (v === 'event' && !fields.date) patch({ date: today(), start: nextHour() })
-                      patch({ kind: v })
-                      ref.current?.focus()
-                    }}
-                  >
-                    {v === 'task' ? <CheckSquare2 /> : v === 'note' ? <FileText /> : <CalendarDays />}
-                    {[t('Task', 'Задача'), t('Note', 'Заметка'), t('Event', 'Событие')][i]}
-                  </button>
-                ))}
-              </div>
-              <IconButton label={t('Templates', 'Шаблоны')} onClick={() => setTemplates(true)}>
-                <Bookmark />
-              </IconButton>
-            </div>
-            <input
-              ref={ref}
-              required
-              data-focus
-              aria-label={t('Title', 'Название')}
-              className="title-input"
-              maxLength={500}
-              placeholder={
-                fields.kind === 'task'
-                  ? t('What needs doing?', 'Что нужно сделать?')
-                  : note
-                    ? t('Note title', 'Название заметки')
-                    : t('Event name', 'Название события')
-              }
-              value={fields.title}
-              onChange={(e) => patch({ title: e.target.value })}
-              onKeyDown={(e) => {
-                if (
-                  e.key === 'Enter' &&
-                  !e.nativeEvent.isComposing &&
-                  !e.ctrlKey &&
-                  !e.metaKey &&
-                  !e.shiftKey &&
-                  !e.altKey
-                ) {
-                  e.preventDefault()
-                  if (!e.repeat) form.current?.requestSubmit()
-                }
-              }}
-            />
-            {note && (
-              <textarea
-                value={fields.notes}
-                maxLength={100000}
-                rows={5}
-                aria-label={t('Note text', 'Текст заметки')}
-                placeholder={t('Note text', 'Текст заметки')}
-                onChange={(e) => patch({ notes: e.target.value })}
-              />
-            )}
-            <div className="field-pair">
-              <label htmlFor="task-list">
-                <MarkSample mark={list?.mark || MARKS[0]} />
-                {t('List', 'Список')}
-              </label>
-              <select
-                id="task-list"
-                value={fields.list}
-                onChange={(e) =>
-                  patch({ list: e.target.value, section: undefined, parent: undefined, rank: undefined })
-                }
-              >
-                {(!list || (list.archived && list.id !== instance?.list)) && (
-                  <option value={fields.list} disabled>
-                    {t('Choose a list', 'Выберите список')}
-                  </option>
-                )}
-                {data.lists
-                  .filter((l) => !l.archived || l.id === instance?.list)
-                  .map((l) => (
-                    <option key={l.id} value={l.id}>
-                      {listLabel(l)}
-                    </option>
-                  ))}
-              </select>
-            </div>
-            {(!!list?.sections?.length || !!fields.section) && (
-              <label className="field-pair">
-                <span>{t('Section', 'Секция')}</span>
-                <select
-                  aria-label={t('Section', 'Секция')}
-                  value={fields.section || ''}
-                  onChange={(e) => patch({ section: e.target.value || undefined, rank: undefined })}
+          <EditorSchedule
+            fields={fields}
+            patch={patch}
+            rule={repeat}
+            setRule={setRepeat}
+            basis={prefs.recurrence}
+            canNotify={canNotify}
+            leading={
+              actions && (
+                <IconButton
+                  className="editor-completion"
+                  label={closed(fields) ? t('Reopen', 'Вернуть') : t('Complete', 'Завершить')}
+                  aria-pressed={closed(fields)}
+                  disabled={stale || !fields.title.trim()}
+                  onClick={() => {
+                    if (form.current?.reportValidity())
+                      submit(undefined, closed(fields) ? 'open' : 'done')
+                  }}
                 >
-                  <option value="">{t('No section', 'Без секции')}</option>
-                  {fields.section && !list?.sections?.some((s) => s.id === fields.section) && (
-                    <option value={fields.section} disabled>
-                      {t('Select a section', 'Выберите секцию')}
-                    </option>
-                  )}
-                  {list?.sections?.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.title}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
-            <EditorSchedule
-              fields={fields}
-              patch={patch}
-              rule={repeat}
-              setRule={setRepeat}
-              basis={prefs.recurrence}
-              canNotify={canNotify}
-            />
-            <button
-              type="button"
-              className="text-button disclosure"
-              aria-expanded={more}
-              onClick={() => setMore(!more)}
-            >
-              {more ? <ChevronUp /> : <ChevronDown />}
-              {more
-                ? t('Fewer details', 'Свернуть подробности')
-                : note
-                  ? t('Tags and layer', 'Теги и слой')
-                  : t('Notes, checklist and more', 'Заметки, чек-лист и другое')}
-            </button>
+                  {closed(fields) ? <CheckSquare2 /> : <Square />}
+                </IconButton>
+              )
+            }
+            entry={
+              <>
+                {instance && draft && !stale && (
+                  <p className="hint" role="status">
+                    {t(
+                      'Unsaved draft restored. Cancel to discard it.',
+                      'Открыт черновик. «Отмена» сбросит изменения.',
+                    )}
+                  </p>
+                )}
+                <input
+                  ref={ref}
+                  required
+                  data-focus
+                  aria-label={t('Title', 'Название')}
+                  className="title-input"
+                  maxLength={500}
+                  placeholder={
+                    fields.kind === 'task'
+                      ? t('What needs doing?', 'Что нужно сделать?')
+                      : note
+                        ? t('Note title', 'Название заметки')
+                        : t('Event name', 'Название события')
+                  }
+                  value={fields.title}
+                  onChange={(e) => patch({ title: e.target.value })}
+                  onKeyDown={(e) => {
+                    if (
+                      e.key === 'Enter' &&
+                      !e.nativeEvent.isComposing &&
+                      !e.ctrlKey &&
+                      !e.metaKey &&
+                      !e.shiftKey &&
+                      !e.altKey
+                    ) {
+                      e.preventDefault()
+                      if (!e.repeat) form.current?.requestSubmit()
+                    }
+                  }}
+                />
+                <textarea
+                  className="editor-description"
+                  value={fields.notes}
+                  maxLength={100000}
+                  rows={note ? 5 : 3}
+                  aria-label={note ? t('Note text', 'Текст заметки') : t('Notes', 'Заметки')}
+                  placeholder={note ? t('Note text', 'Текст заметки') : t('Description', 'Описание')}
+                  onChange={(e) => patch({ notes: e.target.value })}
+                />
+                {(!!list?.sections?.length || !!fields.section) && (
+                  <label className="field-pair">
+                    <span>{t('Section', 'Секция')}</span>
+                    <select
+                      aria-label={t('Section', 'Секция')}
+                      value={fields.section || ''}
+                      onChange={(e) => patch({ section: e.target.value || undefined, rank: undefined })}
+                    >
+                      <option value="">{t('No section', 'Без секции')}</option>
+                      {fields.section && !list?.sections?.some((s) => s.id === fields.section) && (
+                        <option value={fields.section} disabled>
+                          {t('Select a section', 'Выберите секцию')}
+                        </option>
+                      )}
+                      {list?.sections?.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.title}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+              </>
+            }
+            actions={
+              <div className="editor-kind">
+                <div className="kinds" role="group" aria-label={t('Entry type', 'Тип записи')}>
+                  {(['task', 'note', 'event'] as const).map((v, i) => {
+                    const name = [t('Task', 'Задача'), t('Note', 'Заметка'), t('Event', 'Событие')][i]
+                    return (
+                      <button
+                        key={v}
+                        type="button"
+                        aria-label={name}
+                        className={fields.kind === v ? 'on' : ''}
+                        aria-pressed={fields.kind === v}
+                        disabled={v !== 'task' && hasChildren}
+                        title={v !== 'task' && hasChildren ? childrenHint : name}
+                        onClick={() => {
+                          if (v === 'event' && !fields.date) patch({ date: today(), start: nextHour() })
+                          patch({ kind: v })
+                          ref.current?.focus()
+                        }}
+                      >
+                        {v === 'task' ? (
+                          <CheckSquare2 />
+                        ) : v === 'note' ? (
+                          <FileText />
+                        ) : (
+                          <CalendarDays />
+                        )}
+                      </button>
+                    )
+                  })}
+                </div>
+                <IconButton
+                  className="editor-more"
+                  label={
+                    more
+                      ? t('Fewer details', 'Свернуть подробности')
+                      : note
+                        ? t('Tags and layer', 'Теги и слой')
+                        : t('Notes, checklist and more', 'Заметки, чек-лист и другое')
+                  }
+                  aria-expanded={more}
+                  onClick={() => setMore(!more)}
+                >
+                  {note ? <MoreHorizontal /> : <ListChecks />}
+                </IconButton>
+                <IconButton label={t('Templates', 'Шаблоны')} onClick={() => setTemplates(true)}>
+                  <Bookmark />
+                </IconButton>
+                {instance && (
+                  <>
+                    <IconButton
+                      className="remove"
+                      label={t('Delete', 'Удалить')}
+                      disabled={stale}
+                      onClick={() => setRemoving(true)}
+                    >
+                      <Trash2 />
+                    </IconButton>
+                    <IconButton
+                      label={t('Duplicate', 'Дублировать')}
+                      onClick={() => leave(() => clone(duplicateTask(result())))}
+                    >
+                      <Copy />
+                    </IconButton>
+                  </>
+                )}
+              </div>
+            }
+          >
+            {' '}
             {more && (
               <EditorDetails
                 data={data}
@@ -477,7 +508,7 @@ export function TaskEditor({
                 </select>
               </label>
             )}
-          </div>
+          </EditorSchedule>
           {stale && (
             <p role="alert" className="warning editor-message">
               {t(
@@ -508,39 +539,40 @@ export function TaskEditor({
             </p>
           )}
           <footer>
-            {instance && (
-              <>
-                <IconButton
-                  className="remove"
-                  label={t('Delete', 'Удалить')}
-                  disabled={stale}
-                  onClick={() => setRemoving(true)}
-                >
-                  <Trash2 />
-                </IconButton>
-                <IconButton
-                  label={t('Duplicate', 'Дублировать')}
-                  onClick={() => leave(() => clone(duplicateTask(result())))}
-                >
-                  <Copy />
-                </IconButton>
-                {actions && (
-                  <button
-                    type="button"
-                    className="plain"
-                    disabled={stale || !fields.title.trim()}
-                    onClick={() => {
-                      if (form.current?.reportValidity())
-                        submit(undefined, closed(fields) ? 'open' : 'done')
-                    }}
-                  >
-                    <Check />
-                    {closed(fields) ? t('Reopen', 'Вернуть') : t('Complete', 'Завершить')}
-                  </button>
-                )}
-              </>
-            )}
-            <span className="spacer" />
+            <ColorPicker
+              label={
+                note
+                  ? t('Note color', 'Цвет заметки')
+                  : fields.kind === 'event'
+                    ? t('Event color', 'Цвет события')
+                    : t('Task color', 'Цвет задачи')
+              }
+              fallback={listColor(list)}
+              value={fields.color}
+              change={(color) => patch({ color })}
+            />
+            <select
+              className="editor-list-choice"
+              aria-label={t('List', 'Список')}
+              title={list ? listLabel(list) : t('Choose a list', 'Выберите список')}
+              value={fields.list}
+              onChange={(e) =>
+                patch({ list: e.target.value, section: undefined, parent: undefined, rank: undefined })
+              }
+            >
+              {(!list || (list.archived && list.id !== instance?.list)) && (
+                <option value={fields.list} disabled>
+                  {t('Choose a list', 'Выберите список')}
+                </option>
+              )}
+              {data.lists
+                .filter((l) => !l.archived || l.id === instance?.list)
+                .map((l) => (
+                  <option key={l.id} value={l.id}>
+                    {listLabel(l)}
+                  </option>
+                ))}
+            </select>
             <button type="button" className="plain editor-cancel" onClick={cancel}>
               {t('Cancel', 'Отмена')}
             </button>
@@ -606,7 +638,7 @@ export function ScopeEditor({
   const canOne = edit.patch?.rule === undefined || edit.patch?.date === null
   return (
     <Sheet title={t('Change repeating entry', 'Изменение серии')} close={close} small>
-      <div className="dialog-content">
+      <div className="dialog-content editor-scope editor-sheet">
         <b className="editor-wrap">{edit.occ.title}</b>
         <TaskTime item={edit.occ} />
         {warning && (
@@ -616,16 +648,22 @@ export function ScopeEditor({
         )}
         {canOne && (
           <button className="secondary" onClick={() => apply('one')}>
+            <Circle />
             {t('Only this occurrence', 'Только этот повтор')}
+            <ChevronRight />
           </button>
         )}
         {!first && (
           <button className="secondary" onClick={() => apply('following')}>
+            <ListEnd />
             {t('This and following', 'Этот и следующие')}
+            <ChevronRight />
           </button>
         )}
         <button className="secondary" onClick={() => apply('all')}>
+          <Repeat2 />
           {t('Entire series', 'Вся серия')}
+          <ChevronRight />
         </button>
       </div>
       <footer>
@@ -682,7 +720,7 @@ export function ListEditor({
       small
     >
       <form
-        className="editor-controls"
+        className="editor-controls editor-list editor-sheet"
         onSubmit={(e) => {
           e.preventDefault()
           if (canSave)
@@ -690,19 +728,35 @@ export function ListEditor({
         }}
       >
         <div className="dialog-content">
-          <label>
-            {t('Name', 'Название')}
-            <input
-              data-focus
-              required
-              maxLength={160}
-              placeholder={t('e.g. Team', 'Например, Команда')}
-              value={item.title}
-              onChange={(e) => setItem({ ...item, title: e.target.value })}
+          <input
+            data-focus
+            className="title-input"
+            aria-label={t('Name', 'Название')}
+            required
+            maxLength={160}
+            placeholder={t('List name', 'Название списка')}
+            value={item.title}
+            onChange={(e) => setItem({ ...item, title: e.target.value })}
+          />
+          <div className="field-pair">
+            <span>
+              <span
+                className="editor-sample"
+                title={listColor(item)}
+                style={{ backgroundColor: listColor(item) }}
+              />
+              {t('Color', 'Цвет')}
+            </span>
+            <ColorPicker
+              inline
+              label={t('List color', 'Цвет списка')}
+              fallback={listColor({ ...item, color: undefined })}
+              value={item.color}
+              change={(color) => setItem({ ...item, color })}
             />
-          </label>
-          <label>
-            {t('Folder', 'Папка')}
+          </div>
+          <label className="field-pair">
+            <span>{t('Folder', 'Папка')}</span>
             <input
               list="folders"
               aria-label={t('Folder', 'Папка')}
@@ -722,7 +776,10 @@ export function ListEditor({
               ))}
             </datalist>
           </label>
-          <MarkPicker value={item.mark} choose={(mark) => setItem({ ...item, mark })} />
+          <div className="field-pair">
+            <span>{t('Marker', 'Метка')}</span>
+            <MarkPicker value={item.mark} choose={(mark) => setItem({ ...item, mark })} />
+          </div>
           <details>
             <summary>{t('Automatic blocks', 'Автоматические блоки')}</summary>
             <p className="hint">
@@ -838,12 +895,47 @@ export function BlockEditor({
       close={close}
     >
       <form
-        className="editor-controls"
+        className="editor-controls editor-block editor-sheet"
         onSubmit={(e) => {
           e.preventDefault()
           if (isValid) save({ ...block, title: block.title.trim() }, preview.shift, all)
         }}
       >
+        <div className="editor-bar">
+          <ColorPicker
+            label={t('Block color', 'Цвет блока')}
+            value={block.color}
+            fallback={listColor(list)}
+            change={(color) => patch({ color })}
+          />
+          <select
+            className="editor-list-choice"
+            aria-label={t('List', 'Список')}
+            title={list ? listLabel(list) : t('Choose a list', 'Выберите список')}
+            value={block.list}
+            onChange={(e) => patch({ list: e.target.value })}
+          >
+            {data.lists
+              .filter((l) => !l.archived)
+              .map((l) => (
+                <option key={l.id} value={l.id}>
+                  {listLabel(l)}
+                </option>
+              ))}
+          </select>
+          <select
+            className="editor-layer-choice"
+            aria-label={t('Layer', 'Слой')}
+            value={block.layer}
+            onChange={(e) => patch({ layer: Number(e.target.value) as Layer })}
+          >
+            {data.settings[0].names.map((l, i) => (
+              <option key={i} value={i + 1}>
+                {l}
+              </option>
+            ))}
+          </select>
+        </div>
         <div className="dialog-content">
           <input
             className="title-input"
@@ -910,32 +1002,6 @@ export function BlockEditor({
               )}
             </p>
           )}
-          <div className="control-row">
-            <select
-              aria-label={t('List', 'Список')}
-              value={block.list}
-              onChange={(e) => patch({ list: e.target.value })}
-            >
-              {data.lists
-                .filter((l) => !l.archived)
-                .map((l) => (
-                  <option key={l.id} value={l.id}>
-                    {listLabel(l)}
-                  </option>
-                ))}
-            </select>
-            <select
-              aria-label={t('Layer', 'Слой')}
-              value={block.layer}
-              onChange={(e) => patch({ layer: Number(e.target.value) as Layer })}
-            >
-              {data.settings[0].names.map((l, i) => (
-                <option key={i} value={i + 1}>
-                  {l}
-                </option>
-              ))}
-            </select>
-          </div>
           <details>
             <summary>
               <MarkSample mark={block.mark || list?.mark || MARKS[0]} />{' '}

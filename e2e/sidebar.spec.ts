@@ -1,0 +1,159 @@
+import { test, expect, type Locator, type Page } from '@playwright/test'
+const button = (root: Page | Locator, name: string) => root.getByRole('button', { name, exact: true })
+const field = (root: Page | Locator, name: string) => root.getByLabel(name, { exact: true })
+const sidebar = (p: Page) => p.locator('.sidebar')
+const rail = (p: Page) => p.locator('.workspace-rail')
+const title = (p: Page) => field(sidebar(p), 'Task title in Work')
+const preview = (p: Page, name: string) => button(sidebar(p), 'Open task · ' + name)
+async function add(p: Page, name: string) {
+  if (!(await title(p).isVisible())) await button(sidebar(p), 'Add task to Work').click()
+  await title(p).fill(name)
+  await title(p).press('Enter')
+  await expect(preview(p, name)).toBeVisible()
+  await expect(p.locator('.sr[aria-live]')).toBeEmpty()
+}
+test.beforeEach(async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2030-04-15T10:27:00+03:00'))
+  await page.goto('/')
+  await expect(sidebar(page)).toBeVisible()
+})
+test('desktop rail stays available while the task pane is hidden', async ({ page: p }) => {
+  const bar = rail(p)
+  const toggle = button(bar, 'Toggle sidebar')
+  await expect(bar).toHaveCSS('width', '82px')
+  await expect(sidebar(p)).toHaveCSS('width', '328px')
+  await expect(sidebar(p).locator('.brand')).toHaveCSS('height', '50px')
+  const groups = (await sidebar(p).locator('.sidebar-lists').boundingBox())!
+  const mini = (await sidebar(p).locator('.mini-calendar').boundingBox())!
+  expect(groups.y).toBeLessThan(mini.y)
+  const box = (await toggle.boundingBox())!
+  expect(box.y + box.height / 2).toBe(68)
+  await toggle.press('Enter')
+  await expect(sidebar(p)).toHaveCount(0)
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  await button(bar, 'Open all tasks').press('Enter')
+  await expect(p.locator('.list-workspace h1')).toHaveText('All tasks')
+  await button(bar, 'Open calendar workspace').press('Enter')
+  await expect(p.locator('.calendar-main')).toBeVisible()
+  await toggle.press('Enter')
+  await expect(sidebar(p)).toBeVisible()
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true')
+})
+
+test('list disclosure leaves calendar in place and preserves open tasks and drafts', async ({
+  page: p,
+}) => {
+  const side = sidebar(p)
+  await add(p, 'First draft')
+  await title(p).fill('Unfinished')
+  await button(side, 'Collapse tasks in Work').click()
+  await expect(preview(p, 'First draft')).toHaveCount(0)
+  await button(side, 'Expand tasks in Work').click()
+  await expect(title(p)).toHaveValue('Unfinished')
+  await title(p).press('Escape')
+  await expect(title(p)).toHaveCount(0)
+  await expect(p.locator('.calendar-main')).toBeVisible()
+  await preview(p, 'First draft').press('Enter')
+  const dialog = p.getByRole('dialog').last()
+  await expect(field(dialog, 'List')).toHaveValue('work')
+  await expect(field(dialog, 'Title')).toHaveValue('First draft')
+  await button(dialog, 'Cancel').click()
+  await button(side, 'Complete in sidebar · First draft').press('Enter')
+  await expect(button(side, 'Collapse tasks in Work')).toBeFocused()
+  await expect(preview(p, 'First draft')).toHaveCount(0)
+  await expect(button(side, 'Work').locator('.list-count')).toHaveText('0')
+  await button(side, 'Work').click()
+  await expect(p.locator('.list-workspace h1')).toHaveText('Work')
+})
+
+test('preview drag updates a single task and sidebar filters use all open lists', async ({
+  page: p,
+}) => {
+  await add(p, 'Morning appointment')
+  await add(p, 'Read a report')
+  await title(p).press('Escape')
+  const side = sidebar(p)
+  const lane = p.locator('.day-cell[data-day="2030-04-16"]')
+  const box = (await lane.boundingBox())!
+  await preview(p, 'Morning appointment').dragTo(lane, {
+    targetPosition: { x: box.width / 2, y: (box.height * 11) / 24 },
+  })
+  await expect(lane.locator('.event-body').filter({ hasText: 'Morning appointment' })).toHaveCount(1)
+  await expect(preview(p, 'Morning appointment')).toContainText('11:00')
+  await button(side, 'Collapse tasks in Work').click()
+  const trigger = button(side, 'Filter sidebar tasks')
+  await trigger.click()
+  const filter = field(side, 'Find in sidebar')
+  await expect(filter).toBeFocused()
+  await filter.fill('appointment')
+  await expect(preview(p, 'Morning appointment')).toBeVisible()
+  await expect(preview(p, 'Read a report')).toHaveCount(0)
+  await field(side, 'Only unscheduled').check()
+  await expect(side.getByRole('status')).toHaveText('No matching lists or tasks')
+  await filter.fill('')
+  await expect(preview(p, 'Read a report')).toBeVisible()
+  await expect(preview(p, 'Morning appointment')).toHaveCount(0)
+  await filter.press('Escape')
+  await expect(trigger).toBeFocused()
+  await expect(preview(p, 'Read a report')).toHaveCount(0)
+})
+
+test('the mobile overlay keeps navigation reachable without the desktop rail', async ({ page: p }) => {
+  await p.setViewportSize({ width: 320, height: 590 })
+  await expect(sidebar(p)).toHaveCount(0)
+  const toggle = button(p, 'Toggle sidebar')
+  await toggle.press('Enter')
+  await expect(rail(p)).toBeHidden()
+  const side = sidebar(p)
+  await expect(button(side, 'Hide sidebar')).toBeFocused()
+  await expect(button(side, 'Create task from sidebar')).toBeInViewport()
+  await expect(button(side, 'Filter sidebar tasks')).toBeInViewport()
+  expect(
+    await side.locator('.side-scroll').evaluate((el) => el.scrollWidth - el.clientWidth),
+  ).toBeLessThanOrEqual(1)
+  await button(side, 'Hide sidebar').press('Enter')
+  await expect(toggle).toBeFocused()
+})
+test('filter searches past the preview limit and keeps keyboard focus and the pending title', async ({
+  page: p,
+}) => {
+  const side = sidebar(p)
+  await button(side, 'Add task to Work').click()
+  for (let i = 1; i <= 16; i++) {
+    await title(p).fill('Chapter ' + i)
+    await title(p).press('Enter')
+    await expect(title(p)).toHaveValue('')
+  }
+  await expect(side.locator('.sidebar-task')).toHaveCount(15)
+  await expect(button(side, 'Work').locator('.list-count')).toHaveText('16')
+  await title(p).fill('Unfinished chapter')
+  await button(side, 'Filter sidebar tasks').click()
+  const filter = field(side, 'Find in sidebar')
+  await filter.fill('Chapter 16')
+  await expect(preview(p, 'Chapter 16')).toBeVisible()
+  await expect(filter).toBeFocused()
+  await filter.press('Escape')
+  await expect(title(p)).toHaveValue('Unfinished chapter')
+  await button(side, 'Show more · 1').click()
+  await expect(side.locator('.sidebar-task')).toHaveCount(16)
+})
+
+test.describe('Russian window controls', () => {
+  test.use({ locale: 'ru-RU' })
+  test('the narrow macOS title reserves room for native controls', async ({ page: p }) => {
+    await p.addInitScript(() => {
+      window.__MELLORIN_MACOS__ = true
+    })
+    await p.setViewportSize({ width: 320, height: 590 })
+    await p.reload()
+    await button(p, 'Боковая панель').click()
+    const side = sidebar(p)
+    const heading = side.locator('.brand .ellipsis')
+    await expect(heading).toHaveText('Задачи')
+    const bounds = (await heading.boundingBox())!
+    expect(bounds.x).toBeGreaterThanOrEqual(82)
+    const first = (await button(side, 'Фильтр задач на панели').boundingBox())!
+    expect(bounds.x + bounds.width).toBeLessThanOrEqual(first.x)
+    await expect(button(side, 'Скрыть панель')).toBeFocused()
+  })
+})

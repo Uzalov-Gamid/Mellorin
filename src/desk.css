@@ -1,4 +1,6 @@
 .calendar-desk {
+  --desk-highlight: var(--accent);
+  --desk-selection: var(--tint);
   min-height: 0;
   display: flex;
   flex-direction: column;
@@ -17,8 +19,9 @@
   gap: 8px;
 }
 .desk-bar {
-  min-height: 72px;
-  padding: 0 20px 0 16px;
+  min-height: 50px;
+  padding: 0 14px;
+  gap: 6px;
   border-bottom: 1px solid var(--line);
 }
 .desk-bar h1 {
@@ -26,14 +29,51 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   overflow: hidden;
-  margin-left: 6px;
+  margin-left: 4px;
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.3px;
+}
+.calendar-desk .icon {
+  width: 28px;
+  height: 28px;
+}
+.calendar-desk :is(.primary, .secondary, .plain) {
+  min-height: 29px;
+  padding: 4px 10px;
+  font-size: 13px;
+}
+.calendar-desk .primary {
+  background: var(--action);
+  color: var(--accent-label);
+}
+.calendar-desk .primary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--action) 90%, black);
+}
+.calendar-desk :is(.desk-clock-options, .desk-controls) .segmented {
+  padding: 2px;
+}
+.calendar-desk :is(.desk-clock-options, .desk-controls) .segmented button {
+  min-height: 26px;
+  padding: 4px 9px;
+}
+.calendar-desk .segmented button:hover:not(.on) {
+  color: var(--ink);
+}
+.calendar-desk :is(.desk-controls, .desk-heading) :is(select, input:not([type='checkbox'])) {
+  min-height: 30px;
+  padding-block: 4px;
+}
+.calendar-desk :is(button, input, select):focus-visible {
+  outline: 2px solid var(--desk-highlight);
+  outline-offset: 2px;
 }
 .desk-scroll {
   flex: 1;
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
-  padding: 30px clamp(18px, 3vw, 48px) 60px;
+  padding: 22px clamp(16px, 2.4vw, 36px) 48px;
   overflow-wrap: anywhere;
   container-type: inline-size;
 }
@@ -64,7 +104,7 @@
 }
 .desk-grid-switch.toggle {
   font-size: 13px;
-  margin: 20px 0 24px;
+  margin: 16px 0 20px;
   color: var(--muted);
   cursor: pointer;
 }
@@ -101,16 +141,16 @@
 .desk-date {
   display: flex;
   flex-direction: column;
-  border-radius: 16px;
+  border-radius: 10px;
   border: 1px solid var(--border);
   background: var(--paper);
   min-width: 0;
 }
 .desk-date[data-pinned='true'] {
-  border-color: var(--ink);
+  border-color: var(--desk-highlight);
 }
 .desk-date:hover {
-  background: var(--soft);
+  background: var(--faint);
 }
 .desk-date-header {
   margin: 10px 12px 1px 18px;
@@ -121,7 +161,8 @@
   color: var(--muted);
 }
 .desk-date-header .icon[aria-pressed='true'] {
-  background: var(--hover);
+  color: var(--desk-highlight);
+  background: var(--desk-selection);
 }
 .desk-date-main {
   flex: 1;
@@ -305,9 +346,9 @@
 }
 .desk-current-task {
   max-width: 100%;
-  height: 36px;
-  padding: 6px 12px;
-  font-size: 15px;
+  height: 30px;
+  padding: 4px 10px;
+  font-size: 14px;
   font-weight: 550;
 }
 .desk-current-task:not(:disabled):hover {
@@ -416,34 +457,26 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   grid-auto-flow: row dense;
-  gap: 18px;
-  margin-top: 18px;
+  gap: 14px;
+  margin-top: 14px;
 }
 .desk-box {
   border: 1px solid var(--border);
   background: var(--paper);
-  border-radius: 15px;
+  border-radius: 10px;
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  gap: 14px;
-  padding: 18px 21px 22px;
+  gap: 12px;
+  padding: 15px 16px 17px;
   min-width: 0;
 }
 .desk-box h2 {
-  font-size: 16px;
+  font-size: 15px;
 }
 .desk-box .hint {
   font-size: 13px;
   line-height: 1.55;
-}
-.desk-box .desk-controls .plain,
-.desk-box .desk-controls .secondary {
-  font-size: 13px;
-  padding: 7px 10px;
-}
-.desk-box .desk-controls .primary {
-  font-size: 13px;
 }
 .desk-time-strip {
   height: 8px;
@@ -459,7 +492,8 @@
   background: var(--faint);
 }
 .desk-time-strip b {
-  background: var(--ink);
+  background: var(--action);
+  box-shadow: inset 0 0 0 1px var(--desk-highlight);
 }
 .desk-hours {
   display: flex;
@@ -499,7 +533,8 @@
   background: var(--faint);
 }
 .desk-candidates button[aria-pressed='true'] {
-  border-color: var(--ink);
+  border-color: var(--desk-highlight);
+  background: var(--desk-selection);
 }
 .desk-preview {
   margin: 0;
@@ -519,7 +554,7 @@
 }
 .desk-preview .desk-proposal {
   color: var(--ink);
-  background: var(--faint);
+  background: var(--desk-selection);
   border-radius: 6px;
 }
 .desk-reminder {
@@ -573,6 +608,7 @@
   border-radius: 4px;
 }
 .desk-mark-list b {
+  white-space: nowrap;
   font-size: 12px;
 }
 .desk-mark-list svg {
@@ -587,7 +623,8 @@
   margin-top: 6px;
 }
 .desk-meals .side-btn[aria-pressed='true'] {
-  background: var(--hover);
+  color: var(--ink);
+  background: var(--desk-selection);
 }
 .desk-meals .side-btn:not(:disabled):hover {
   box-shadow: 0 0 0 1px var(--border);
@@ -686,16 +723,16 @@
   background: transparent;
 }
 .desk-map-cell[data-level='1'] {
-  background: #c9c9c9;
+  background: color-mix(in srgb, var(--desk-highlight) 30%, var(--line));
 }
 .desk-map-cell[data-level='2'] {
-  background: #949494;
+  background: color-mix(in srgb, var(--desk-highlight) 65%, var(--line));
 }
 .desk-map-cell[data-level='3'] {
-  background: #5b5b5b;
+  background: var(--desk-highlight);
 }
 .desk-map-cell[data-level='4'] {
-  background: var(--ink);
+  background: color-mix(in srgb, var(--desk-highlight) 42%, var(--ink));
 }
 .desk-map-cell:is([aria-pressed='true'], :hover):is(button) {
   outline: 1px solid var(--ink);
@@ -726,6 +763,10 @@
   }
 }
 @container (max-width:470px) {
+  .desk-preview li {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
   .desk-date-nav {
     gap: 4px;
   }
@@ -764,24 +805,23 @@
   }
   .desk-bar {
     gap: 4px;
-    min-height: 57px;
-    padding: 0 12px;
+    padding: 0 10px;
   }
   .desk-bar h1 {
-    font-size: 18px;
+    font-size: 15px;
     margin-left: 4px;
   }
-  .desk-bar .secondary {
+  .calendar-desk .desk-bar .secondary {
     font-size: 12px;
-    padding: 6px 10px;
+    padding: 4px 9px;
   }
   .desk-history-buttons {
     display: none;
   }
 }
 @media (max-width: 500px) {
-  .desk-bar .secondary {
-    padding: 6px;
+  .calendar-desk .desk-bar .secondary {
+    padding: 4px 6px;
   }
   .desk-bar .secondary span {
     display: none;

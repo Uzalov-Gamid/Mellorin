@@ -118,7 +118,9 @@ export function asFields(o: Occurrence) {
   return fields
 }
 export function emptyContent(f: Fields) {
-  return !f.title.trim() && !f.notes.trim() && !f.tags.length && !f.checks.length && !f.priority
+  return (
+    !f.title.trim() && !f.notes.trim() && !f.tags.length && !f.checks.length && !f.priority && !f.color
+  )
 }
 export function copyChecks(checks: Check[]): Check[] {
   return checks.map((c) => ({ id: id(), title: c.title, done: false }))
@@ -128,6 +130,7 @@ export function createTemplate(name: string, fields: Fields): Task {
   return {
     ...newTask(source.list),
     templateName: name.trim(),
+    color: source.color,
     title: source.title.trim(),
     kind: source.kind,
     priority: source.priority,
@@ -140,6 +143,7 @@ export function applyTemplate(fields: Fields, template: Task): Fields {
   return {
     ...fields,
     title: template.title,
+    color: template.color || fields.color,
     notes: template.notes,
     priority: template.priority,
     kind: template.kind,

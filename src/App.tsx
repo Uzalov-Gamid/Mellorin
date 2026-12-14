@@ -5,7 +5,6 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
-  Ellipsis,
   Inbox,
   Layers3,
   Link2,
@@ -48,6 +47,7 @@ import {
   sumDays,
   monthAt,
   nextHour,
+  newReminder,
   validDay,
   clock,
   MARKS,
@@ -64,7 +64,13 @@ import { Language, IconButton, useText, capital, Sheet } from './ui'
 import { TimerStatus } from './deskFocus'
 import './desk.css'
 import { applyBulk, BulkError, setSeriesAbandoned } from './toolsBulk'
-import { Sidebar, Preferences } from './Panels'
+import { Sidebar } from './Panels'
+import { Preferences, type PreferenceSection } from './Preferences'
+import { UiPreferences, PopupOrigin } from './ui'
+import { macWindow, windowDragRegion } from './windowChrome'
+import { plannerDefaults, plannerPreview, moveProposal, skipProposal } from './plannerPreview'
+import { PlannerPanel } from './PlannerPanel'
+import { Bell, Circle, CalendarRange, SquareTerminal } from 'lucide-react'
 
 import {
   position,
@@ -293,27 +299,29 @@ export default function App({ initial }: { initial: Store }) {
   }, [pending, error])
   return (
     <Language.Provider value={lang === 'ru'}>
-      {unavailable && (
-        <div className="task-link-message" role="status">
-          {lang === 'ru'
-            ? 'Не удалось открыть задачу по этой ссылке на устройстве.'
-            : 'Could not open this task on this device.'}
-          <button className="plain" onClick={() => setUnavailable(false)}>
-            {lang === 'ru' ? 'Закрыть' : 'Dismiss'}
-          </button>
-        </div>
-      )}
-      <Calendar
-        key={demo ? 'demo' : 'saved'}
-        data={demo || data}
-        write={persist}
-        flushView={flushView}
-        demo={!!demo}
-        exampleMode={() => setDemo(demo ? null : example(today(), lang === 'ru'))}
-        refresh={refresh}
-        pending={pending}
-        error={error}
-      />
+      <UiPreferences.Provider value={(demo || data).settings[0]}>
+        {unavailable && (
+          <div className="task-link-message" role="status">
+            {lang === 'ru'
+              ? 'Не удалось открыть задачу по этой ссылке на устройстве.'
+              : 'Could not open this task on this device.'}
+            <button className="plain" onClick={() => setUnavailable(false)}>
+              {lang === 'ru' ? 'Закрыть' : 'Dismiss'}
+            </button>
+          </div>
+        )}
+        <Calendar
+          key={demo ? 'demo' : 'saved'}
+          data={demo || data}
+          write={persist}
+          flushView={flushView}
+          demo={!!demo}
+          exampleMode={() => setDemo(demo ? null : example(today(), lang === 'ru'))}
+          refresh={refresh}
+          pending={pending}
+          error={error}
+        />
+      </UiPreferences.Provider>
     </Language.Provider>
   )
 }
@@ -433,8 +441,45 @@ function Calendar({
     const timer = window.setTimeout(() => setMessage(null), 8000)
     return () => window.clearTimeout(timer)
   }, [message])
-  const mode = prefs.mode
-  const days = useMemo(() => frame(anchor, mode, prefs.count), [anchor, mode, prefs.count])
+  const [plannerOpen, setPlannerOpen] = useState(false)
+  const [suggestions, setSuggestions] = useState(plannerDefaults)
+  const [minute, setMinute] = useState(0)
+  const [settingsSection, setSettingsSection] = useState<PreferenceSection>('general')
+  const origin = useRef<{ x: number; y: number } | null>(null)
+  useEffect(() => {
+    if (!plannerOpen) return
+    const handle = setInterval(() => setMinute((n) => n + 1), 60000)
+    return () => clearInterval(handle)
+  }, [plannerOpen])
+  useEffect(() => {
+    if (area !== 'calendar') setPlannerOpen(false)
+  }, [area])
+  const plan = useMemo(
+    () => (plannerOpen && area === 'calendar' ? plannerPreview(data, anchor, suggestions) : null),
+    [data, anchor, plannerOpen, area, suggestions, minute],
+  )
+  const mode = plan ? 'multi' : prefs.mode
+  const days = useMemo(
+    () => frame(anchor, mode, plannerOpen ? 4 : prefs.count, prefs),
+    [anchor, mode, prefs.count, prefs.weekStartsOn, prefs.showWeekends, plannerOpen],
+  )
+  const timeZone = useMemo(() => {
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
+    const short = new Intl.DateTimeFormat('en-GB', { timeZoneName: 'short' })
+      .formatToParts(new Date(anchor + 'T12:00:00'))
+      .find((v) => v.type === 'timeZoneName')?.value
+    return { zone, short: zone === 'Europe/Moscow' ? 'MSK' : short || zone }
+  }, [anchor])
+  function openSettings(section: PreferenceSection) {
+    setSettingsSection(section)
+    dismissPanels()
+    setSheet('settings')
+  }
+  function togglePlanner() {
+    dismissPanels()
+    if (!plannerOpen) setSuggestions(plannerDefaults())
+    setPlannerOpen(!plannerOpen)
+  }
   const shown = useMemo(
     () => calendarItems(data, days[0], days[days.length - 1]),
     [data.tasks, data.lists, days, prefs.showDone],
@@ -493,6 +538,7 @@ function Calendar({
         : undefined
   const defaultList =
     data.lists.find((l) => l.id === targetList && !l.archived) ||
+    data.lists.find((l) => l.id === prefs.defaultListId && !l.archived) ||
     data.lists.find((l) => !l.archived && !l.hidden) ||
     data.lists.find((l) => !l.archived) ||
     data.lists[0]
@@ -514,6 +560,8 @@ function Calendar({
     setMessage({ text: s })
   }
   function setPrefs(p: Partial<Prefs>) {
+    if ('mode' in p || 'count' in p || p.drawer) setPlannerOpen(false)
+    if ('defaultDuration' in p) setSuggestions((d) => ({ ...d, defaultMinutes: undefined }))
     write({ ...data, settings: [{ ...prefs, ...p }] })
   }
   function commit(next: Snapshot, info: string, source?: 'replace' | 'import') {
@@ -574,6 +622,7 @@ function Calendar({
     if (menu) dismissPanels()
   }
   function dialog(d: Dialog) {
+    if (d === 'settings') setSettingsSection('general')
     dismissPanels()
     setSheet(d)
   }
@@ -668,7 +717,12 @@ function Calendar({
     setPrefs({ drawer: !prefs.drawer })
   }
   function compose(patch: Partial<Task> = {}) {
-    const task = { ...newTask(defaultList.id, null, null, '', prefs.layer || 1), ...patch }
+    const task = {
+      ...newTask(defaultList.id, null, null, '', prefs.layer || 1),
+      duration: patch.start == null ? 60 : (prefs.defaultDuration ?? 60),
+      ...(patch.date && patch.start != null ? newReminder(prefs) : {}),
+      ...patch,
+    }
     dialog({ type: 'task', item: { task } })
   }
   function quickCreate(initial?: Partial<Task>) {
@@ -691,9 +745,14 @@ function Calendar({
       ...(initial || (d ? { date: d } : {})),
     })
   }
-  function create(date: Day | null = anchor, start: number | null = nextHour(), minutes = 60) {
+  function create(
+    date: Day | null = anchor,
+    start: number | null = nextHour(),
+    minutes = prefs.defaultDuration ?? 60,
+  ) {
     const task = newTask(defaultList.id, date, start, '', prefs.layer || 1)
-    task.duration = minutes
+    task.duration = start === null ? 60 : minutes
+    if (date && start !== null) Object.assign(task, newReminder(prefs))
     dialog({ type: 'task', item: { task } })
   }
   function open(o: Occurrence) {
@@ -715,6 +774,7 @@ function Calendar({
             : (data.blocks.find((b) => b.id === zone.id)?.members ?? null),
           list: zone.list,
           mark: zone.mark,
+          color: zone.color,
           allLists: zone.allLists,
           replaces: zone.auto ? zone.id : zone.replaces,
         }
@@ -859,7 +919,7 @@ function Calendar({
     edit({ occ, patch: completion(occ, closed(occ) ? 'open' : 'done') })
   }
   async function permission() {
-    if (!native || demo) return
+    if (!native || demo || prefs.remindersEnabled === false) return
     const { isPermissionGranted, requestPermission } = await import('@tauri-apps/plugin-notification')
     try {
       if (!(await isPermissionGranted()) && (await requestPermission()) !== 'granted')
@@ -872,7 +932,8 @@ function Calendar({
   useEffect(() => {
     const reminds = (t: Task) =>
       t.reminder || (!!t.rule && Object.values(t.skip).some((p) => p?.reminder))
-    if (!native || demo || position || !data.tasks.some(reminds)) return
+    if (!native || demo || position || prefs.remindersEnabled === false || !data.tasks.some(reminds))
+      return
     const check = async () => {
       const rows = dueAlerts(data)
       if (!rows.length) return
@@ -892,7 +953,7 @@ function Calendar({
     void check().catch(() => {})
     const n = setInterval(() => void check().catch(() => {}), 15000)
     return () => clearInterval(n)
-  }, [data.tasks, data.lists, demo])
+  }, [data.tasks, data.lists, demo, prefs.remindersEnabled])
   useEffect(() => {
     const resize = () => setSmall(window.innerWidth < 980)
     const clicked = (e: PointerEvent) => {
@@ -931,6 +992,11 @@ function Calendar({
         dismissPanels()
         return
       }
+      if ((e.metaKey || e.ctrlKey) && e.code === 'Comma') {
+        e.preventDefault()
+        dialog('settings')
+        return
+      }
       const input =
         e.target instanceof Element
           ? e.target.closest<HTMLElement>('input,textarea,select,[contenteditable]')
@@ -955,7 +1021,8 @@ function Calendar({
       if (e.key === 'Escape') {
         if (e.repeat) return
         dismissPanels()
-        if (!menu && !sideOpen && area === 'calendar' && prefs.drawer) showTasks()
+        if (!menu && !sideOpen && plannerOpen) setPlannerOpen(false)
+        else if (!menu && !sideOpen && area === 'calendar' && prefs.drawer) showTasks()
         else if (!menu && !sideOpen && area !== 'calendar') navigate('calendar')
         else if (!menu && !sideOpen && expanded) void fullscreen()
         return
@@ -1073,7 +1140,21 @@ function Calendar({
   const isEmpty = !data.tasks.length && !data.blocks.length
   const focusMode = prefs.layer !== 0
   return (
-    <div className="app-shell" data-demo={demo}>
+    <div
+      className={'app-shell' + (macWindow ? ' mac-window' : '') + (plan ? ' planning' : '')}
+      data-demo={demo}
+      onPointerDownCapture={(e) => {
+        if (!(e.target as Element).closest('dialog'))
+          origin.current = (e.target as Element).closest(
+            '.grid-wrap,.month,.sidebar,.drawer,.list-workspace',
+          )
+            ? { x: e.clientX, y: e.clientY }
+            : null
+      }}
+      onKeyDownCapture={(e) => {
+        if (!sheet && e.key !== 'Tab') origin.current = null
+      }}
+    >
       {demo && (
         <div className="demo-strip">
           {t('Example week · changes here are temporary', 'Пример недели · изменения здесь временные')}
@@ -1111,11 +1192,17 @@ function Calendar({
         </div>
       )}
       <div className="workspace" inert={!!error}>
+        {macWindow && small && !demo && (
+          <div className="mac-drag-cap" data-tauri-drag-region={windowDragRegion} />
+        )}
         {small && showSide && (
           <button className="scrim" aria-label={t('Dismiss', 'Скрыть')} onClick={dismissPanels} />
         )}
-        {showSide && (
+        {(!small || showSide) && (
           <Sidebar
+            railOnly={!showSide}
+            toggle={() => taskActions.toggleSide()}
+            actions={taskActions}
             data={data}
             days={days}
             anchor={anchor}
@@ -1186,7 +1273,7 @@ function Calendar({
         </Suspense>
         <main className="calendar-main" hidden={area !== 'calendar'}>
           {/* Explicit tab stops keep the toolbar and its menus reachable in WebKit. */}
-          <div className="toolbar" ref={toolbar}>
+          <div className="toolbar" data-tauri-drag-region={windowDragRegion} ref={toolbar}>
             <IconButton
               tabIndex={0}
               label={t('Toggle sidebar', 'Боковая панель')}
@@ -1195,9 +1282,14 @@ function Calendar({
               <PanelLeft />
             </IconButton>
             <div className="date-nav">
-              <button tabIndex={0} onClick={reset} className="today-btn">
-                {t('Today', 'Сегодня')}
-              </button>
+              <IconButton
+                tabIndex={0}
+                onClick={reset}
+                className="today-btn"
+                label={t('Today', 'Сегодня')}
+              >
+                <Circle />
+              </IconButton>
               <IconButton tabIndex={0} label={t('Previous period', 'Назад')} onClick={() => step(-1)}>
                 <ChevronLeft />
               </IconButton>
@@ -1215,8 +1307,10 @@ function Calendar({
                 aria-label={t('Go to date', 'Перейти к дате')}
                 onClick={() => dialog('date')}
               >
-                <span>{title}</span>
-                <ChevronDown size={14} aria-hidden="true" />
+                <span>
+                  {title.slice(0, -4)}
+                  <em>{title.slice(-4)}</em>
+                </span>
               </button>
             </h1>
             <span className="spacer" />
@@ -1246,6 +1340,9 @@ function Calendar({
             >
               <Search />
             </IconButton>
+            <button className="zone-short" title={timeZone.zone} onClick={() => openSettings('general')}>
+              {timeZone.short}
+            </button>
             <div className="popup-root view-control">
               <button
                 tabIndex={0}
@@ -1253,7 +1350,7 @@ function Calendar({
                 aria-expanded={menu === 'views'}
                 onClick={() => toggle('views')}
               >
-                {modes.find(([k]) => k === mode)![1]}
+                {plan ? t('4 days', '4 дня') : modes.find(([k]) => k === mode)![1]}
                 <ChevronDown />
               </button>
               {menu === 'views' && (
@@ -1333,14 +1430,14 @@ function Calendar({
                 </div>
               )}
             </div>
-            <div className="popup-root">
+            <div className="popup-root more-control">
               <IconButton
                 tabIndex={0}
                 label={t('More options', 'Ещё')}
                 onClick={() => toggle('more')}
                 aria-expanded={menu === 'more'}
               >
-                <Ellipsis />
+                <SquareTerminal />
               </IconButton>
               {menu === 'more' && (
                 <div className="pop options">
@@ -1368,7 +1465,7 @@ function Calendar({
                         close()
                       }}
                     >
-                      {[0, 15, 45, 90].map((minutes) => (
+                      {[...new Set([0, 15, 30, 45, 60, 90, 120, prefs.minGap ?? 0])].map((minutes) => (
                         <option key={minutes} value={minutes}>
                           {minutes ? minutes + t(' min or more', ' мин и более') : t('Off', 'Скрыть')}
                         </option>
@@ -1497,8 +1594,28 @@ function Calendar({
               label={t('Toggle tasks', 'Панель задач')}
               onClick={showTasks}
             >
-              <PanelRight />
+              <CalendarRange />
             </IconButton>
+            <IconButton
+              className="reminder-settings"
+              label={t('Reminder settings', 'Настройки напоминаний')}
+              onClick={() => openSettings('reminders')}
+            >
+              <Bell />
+            </IconButton>
+            <button
+              type="button"
+              className="planner-trigger"
+              aria-pressed={plannerOpen}
+              aria-label={t('Planner', 'Планировщик')}
+              onClick={(e) => {
+                e.currentTarget.focus()
+                togglePlanner()
+              }}
+            >
+              <i aria-hidden="true" />
+              <span>{t('Planner', 'Планировщик')}</span>
+            </button>
           </div>
           {(editing || picked.length > 0) && (
             <div className="selection-strip grid-tools">
@@ -1552,6 +1669,11 @@ function Calendar({
               layer={prefs.layer}
               zoom={prefs.zoom}
               items={shown}
+              suggestions={plan?.slots}
+              shiftSuggestion={(key, day, start) =>
+                setSuggestions((d) => moveProposal(d, key, day, start))
+              }
+              skipSuggestion={(key) => setSuggestions((d) => skipProposal(d, key))}
               reveal={reveal}
               anchor={anchor}
               select={select}
@@ -1615,7 +1737,23 @@ function Calendar({
             )}
           </div>
         </main>
-        {area === 'calendar' && prefs.drawer && (
+        {plan && (
+          <PlannerPanel
+            data={data}
+            actions={taskActions}
+            anchor={anchor}
+            draft={suggestions}
+            preview={plan}
+            change={setSuggestions}
+            close={() => setPlannerOpen(false)}
+            openDay={() => {
+              setPlannerOpen(false)
+              navigate('planner')
+            }}
+            openSettings={() => openSettings('planning')}
+          />
+        )}
+        {!plan && area === 'calendar' && prefs.drawer && (
           <aside className="drawer">
             <Suspense fallback={null}>
               <Arrange
@@ -1648,6 +1786,7 @@ function Calendar({
         )}
         {sheet === 'settings' && (
           <Preferences
+            initialSection={settingsSection}
             {...common}
             change={setPrefs}
             editList={editList}
@@ -1677,24 +1816,26 @@ function Calendar({
           </Suspense>
         )}
         {sheet && typeof sheet === 'object' && sheet.type === 'task' && (
-          <TaskEditor
-            key={sheet.item.instance?.key ?? sheet.item.task.id}
-            {...common}
-            state={sheet.item}
-            change={edit}
-            add={add}
-            clone={(v, sourceDraft) => dialog({ type: 'task', item: { task: v, sourceDraft } })}
-            canNotify={native && !demo}
-            update={write}
-            open={open}
-            compose={compose}
-            keepDraft={(value) => {
-              const key = sheet.item.instance?.key
-              if (!key) keepDraft(value)
-              else if (value) drafts.current.set(key, value)
-              else drafts.current.delete(key)
-            }}
-          />
+          <PopupOrigin.Provider value={origin.current}>
+            <TaskEditor
+              key={sheet.item.instance?.key ?? sheet.item.task.id}
+              {...common}
+              state={sheet.item}
+              change={edit}
+              add={add}
+              clone={(v, sourceDraft) => dialog({ type: 'task', item: { task: v, sourceDraft } })}
+              canNotify={native && !demo}
+              update={write}
+              open={open}
+              compose={compose}
+              keepDraft={(value) => {
+                const key = sheet.item.instance?.key
+                if (!key) keepDraft(value)
+                else if (value) drafts.current.set(key, value)
+                else drafts.current.delete(key)
+              }}
+            />
+          </PopupOrigin.Provider>
         )}
         {sheet &&
           typeof sheet === 'object' &&

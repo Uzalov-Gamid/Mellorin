@@ -1963,8 +1963,11 @@ dependencies = [
 
 [[package]]
 name = "mellorin-calendar"
-version = "1.0.0-alpha.5"
+version = "1.0.0-alpha.6"
 dependencies = [
+ "objc2",
+ "objc2-app-kit",
+ "objc2-foundation",
  "percent-encoding",
  "reqwest 0.12.28",
  "rusqlite",

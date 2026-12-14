@@ -1,38 +1,27 @@
-import { readFileSync, readdirSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
+import { listColor } from '../src/colors'
 import { MARKS, empty } from '../src/model'
 import { example } from '../src/example'
 import { backup, restore, readSource, importSource } from '../src/imports'
-
-describe('monochrome first run', () => {
-  it('uses neutral colors throughout the app, sample week and brand artwork', () => {
-    const files = [
-      ...readdirSync('src')
-        .filter((x) => /\.(css|tsx?)$/.test(x))
-        .map((x) => 'src/' + x),
-      'docs/mark.svg',
-      'src-tauri/icons/icon-source.svg',
-    ]
-    for (const file of files) {
-      const text = readFileSync(file, 'utf8')
-      for (const [, value] of text.matchAll(/#([a-f0-9]{8}|[a-f0-9]{6}|[a-f0-9]{4}|[a-f0-9]{3})\b/gi)) {
-        const hex = value.length <= 4 ? value.replace(/./g, '$&$&') : value
-        expect(hex.slice(0, 2), file + ' #' + value).toBe(hex.slice(2, 4))
-        expect(hex.slice(2, 4), file + ' #' + value).toBe(hex.slice(4, 6))
-      }
-      expect(text, file).not.toMatch(
-        /(?:background|color|stroke|fill)\s*[:=]\s*["']?(green|lime|teal|red|blue|orange|yellow|purple|pink|rgb\(|hsl\()/i,
-      )
-    }
+describe('desktop appearance', () => {
+  it('uses a neutral dark workspace with violet primary actions and independent list colors', () => {
+    const css = readFileSync('src/theme.css', 'utf8')
+    expect(css).toContain('color-scheme: dark')
+    expect(css).toContain('--paper: #1e1e1e')
+    expect(css).toContain('--action: #5953e0')
+    const data = empty()
+    data.lists[0].color = '#12AC38'
+    expect(listColor(restore(backup(data)).lists[0])).toBe('#12AC38')
     expect(readFileSync('docs/mark.svg', 'utf8')).toBe(
       readFileSync('src-tauri/icons/icon-source.svg', 'utf8'),
     )
   })
-  it('keeps visual styles out of the stored identity of lists and imported calendars', () => {
+  it('keeps identity and fallback colors for lists without a custom accent', () => {
     const s = example('2030-04-15', true)
     expect(s.lists.map((l) => l.mark)).toEqual([...MARKS])
+    expect(new Set(s.lists.map(listColor)).size).toBe(5)
     const data = importSource(empty(), readSource('- [ ] Make tea', 'sample.md')).data
     expect(restore(backup(data)).lists.every((l) => MARKS.includes(l.mark))).toBe(true)
-    expect(backup(data)).not.toContain('"color"')
   })
 })

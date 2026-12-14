@@ -29,7 +29,15 @@ import {
 import { IconButton, Sheet, useText } from './ui'
 import { ScopeEditor } from './Editors'
 import { sameRecord } from './storage'
-import { type Base, asDuration, ConfirmButtons, useClock, SnapshotInput, useDraft } from './deskShared'
+import {
+  type Base,
+  asDuration,
+  ConfirmButtons,
+  useClock,
+  SnapshotInput,
+  useDraft,
+  useTimeRange,
+} from './deskShared'
 import { readJournal, mergeJournal } from './deskHistory'
 import { MarkerPanel } from './deskMarkers'
 import { markerTitle } from './deskLogic'
@@ -43,7 +51,6 @@ import {
   fitTask,
   freeWindows,
   journalRow,
-  spanLabel,
   writeJournal,
 } from './deskPlan'
 import { DailyLog } from './deskJournal'
@@ -67,6 +74,7 @@ function BookingPreview({
   target: Booking['target']
 }) {
   const { t } = useText()
+  const spanLabel = useTimeRange()
   // Compare the actual ends: an earlier start can outlast several overlapping entries.
   let previous: (typeof timed)[number] | undefined
   let next: (typeof timed)[number] | undefined
@@ -115,7 +123,8 @@ function TaskPlan({
   changeStart: (v: number) => void
   refreshPlan: () => void
 }) {
-  const { t, ru } = useText()
+  const { t, ru, time, prefs } = useText()
+  const spanLabel = useTimeRange()
   const { gaps, candidates } = plan
   const [picked, setPicked] = useState<{ at: number; parent?: string }>(() => {
     // The grid includes the current minute. The planner starts at the next
@@ -224,7 +233,7 @@ function TaskPlan({
             .map((m) => (
               <span
                 key={m.id}
-                title={markerTitle(m, ru) + ' ' + clock(m.minute)}
+                title={markerTitle(m, ru) + ' ' + time(m.minute)}
                 style={{ left: m.minute / 14.4 + '%' }}
               />
             ))}
@@ -246,11 +255,11 @@ function TaskPlan({
         )}
       </div>
       <div className="desk-hours" aria-hidden="true">
-        <span>00</span>
-        <span>06</span>
-        <span>12</span>
-        <span>18</span>
-        <span>24</span>
+        {[0, 6, 12, 18, 24].map((hour) => (
+          <span key={hour}>
+            {prefs.hourFormat === '12' ? time(hour * 60, true) : String(hour).padStart(2, '0')}
+          </span>
+        ))}
       </div>
       {day >= today() && (
         <div className="desk-controls">

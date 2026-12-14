@@ -186,6 +186,7 @@ export function arrangementTask(s: Snapshot, selection: Arrangement, title: stri
   const active = s.lists.filter((l) => !l.archived)
   const list =
     (selection.by === 'list' ? active.find((l) => l.id === selection.list) : undefined) ||
+    active.find((l) => l.id === s.settings[0].defaultListId) ||
     active.find((l) => !l.hidden) ||
     active[0]
   const task = newTask(list.id, null, null, title, s.settings[0].layer || 1)

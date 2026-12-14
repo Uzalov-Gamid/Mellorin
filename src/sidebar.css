@@ -1,0 +1,671 @@
+/* The rail remains mounted while the list panel is collapsed. */
+.workspace > .workspace-rail {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 82px;
+  min-height: 0;
+  flex: none;
+  background: #1e1e1e;
+  color: var(--ink);
+  box-shadow: inset -1px 0 var(--line);
+}
+.workspace-rail .rail-drag {
+  height: 50px;
+  width: 100%;
+  flex: none;
+}
+.workspace-rail .rail-buttons {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  overflow: auto;
+  scrollbar-width: thin;
+  gap: 4px;
+  padding-bottom: 12px;
+}
+.workspace-rail .rail-buttons .icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
+  color: var(--muted);
+  background: transparent;
+}
+.workspace-rail .rail-buttons .icon svg {
+  width: 18px;
+  height: 18px;
+  stroke-width: 1.75;
+}
+.workspace-rail .rail-buttons .icon:hover {
+  color: var(--ink);
+  background: var(--hover);
+}
+.workspace-rail .rail-buttons .icon[aria-current='page'] {
+  background: #39393c;
+  color: var(--ink);
+}
+.workspace-rail .rail-buttons .icon:first-child[aria-expanded='true'] {
+  color: var(--ink);
+}
+.workspace-rail .rail-buttons .spacer {
+  width: 100%;
+  min-height: 10px;
+}
+.workspace-rail .rail-divider {
+  background: var(--line);
+  width: 26px;
+  height: 1px;
+  flex: none;
+  margin: 6px 0;
+}
+.workspace > .task-sidebar.sidebar {
+  container: tasks / inline-size;
+  background: #1a1a1a;
+  color: var(--ink);
+  width: var(--sidebar-width, 328px);
+  flex: none;
+  min-height: 0;
+  min-width: 0;
+  border-right: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+}
+.task-sidebar.sidebar .brand {
+  flex: none;
+  height: 50px;
+  min-height: 50px;
+  padding: 0 12px 0 18px;
+  gap: 6px;
+  font-size: 17px;
+  font-weight: 580;
+  letter-spacing: -0.02em;
+}
+.task-sidebar .sidebar-controls {
+  display: flex;
+  flex: none;
+  gap: 4px;
+}
+.task-sidebar .sidebar-controls .icon,
+.task-sidebar .brand .mobile-close {
+  color: var(--muted);
+  height: 28px;
+  width: 28px;
+}
+.task-sidebar .sidebar-controls .icon[aria-expanded='true'] {
+  color: var(--ink);
+  background: var(--hover);
+}
+.task-sidebar .sidebar-controls .icon:hover,
+.task-sidebar .brand .mobile-close:hover {
+  color: var(--ink);
+}
+.task-sidebar .sidebar-controls .icon svg {
+  width: 16px;
+  height: 16px;
+  stroke-width: 1.65;
+}
+.task-sidebar .mobile-actions {
+  position: absolute;
+  top: 11px;
+  right: 46px;
+}
+.task-sidebar .side-scroll {
+  overflow: auto;
+  min-width: 0;
+  padding: 0 10px 12px;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+}
+.task-sidebar
+  .side-scroll
+  :is(.main-nav, .sidebar-lists, .sidebar-tools, .tag-nav, .folder, .sidebar-list, .sidebar-tasks) {
+  min-width: 0;
+}
+.task-sidebar .side-scroll :is(.side-btn, .list-toggle) {
+  display: flex;
+  min-width: 0;
+  min-height: 36px;
+  height: auto;
+  gap: 9px;
+  padding: 4px 9px;
+  font-size: 13px;
+  font-weight: 460;
+  color: var(--ink);
+  border-radius: 5px;
+  text-align: left;
+}
+.task-sidebar .side-btn svg,
+.task-sidebar .connect-link svg {
+  width: 16px;
+  height: 16px;
+  stroke-width: 1.65;
+  flex: none;
+}
+.task-sidebar .side-scroll .side-btn.selected,
+.task-sidebar .side-scroll .cal-list.selected,
+.task-sidebar .side-scroll .folder-link.selected {
+  color: var(--ink);
+  background: var(--faint);
+  font-weight: 560;
+}
+.task-sidebar .side-scroll :is(.cal-list, .side-btn, .folder-link):hover {
+  background: var(--hover);
+}
+.task-sidebar .side-scroll .main-nav {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+}
+.task-sidebar .main-nav .side-btn.smart-link {
+  min-height: 31px;
+  padding-left: 34px;
+  color: var(--muted);
+}
+.task-sidebar .main-nav .side-btn.smart-link:is(.selected, :hover) {
+  color: var(--ink);
+}
+.task-sidebar .side-scroll .section-title {
+  margin: 8px 8px 2px;
+  padding-top: 7px;
+  height: 32px;
+  border-top: 1px solid var(--line);
+  letter-spacing: 0;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 520;
+}
+.task-sidebar .side-scroll .list-count {
+  min-width: 14px;
+  flex: none;
+  height: auto;
+  margin-left: auto;
+  text-align: center;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  line-height: 16px;
+  color: var(--muted);
+  font-weight: 450;
+}
+.task-sidebar .side-scroll .sidebar-lists {
+  display: flex;
+  flex-direction: column;
+}
+.task-sidebar .side-scroll .add-sidebar-list {
+  order: 1;
+  margin-top: 2px;
+  min-height: 36px;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.task-sidebar .side-scroll .add-sidebar-list:hover {
+  color: var(--ink);
+}
+.task-sidebar .side-scroll .folder-link .side-btn {
+  padding-left: 0;
+  background: transparent;
+}
+.task-sidebar .side-scroll .folder .sidebar-list {
+  margin-left: 14px;
+}
+.task-sidebar .side-scroll .folder .cal-list {
+  margin-left: 0;
+}
+.task-sidebar .sidebar-list .cal-list {
+  min-height: 40px;
+  border-radius: 5px;
+  display: flex;
+  align-items: center;
+  padding-right: 2px;
+  min-width: 0;
+}
+.task-sidebar .sidebar-list .cal-list .list-toggle {
+  min-width: 0;
+  flex: 1;
+  gap: 9px;
+  min-height: 40px;
+  padding-inline: 10px 5px;
+  background: transparent;
+  font-size: 13.5px;
+  font-weight: 510;
+  color: var(--ink);
+  cursor: pointer;
+}
+.task-sidebar .sidebar-list .cal-list .list-toggle .sidebar-dot {
+  display: inline-block;
+  flex: none;
+  width: 10px;
+  min-width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  background: transparent;
+  margin: 0 2px 0 1px;
+  opacity: 1;
+}
+.task-sidebar .sidebar-list .cal-list.muted-list .list-toggle .sidebar-dot {
+  opacity: 0.62;
+}
+.task-sidebar .sidebar-list .cal-list .list-count {
+  margin-left: 0;
+}
+.task-sidebar .sidebar-list .cal-list .icon,
+.task-sidebar .sidebar-actions,
+.task-sidebar .sidebar-query .icon,
+.task-sidebar .sidebar-new-task .icon {
+  width: 26px;
+  height: 26px;
+  flex: none;
+  color: var(--muted);
+  background: transparent;
+}
+.task-sidebar .sidebar-list .cal-list .icon svg,
+.task-sidebar .sidebar-actions svg,
+.task-sidebar .sidebar-new-task .icon svg,
+.task-sidebar .sidebar-query .icon svg {
+  width: 15px;
+  height: 15px;
+  stroke-width: 1.65;
+}
+.task-sidebar .sidebar-list .cal-list .icon:hover,
+.task-sidebar .sidebar-actions:hover,
+.task-sidebar .sidebar-query .icon:hover,
+.task-sidebar .sidebar-new-task .icon:hover {
+  background: color-mix(in srgb, var(--ink) 9%, transparent);
+  color: var(--ink);
+}
+.task-sidebar .sidebar-list .cal-list .icon,
+.task-sidebar .sidebar-task .sidebar-actions {
+  opacity: 0;
+}
+.task-sidebar .sidebar-list .cal-list .sidebar-fold-list,
+.task-sidebar .sidebar-list .cal-list.muted-list .list-eye,
+.task-sidebar .sidebar-list .cal-list:is(:hover, :focus-within) .icon,
+.task-sidebar .sidebar-task:is(:hover, :focus-within) .sidebar-actions {
+  opacity: 1;
+}
+.task-sidebar .sidebar-filter {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: none;
+  padding: 0 12px 8px;
+  border-bottom: 1px solid var(--line);
+}
+.task-sidebar .sidebar-filter label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+  margin-left: 3px;
+  min-height: 28px;
+}
+.task-sidebar .sidebar-filter label input {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+}
+.task-sidebar .sidebar-query,
+.task-sidebar .sidebar-new-task {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  background: var(--faint);
+  border: 1px solid transparent;
+  border-radius: 5px;
+  min-height: 34px;
+  padding: 2px 3px 2px 9px;
+  color: var(--muted);
+}
+.task-sidebar .sidebar-query:focus-within,
+.task-sidebar .sidebar-new-task:focus-within {
+  border-color: var(--accent);
+}
+.task-sidebar .sidebar-query input,
+.task-sidebar .sidebar-new-task input {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  min-height: 26px;
+  padding: 0;
+  outline: none;
+  box-shadow: none;
+  border: none;
+  font-size: 13px;
+  color: var(--ink);
+  background: transparent;
+}
+.task-sidebar .sidebar-query input::placeholder,
+.task-sidebar .sidebar-new-task input::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+.task-sidebar .sidebar-query > svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+}
+.task-sidebar .sidebar-empty {
+  font-size: 12.5px;
+  margin: 6px 10px 10px;
+  color: var(--muted);
+  line-height: 1.4;
+}
+.task-sidebar .sidebar-new-task {
+  margin: 1px 2px 4px;
+  gap: 9px;
+}
+.task-sidebar .sidebar-task {
+  display: flex;
+  align-items: flex-start;
+  min-width: 0;
+  min-height: 40px;
+  gap: 4px;
+  padding: 6px 2px 6px 5px;
+  border-radius: 5px;
+  cursor: grab;
+}
+.task-sidebar .sidebar-task:hover {
+  background: var(--hover);
+}
+.task-sidebar .sidebar-task :is(.sidebar-complete, .sidebar-kind) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 5px;
+  width: 26px;
+  height: 26px;
+  flex: none;
+  color: var(--muted);
+}
+.task-sidebar .sidebar-task .sidebar-complete:hover {
+  background: var(--faint);
+  color: var(--ink);
+}
+.task-sidebar .sidebar-task-box {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  border: 1.3px solid currentColor;
+  border-radius: 3px;
+  flex: none;
+}
+.task-sidebar .sidebar-task-box svg {
+  opacity: 0;
+  width: 11px;
+  height: 11px;
+  stroke-width: 2.5;
+}
+.task-sidebar .sidebar-complete:hover .sidebar-task-box svg {
+  opacity: 1;
+}
+.task-sidebar .sidebar-kind svg {
+  width: 15px;
+  height: 15px;
+}
+.task-sidebar .sidebar-task-name {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 26px;
+  min-width: 0;
+  gap: 2px;
+  padding: 4px 0;
+  align-items: flex-start;
+  justify-content: center;
+  text-align: left;
+  color: var(--ink);
+  cursor: inherit;
+  font-size: 13px;
+  line-height: 18px;
+}
+.task-sidebar .sidebar-task-name > span:first-child {
+  text-align: left;
+  overflow-wrap: anywhere;
+  min-width: 0;
+  max-width: 100%;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.task-sidebar .sidebar-task-name .sidebar-meta,
+.task-sidebar .sidebar-meta span {
+  display: flex;
+  align-items: center;
+  color: var(--muted);
+  gap: 4px;
+  font-size: 11.5px;
+  line-height: 15px;
+  flex-wrap: wrap;
+}
+.task-sidebar .sidebar-task-name .sidebar-meta {
+  gap: 3px 8px;
+}
+.task-sidebar .sidebar-meta svg {
+  width: 12px;
+  height: 12px;
+  flex: none;
+  stroke-width: 1.65;
+}
+.task-sidebar .sidebar-tasks .sidebar-more {
+  margin: 2px 8px 4px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.task-sidebar .mini-calendar {
+  margin: 0 6px 6px;
+  padding: 0 0 7px;
+  border-bottom: 1px solid var(--line);
+}
+.task-sidebar .mini-caption {
+  gap: 1px;
+  height: 32px;
+  margin: 0 0 1px;
+  font-size: 12.5px;
+  letter-spacing: 0;
+}
+.task-sidebar .mini-caption b {
+  font-weight: 550;
+  min-width: 0;
+}
+.task-sidebar .mini-caption .icon {
+  width: 26px;
+  height: 26px;
+  color: var(--muted);
+}
+.task-sidebar.sidebar .mini-days {
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  row-gap: 1px;
+}
+.task-sidebar .mini-days > span {
+  line-height: 21px;
+}
+.task-sidebar .mini-days button {
+  min-width: 0;
+  height: 25px;
+  line-height: 25px;
+  font-size: 11.5px;
+}
+.task-sidebar .mini-days button > span {
+  width: min(25px, 100%);
+  height: 25px;
+  display: inline-grid;
+  place-items: center;
+}
+.task-sidebar .mini-days button.today > span {
+  background: var(--action);
+  color: var(--accent-label);
+}
+.task-sidebar.sidebar .side-footer {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 3px;
+  flex: none;
+  padding: 7px 0;
+  margin: 0 12px;
+}
+.task-sidebar .side-footer > :not(.side-btn, .connect-link) {
+  width: 100%;
+}
+.task-sidebar .side-footer :is(.side-btn, .connect-link) {
+  flex: 0 1 auto;
+  width: auto;
+  min-width: 0;
+  padding: 4px 7px;
+  min-height: 32px;
+  height: auto;
+  margin: 0;
+  font-size: 12.5px;
+  gap: 7px;
+  color: var(--muted);
+}
+.task-sidebar .side-footer :is(.side-btn, .connect-link):hover {
+  color: var(--ink);
+}
+.task-sidebar .side-footer .connect-link {
+  flex: 1 1 0%;
+}
+.task-sidebar .side-footer .side-btn {
+  margin-left: auto;
+}
+@media (min-width: 980px) {
+  .task-sidebar .side-scroll > .section-title:first-child {
+    border-top: 0;
+    height: 24px;
+    margin-top: 0;
+    padding-top: 0;
+  }
+  .task-sidebar .side-scroll .main-nav {
+    border-top: 1px solid var(--line);
+    padding-top: 5px;
+    margin-top: 8px;
+  }
+  .task-sidebar .mini-calendar {
+    border-top: 1px solid var(--line);
+    border-bottom: 0;
+    padding-top: 6px;
+    margin-top: 10px;
+  }
+  .task-sidebar .mini-days.mini-folded {
+    display: none;
+  }
+}
+@media (max-width: 979px) {
+  .workspace > .workspace-rail {
+    display: none;
+  }
+  .workspace > .task-sidebar.sidebar {
+    width: 260px;
+    max-width: 100vw;
+  }
+  .task-sidebar .mini-caption .mini-toggle {
+    display: none;
+  }
+  .task-sidebar .mini-caption {
+    padding-left: 6px;
+  }
+  .workspace > .task-sidebar.native-sidebar .brand {
+    padding-left: 85px;
+  }
+}
+@media (hover: none), (max-width: 979px) {
+  .task-sidebar .sidebar-list .cal-list .icon,
+  .task-sidebar .sidebar-task .sidebar-actions {
+    opacity: 1;
+  }
+}
+@container tasks (max-width:302px) {
+  .task-sidebar .side-scroll {
+    padding-inline: 7px;
+  }
+  .task-sidebar.sidebar .side-footer {
+    margin-inline: 5px;
+  }
+  .task-sidebar .side-footer :is(.side-btn, .connect-link) {
+    font-size: 12px;
+    gap: 4px;
+    padding-inline: 2px;
+  }
+  .task-sidebar .side-footer :is(.side-btn, .connect-link) svg {
+    width: 14px;
+    height: 14px;
+  }
+  .task-sidebar .sidebar-list .cal-list .list-toggle {
+    padding-inline: 7px 3px;
+    gap: 6px;
+    font-size: 13px;
+  }
+  .task-sidebar .sidebar-list .cal-list .list-count {
+    margin: 0;
+  }
+  .task-sidebar .side-scroll .folder .sidebar-list {
+    margin-left: 7px;
+  }
+}
+@container tasks (max-width:245px) {
+  .task-sidebar .side-scroll {
+    padding-inline: 5px;
+  }
+  .task-sidebar.sidebar .brand {
+    padding-inline: 10px 6px;
+  }
+  .task-sidebar .side-footer :is(.side-btn, .connect-link) {
+    flex: 1 1 100%;
+    width: 100%;
+  }
+  .task-sidebar .side-scroll .sidebar-list .cal-list {
+    padding-right: 0;
+    min-height: 36px;
+  }
+  .task-sidebar .sidebar-list .cal-list .list-toggle {
+    padding-inline: 3px 1px;
+    gap: 4px;
+    min-height: 36px;
+    font-size: 12px;
+  }
+  .task-sidebar .sidebar-list .cal-list .icon {
+    width: 24px;
+    height: 24px;
+  }
+  .task-sidebar .sidebar-list .cal-list .list-count {
+    display: none;
+  }
+  .task-sidebar .side-scroll .main-nav .smart-link {
+    padding-left: 19px;
+  }
+  .task-sidebar .mini-calendar {
+    margin-inline: 0;
+  }
+  .task-sidebar .mini-caption {
+    font-size: 11px;
+  }
+  .task-sidebar .mini-caption .icon {
+    width: 24px;
+    height: 24px;
+  }
+  .task-sidebar .side-scroll :is(.side-btn, .list-toggle) {
+    padding-inline: 6px;
+    font-size: 12.5px;
+    gap: 6px;
+  }
+  .task-sidebar .side-scroll .folder .sidebar-list {
+    margin-left: 3px;
+  }
+  .task-sidebar .sidebar-task {
+    padding-inline: 1px;
+    gap: 2px;
+  }
+  .task-sidebar .sidebar-task-name {
+    font-size: 12.5px;
+  }
+  .task-sidebar .sidebar-filter {
+    padding-inline: 6px;
+  }
+}

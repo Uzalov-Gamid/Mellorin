@@ -65,7 +65,16 @@ pub async fn open_workspace_window(app: tauri::AppHandle, target: Position) -> R
     } else {
         (1300., 850.)
     };
-    WebviewWindowBuilder::new(&app, label, WebviewUrl::App("index.html".into()))
+    #[cfg(target_os = "macos")]
+    let builder = if target.task.is_none() {
+        let config = crate::window_chrome::calendar_config(label);
+        WebviewWindowBuilder::from_config(&app, &config).map_err(fail)?
+    } else {
+        WebviewWindowBuilder::new(&app, label, WebviewUrl::App("index.html".into()))
+    };
+    #[cfg(not(target_os = "macos"))]
+    let builder = WebviewWindowBuilder::new(&app, label, WebviewUrl::App("index.html".into()));
+    builder
         .title("Mellorin")
         .inner_size(width, height)
         .min_inner_size(360., 480.)

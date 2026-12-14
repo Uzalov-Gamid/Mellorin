@@ -14,7 +14,7 @@
 .editor-stack {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 8px;
   min-width: 0;
 }
 .editor-kind,
@@ -36,20 +36,8 @@
 .editor-child {
   justify-content: space-between;
 }
-.editor-kind .segmented {
-  min-width: 0;
-}
-.point-toggle {
-  grid-column: -2/-1;
-  justify-self: start;
-}
 .editor-indent {
-  margin-left: 126px;
-}
-@media (min-width: 491px) {
-  .editor-form .field-pair {
-    grid-template-columns: 116px minmax(0, 1fr);
-  }
+  margin-left: var(--editor-space);
 }
 .editor-field {
   position: relative;
@@ -58,31 +46,8 @@
 .editor-field input::-webkit-calendar-picker-indicator {
   display: none;
 }
-.editor-field input[type='date'],
-.editor-field input[type='time'] {
-  padding-inline: 9px 31px;
-  font-size: 13px;
-}
-.editor-field input[type='time'] {
-  width: 91px;
-}
-.editor-field .editor-picker-toggle {
-  position: absolute;
-  right: 3px;
-  width: 27px;
-  height: 28px;
-  color: var(--muted);
-}
 .editor-schedule .number {
-  width: 66px;
-}
-.editor-schedule .field-pair > span,
-.editor-schedule .field-pair > label {
-  white-space: normal;
-  line-height: 1.28;
-}
-.editor-schedule .field-pair > span svg {
-  flex: none;
+  width: 57px;
 }
 .editor-picker {
   width: min(100%, 324px);
@@ -139,16 +104,6 @@
 .editor-days button[aria-pressed='true'] {
   background: var(--accent);
   color: var(--accent-label);
-}
-.editor-schedule .editor-add-end {
-  min-height: 23px;
-  margin-top: -9px;
-  align-self: flex-start;
-  text-align: left;
-  font-size: 12px;
-  font-weight: 450;
-  color: var(--muted);
-  padding: 3px 0;
 }
 .editor-checks,
 .editor-subtasks,
@@ -322,31 +277,755 @@
 .editor-templates .hint:empty {
   display: none;
 }
-@media (max-width: 448px) {
-  .editor-controls .editor-block-time {
+
+/* The header and actions stay put while a long draft scrolls between them. */
+dialog:has(> .editor-sheet) {
+  width: 390px;
+  border-radius: 10px;
+  background: var(--panel, var(--soft));
+  font-size: 13px;
+  --editor-caption: 85px;
+  --editor-space: calc(var(--editor-caption) + 7px);
+}
+dialog.small:has(> .editor-list) {
+  width: 323px;
+  --editor-caption: 72px;
+}
+dialog:has(> :is(.editor-form, .editor-block)) > .dialog-head {
+  position: absolute;
+  top: 5px;
+  right: 7px;
+  padding: 0;
+  z-index: 1;
+}
+dialog:has(> :is(.editor-form, .editor-block)) > .dialog-head h2 {
+  position: absolute;
+  clip-path: inset(50%);
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}
+dialog:has(> :is(.editor-list, .editor-scope)) > .dialog-head {
+  padding: 7px 8px 7px 15px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--line);
+}
+dialog:has(> :is(.editor-list, .editor-scope)) > .dialog-head h2 {
+  font-size: 14px;
+  font-weight: 560;
+  letter-spacing: -0.1px;
+}
+dialog:has(> .editor-sheet) .icon {
+  width: 28px;
+  height: 28px;
+  color: var(--muted);
+  border-radius: 5px;
+}
+dialog:has(> .editor-sheet) svg {
+  width: 16px;
+  height: 16px;
+  stroke-width: 1.6;
+}
+dialog .editor-sheet .dialog-content,
+dialog .editor-scope {
+  padding: 9px 15px 11px;
+  gap: 8px;
+  overscroll-behavior: contain;
+}
+dialog .editor-sheet :is(select, input:not([type='checkbox']), textarea) {
+  color: var(--ink);
+  padding-block: 4px;
+  min-height: 28px;
+  border-radius: 5px;
+}
+dialog .editor-sheet :is(select, input:not([type='checkbox'])) {
+  border: 1px solid transparent;
+  background-color: transparent;
+  padding-left: 5px;
+}
+dialog .editor-sheet select {
+  padding-right: 22px;
+  text-overflow: ellipsis;
+}
+dialog .editor-sheet input[type='date'] {
+  width: 129px;
+}
+dialog .editor-form .editor-field :is(input[type='date'], input[type='time']) {
+  font-size: 13px;
+  padding-inline: 5px 25px;
+}
+/* Let the native field reserve room for the AM/PM control in 12-hour locales. */
+dialog .editor-form .editor-field input[type='time'],
+dialog .editor-form .editor-quick-date input[type='date'],
+dialog .editor-form .editor-quick-time input[type='time'] {
+  width: auto;
+}
+dialog .editor-form .editor-field .editor-picker-toggle {
+  position: absolute;
+  right: 0;
+  width: 25px;
+  height: 26px;
+}
+dialog .editor-form .editor-field .icon svg {
+  width: 14px;
+  height: 14px;
+}
+dialog .editor-sheet :is(select, input:not([type='checkbox'])):hover {
+  background-color: var(--hover);
+}
+dialog .editor-sheet :is(select, input:not([type='checkbox']), textarea):focus-visible {
+  border: 1px solid var(--accent);
+  box-shadow: 0 0 0 2px var(--focus-ring);
+}
+dialog .editor-sheet input.title-input {
+  font-weight: 540;
+  font-size: 17px;
+  padding: 3px 4px;
+  letter-spacing: -0.23px;
+  min-height: 33px;
+  width: 100%;
+}
+dialog .editor-sheet input.title-input:focus-visible {
+  border-color: transparent;
+  box-shadow: none;
+  background: var(--soft);
+}
+dialog .editor-sheet :is(.hint, small) {
+  font-size: 12px;
+}
+dialog .editor-sheet .field-pair {
+  grid-template-columns: var(--editor-caption) minmax(0, 1fr);
+  column-gap: 7px;
+  row-gap: 2px;
+}
+dialog .editor-sheet .field-pair > :is(label, span) {
+  justify-content: flex-end;
+  gap: 4px;
+  font-size: 12px;
+  line-height: 1.3;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+dialog .editor-sheet .control-row {
+  gap: 3px;
+  min-width: 0;
+}
+dialog .editor-sheet .text-button {
+  min-height: 25px;
+  font-size: 12px;
+  font-weight: 450;
+  color: var(--muted);
+  padding: 3px 5px;
+  border-radius: 5px;
+}
+dialog .editor-sheet .text-button:hover {
+  color: var(--ink);
+  background: var(--hover);
+}
+dialog .editor-sheet :is(.hint, .warning, .danger-box) {
+  margin: 0;
+}
+.editor-bar {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  height: 39px;
+  flex: none;
+  padding: 0 39px 0 11px;
+  border-bottom: 1px solid var(--line);
+}
+.editor-bar .editor-list-choice {
+  flex: 1;
+}
+.editor-bar .editor-layer-choice {
+  max-width: 44%;
+}
+
+/* Quick entry: date and status in the header, typing area in the middle and list below. */
+dialog:has(> .editor-form) {
+  width: 376px;
+}
+dialog:has(> .editor-form) > .dialog-head {
+  top: 8px;
+  right: 9px;
+}
+.editor-task-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  min-height: 45px;
+  padding: 5px 39px 5px 10px;
+  border-bottom: 1px solid var(--line);
+}
+.editor-task-head .editor-completion {
+  position: relative;
+  margin-right: 5px;
+}
+.editor-task-head .editor-completion::after {
+  content: '';
+  position: absolute;
+  width: 1px;
+  height: 15px;
+  right: -3px;
+  background: var(--border);
+}
+.editor-task-head .editor-open-schedule,
+.editor-task-head .editor-unset-date {
+  min-height: 28px;
+  min-width: 27px;
+  padding: 3px 4px;
+  border-radius: 5px;
+  color: var(--muted);
+}
+.editor-task-head .editor-open-schedule[aria-expanded='true'] {
+  flex: 1;
+  justify-content: flex-start;
+  color: var(--ink);
+  overflow: hidden;
+}
+.editor-task-head .editor-open-schedule[aria-expanded='true'] svg,
+.editor-form .editor-task-head:has(input[type='date']) .editor-open-schedule svg {
+  color: color-mix(in srgb, var(--accent) 56%, var(--ink));
+}
+.editor-task-head button:hover:not(:disabled) {
+  color: var(--ink);
+  background: var(--hover);
+}
+.editor-quick-date,
+.editor-quick-time {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  min-width: 0;
+}
+.editor-quick-date {
+  flex: 1;
+  flex-wrap: wrap;
+}
+.editor-quick-time {
+  flex: none;
+}
+.editor-quick-time > span {
+  color: var(--muted);
+}
+.editor-task-head .editor-span {
+  min-width: 24px;
+  min-height: 26px;
+  border-radius: 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
+dialog .editor-form .editor-quick-date input {
+  padding: 3px 1px;
+  font-size: 12px;
+  line-height: 1.25;
+  border-radius: 4px;
+}
+.editor-quick-date input::-webkit-calendar-picker-indicator {
+  display: none;
+}
+dialog .editor-form .editor-priority,
+dialog .editor-form .editor-quick-actions .editor-option {
+  position: relative;
+  display: grid;
+  place-items: center;
+  grid-template-columns: minmax(0, 1fr);
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 5px;
+  color: var(--muted);
+}
+dialog .editor-form .editor-priority select,
+dialog .editor-form .editor-quick-actions .editor-option select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+  opacity: 0;
+  padding: 0;
+}
+dialog .editor-form .editor-priority[data-priority='1'] {
+  color: color-mix(in srgb, var(--accent) 55%, var(--ink));
+}
+dialog .editor-form .editor-priority[data-priority='2'] {
+  color: var(--warning, #f5b056);
+}
+dialog .editor-form .editor-priority[data-priority='3'] {
+  color: var(--danger, var(--urgent));
+}
+dialog .editor-form .editor-priority:hover,
+dialog .editor-form .editor-quick-actions .editor-option:hover,
+dialog .editor-form .kinds button:hover:not(:disabled) {
+  color: var(--ink);
+  background: var(--hover);
+}
+dialog .editor-form .editor-priority:focus-within,
+dialog .editor-form .editor-quick-actions .editor-option:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+dialog .editor-form .dialog-content {
+  gap: 6px;
+  padding-inline: 12px;
+  padding-bottom: 7px;
+}
+dialog .editor-form .dialog-content input.title-input {
+  font-size: 17px;
+  font-weight: 600;
+  min-height: 31px;
+  padding-inline: 3px;
+}
+dialog .editor-form .dialog-content input.title-input:focus-visible,
+dialog .editor-form .dialog-content .editor-description {
+  background: transparent;
+  box-shadow: none;
+  border: 1px solid transparent;
+}
+dialog .editor-form .dialog-content input.title-input:focus-visible {
+  caret-color: var(--ink);
+}
+dialog .editor-form .dialog-content .editor-description {
+  width: 100%;
+  padding: 2px 3px;
+  resize: vertical;
+  min-height: 91px;
+  font-size: 13px;
+  line-height: 1.48;
+}
+dialog .editor-form .dialog-content .editor-description:focus-visible {
+  background: var(--soft);
+  border-color: var(--border);
+}
+.editor-quick-actions,
+.editor-form .editor-kind,
+.editor-form .kinds {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.editor-quick-actions,
+.editor-form .editor-kind {
+  flex-wrap: wrap;
+}
+.editor-plan-options {
+  display: contents;
+}
+.editor-quick-actions > :not(.editor-plan-options, .editor-kind),
+.editor-quick-actions .editor-plan-options > :not(.editor-option, :has(.editor-weekdays)),
+.editor-quick-actions .editor-indent > :not(.editor-weekdays),
+.editor-quick-actions .editor-repeat label > span,
+.editor-schedule .editor-repeat label > svg {
+  display: none;
+}
+.editor-quick-actions .editor-indent:has(.editor-weekdays) {
+  order: -1;
+  width: 100%;
+  margin: 0 0 5px;
+}
+dialog .editor-form .editor-quick-actions .editor-option[data-active='true'],
+dialog .editor-form .editor-quick-actions .editor-option[data-active='true'] > :is(label, span),
+dialog .editor-form .editor-more[aria-expanded='true'],
+dialog .editor-form .kinds button.on {
+  color: var(--ink);
+  background: var(--hover);
+}
+.editor-form .editor-kind {
+  flex: 1;
+  justify-content: flex-start;
+}
+.editor-form .editor-kind .kinds {
+  position: relative;
+  margin-right: 8px;
+}
+.editor-form .editor-kind .kinds::after {
+  position: absolute;
+  right: -5px;
+  content: '';
+  height: 15px;
+  width: 1px;
+  background: var(--border);
+}
+.editor-form .kinds button {
+  width: 28px;
+  height: 28px;
+  color: var(--muted);
+  border-radius: 5px;
+}
+dialog .editor-form .editor-kind .remove {
+  margin-left: auto;
+  color: var(--muted);
+}
+dialog .editor-form .editor-kind .remove:hover:not(:disabled) {
+  color: var(--danger, var(--urgent));
+}
+dialog:has(> .editor-form) .editor-form footer {
+  padding: 7px 12px;
+  gap: 3px;
+}
+.editor-form footer .editor-list-choice {
+  flex: 1;
+  min-width: 0;
+}
+.editor-form footer .editor-color .editor-palette {
+  bottom: calc(100% + 4px);
+  top: auto;
+  max-height: calc(100dvh - 106px);
+}
+.editor-schedule .editor-kind {
+  border-top: 1px solid var(--line);
+  padding-top: 6px;
+  margin-top: 5px;
+}
+.editor-quick-actions + .editor-details {
+  border-top: 1px solid var(--line);
+}
+.editor-form .editor-schedule .editor-kind {
+  padding-inline: 0;
+}
+.editor-color {
+  min-width: 0;
+  position: relative;
+  flex: none;
+}
+.editor-color .editor-color-trigger {
+  width: 30px;
+  height: 28px;
+  display: flex;
+  gap: 0;
+  border-radius: 5px;
+}
+.editor-color .editor-color-trigger span,
+.editor-color .editor-colors button span,
+.editor-hex-value,
+.editor-sample {
+  display: grid;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px #ffffff24;
+}
+.editor-color .editor-color-trigger span + span {
+  margin-left: -6px;
+  outline: 1px solid var(--panel, var(--soft));
+}
+.editor-color:not(.inline) .editor-palette {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: -4px;
+  z-index: 22;
+  width: 189px;
+  max-height: calc(100dvh - 92px);
+  overflow-y: auto;
+  padding: 6px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: 0 6px 16px #0005;
+}
+.editor-palette .editor-colors {
+  display: grid;
+  grid-template-columns: repeat(7, 25px);
+  width: max-content;
+}
+.editor-palette button {
+  width: 25px;
+  height: 25px;
+  color: var(--muted);
+  border-radius: 5px;
+}
+.editor-palette button[aria-pressed='true'] {
+  color: var(--ink);
+}
+.editor-palette button[aria-pressed='true']:has(svg) {
+  background: var(--hover);
+}
+.editor-palette button[aria-pressed='true'] span::after {
+  content: '';
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--paper);
+}
+.editor-palette button:hover,
+.editor-color .editor-color-trigger:is(:hover, [aria-expanded='true']) {
+  color: var(--ink);
+  background: var(--hover);
+}
+.editor-palette button:focus-visible {
+  outline-offset: -2px;
+}
+.editor-hex {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 19px minmax(0, 1fr) 25px;
+  width: min(100%, 175px);
+  gap: 4px;
+  padding: 6px 0 0;
+  margin-top: 5px;
+  border-top: 1px solid var(--line);
+}
+.editor-hex-value {
+  justify-self: center;
+}
+dialog .editor-color .editor-palette .editor-hex input[type='text'] {
+  width: 100%;
+  font-size: 13px;
+  line-height: 1.3;
+  font-family: ui-monospace, monospace;
+  border-color: var(--border);
+  background: var(--soft);
+}
+.editor-hex small {
+  grid-column: 1/-1;
+  color: var(--muted);
+}
+
+.editor-form .editor-schedule {
+  gap: 2px;
+  padding: 8px 0;
+  border-block: 1px solid var(--line);
+}
+.editor-form .editor-schedule .segmented {
+  padding: 1px;
+  gap: 1px;
+  border-radius: 6px;
+  max-width: 100%;
+  background: var(--paper);
+}
+.editor-form .editor-schedule .segmented button {
+  min-height: 26px;
+  padding: 3px 8px;
+  border-radius: 5px;
+  font-weight: 450;
+}
+.editor-form .editor-schedule .segmented button.on {
+  background: var(--hover);
+  color: var(--ink);
+  box-shadow: none;
+  font-weight: 550;
+}
+.editor-form .editor-schedule .segmented button:not(.on):hover {
+  color: var(--ink);
+}
+dialog .editor-form .editor-schedule .field-pair.editor-reminder {
+  margin-top: 5px;
+  border-top: 1px solid var(--line);
+  padding-top: 7px;
+  grid-template-columns: 19px minmax(0, 1fr);
+  column-gap: 3px;
+}
+dialog .editor-form .editor-schedule .editor-reminder.field-pair > span {
+  padding: 0;
+  justify-content: center;
+}
+.editor-form .editor-schedule .control-row small {
+  margin-left: 4px;
+  white-space: nowrap;
+}
+.editor-form .editor-schedule .hint {
+  padding-inline: 5px;
+}
+.editor-time-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  column-gap: 3px;
+}
+.editor-form .editor-schedule .editor-indent.editor-stack {
+  border-radius: 6px;
+  background: var(--paper);
+  padding: 6px 8px;
+  gap: 4px;
+}
+.editor-form .editor-weekdays button {
+  min-height: 27px;
+  border-radius: 5px;
+}
+.editor-form .editor-days button {
+  min-height: 29px;
+}
+.editor-form .editor-details {
+  padding-top: 6px;
+}
+.editor-form .editor-details :is(input:not([type='checkbox']), textarea) {
+  background: var(--paper);
+}
+.editor-form .editor-details textarea {
+  min-height: 62px;
+}
+.editor-sheet .marks {
+  gap: 3px;
+}
+.editor-sheet .marks button {
+  width: 32px;
+  height: 29px;
+  border-radius: 5px;
+  background: transparent;
+  border-color: transparent;
+}
+.editor-sheet .marks button:hover,
+.editor-sheet .marks button[aria-pressed='true'] {
+  background: var(--hover);
+}
+.editor-sheet .marks button[aria-pressed='true'] {
+  border-color: var(--muted);
+}
+.editor-sheet .marks .mark-sample {
+  margin: 0;
+}
+.editor-sheet .mark-sample {
+  --tone: var(--ink);
+}
+.editor-list details,
+.editor-block details {
+  padding: 9px 5px 3px;
+  border: none;
+  border-radius: 0;
+  border-top: 1px solid var(--line);
+}
+.editor-list details summary,
+.editor-block details summary {
+  font-size: 13px;
+  font-weight: 450;
+  color: var(--muted);
+  cursor: pointer;
+}
+.editor-list details select {
+  width: 100%;
+}
+.editor-block .editor-block-time {
+  border-block: 1px solid var(--line);
+  padding: 6px 0;
+}
+.editor-block .editor-block-time > span {
+  color: var(--muted);
+}
+.editor-block .editor-block-time input[type='time'] {
+  width: 102px;
+}
+dialog .editor-scope {
+  gap: 4px;
+}
+dialog .editor-scope .secondary {
+  justify-content: flex-start;
+  border: none;
+  background: transparent;
+  border-radius: 5px;
+  font-weight: 450;
+  padding: 6px 7px;
+  gap: 9px;
+}
+dialog .editor-scope .secondary:hover {
+  background: var(--hover);
+}
+dialog .editor-scope .secondary svg {
+  color: var(--muted);
+}
+dialog .editor-scope .secondary svg:last-child {
+  margin-left: auto;
+}
+dialog .editor-scope .secondary:first-of-type {
+  margin-top: 5px;
+}
+dialog:has(> .editor-sheet) footer {
+  min-height: 45px;
+  padding: 8px 13px;
+  gap: 4px;
+}
+dialog:has(> .editor-sheet) footer :is(.plain, .primary) {
+  min-height: 28px;
+  border-radius: 5px;
+  padding: 4px 10px;
+  box-shadow: none;
+  font-weight: 500;
+  font-size: 13px;
+}
+dialog:has(> :is(.editor-form, .editor-block)) footer .remove {
+  color: var(--danger, var(--urgent));
+}
+@media (max-width: 415px) {
+  dialog:has(> .editor-sheet) {
+    --editor-caption: 72px;
+  }
+  dialog .editor-form .editor-schedule .segmented button {
+    padding-inline: 5px;
+  }
+  .editor-block .editor-block-time {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
     gap: 6px;
   }
-  .editor-controls .editor-block-time input[type='date'] {
+  dialog .editor-block .editor-block-time input[type='date'] {
     grid-column: 1/-1;
     width: 100%;
   }
-  .editor-controls .dialog-content .editor-block-time input[type='time'] {
+  dialog .editor-block .editor-block-time input[type='time'] {
     width: 100%;
   }
 }
-@media (max-width: 490px) {
-  .editor-indent {
+@media (max-width: 380px) {
+  dialog:has(> .editor-sheet) {
+    --editor-caption: 67px;
+  }
+  dialog .editor-sheet .dialog-content {
+    padding-inline: 10px;
+  }
+  dialog .editor-form .editor-schedule .field-pair {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 0;
+  }
+  dialog .editor-form .editor-schedule .field-pair > :is(label, span) {
+    justify-content: flex-start;
+    padding: 4px 5px 0;
+    text-align: left;
+  }
+  .editor-form .editor-schedule .editor-indent,
+  .editor-form .editor-tag-picker {
     margin-left: 0;
   }
-  .editor-kind .kinds button {
-    font-size: 12px;
-    gap: 4px;
+  dialog .editor-form .editor-schedule .segmented {
+    width: 100%;
   }
-  .editor-kind .kinds button > svg {
-    display: none;
+  dialog .editor-form .editor-schedule .segmented button {
+    flex: 1;
   }
+  dialog .editor-form .editor-quick-actions,
+  dialog .editor-form .editor-quick-actions .editor-kind,
+  dialog .editor-form .editor-quick-actions .kinds {
+    gap: 0;
+  }
+  dialog .editor-form .editor-quick-actions :is(.icon, .editor-option, .kinds button) {
+    width: 26px;
+  }
+  dialog:has(> :is(.editor-form, .editor-block)) footer {
+    gap: 2px;
+    padding-inline: 8px;
+  }
+  dialog:has(> :is(.editor-form, .editor-block)) footer :is(.plain, .primary) {
+    padding-inline: 7px;
+  }
+}
+@media (max-width: 355px) {
+  dialog:has(> .editor-form) > .dialog-head {
+    right: 3px;
+  }
+  .editor-form .editor-task-head {
+    padding-inline: 5px 31px;
+    gap: 0;
+  }
+  dialog .editor-form .editor-task-head :is(.icon, .editor-open-schedule, .editor-priority) {
+    min-width: 24px;
+    width: 24px;
+  }
+  dialog .editor-form .editor-task-head .editor-completion {
+    margin-right: 3px;
+  }
+}
+@media (max-width: 490px) {
   .editor-shelf {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -359,29 +1038,13 @@
   .editor-picker {
     align-self: center;
   }
-  .editor-form footer .icon {
-    width: 27px;
-    min-width: 27px;
-  }
-  .editor-form footer .plain,
-  .editor-form footer .primary {
-    padding: 7px;
-  }
-  .editor-form footer .plain svg {
-    display: none;
-  }
-  .editor-form footer .spacer {
-    display: none;
-  }
-  dialog .editor-form .dialog-content {
-    padding-inline: 14px;
-  }
-  .editor-form .segmented {
-    max-width: 100%;
-  }
 }
-@media (max-width: 385px) {
-  .editor-form footer:has(.remove) .editor-cancel {
-    display: none;
+@media (forced-colors: active) {
+  .editor-color :is(button span, .editor-hex-value) {
+    forced-color-adjust: none;
+  }
+  .editor-palette button[aria-pressed='true'],
+  .editor-form .kinds button.on {
+    border: 1px solid Highlight;
   }
 }

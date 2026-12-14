@@ -90,7 +90,7 @@ test('countdown Undo and Redo follow available history', async ({ page: p }) => 
   await button(dialog(p), 'Create').press('Enter')
   await expect(undo).toBeEnabled()
   await expect(redo).toBeDisabled()
-  await button(bar, 'Toggle sidebar').focus()
+  await button(sidebar(p), 'Settings').focus()
   await p.keyboard.press('Tab')
   await expect(undo).toBeFocused()
   await p.keyboard.press('Enter')

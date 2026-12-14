@@ -1,3 +1,5 @@
+import type { PlannerSlot } from './plannerPreview'
+import { eventColors } from './colors'
 import {
   useEffect,
   useLayoutEffect,
@@ -7,7 +9,7 @@ import {
   type CSSProperties,
   type PointerEvent as ReactPointer,
 } from 'react'
-import { Check, ChevronDown, ChevronUp, Repeat2, Layers3, Plus } from 'lucide-react'
+import { Check, ChevronDown, ChevronUp, Repeat2, Layers3, Plus, X } from 'lucide-react'
 import {
   type Day,
   distance,
@@ -18,8 +20,8 @@ import {
   type Edit,
   type LayerView,
   asDate,
-  clock,
-  timeLabel,
+  newReminder,
+  weekNumber,
   today,
   nowMins,
   splitDays,
@@ -61,6 +63,9 @@ import type { TaskActions } from './taskActions'
 import { useText, IconButton } from './ui'
 
 type Props = {
+  suggestions?: PlannerSlot[]
+  shiftSuggestion: (key: string, day: Day, start: number) => void
+  skipSuggestion: (key: string) => void
   data: Snapshot
   days: Day[]
   mode: Mode
@@ -91,7 +96,13 @@ type Props = {
   reveal: { date: Day; start: number | null } | null
 }
 type Drag = { s?: Segment; zone?: Zone; edge?: 'start' | 'end'; date: Day }
-type Styles = CSSProperties & { '--count'?: number; '--hour'?: string; '--depth'?: number }
+type Styles = CSSProperties & {
+  '--now-visibility'?: string
+  '--now-pos'?: string
+  '--count'?: number
+  '--hour'?: string
+  '--depth'?: number
+}
 const dayNow = () => ({ date: today(), time: nowMins() })
 
 export default function Grid(props: Props) {
@@ -112,7 +123,7 @@ export default function Grid(props: Props) {
     moveBlock,
     goNow,
   } = props
-  const { t, format, ru } = useText()
+  const { t, format, ru, time } = useText()
   const wrap = useRef<HTMLDivElement>(null)
   const [now, setNow] = useState(dayNow)
   const compact = !!data.settings[0].compactAllDay
@@ -187,6 +198,7 @@ export default function Grid(props: Props) {
     [byDay, zones, layer, scale, days],
   )
   const lists = useMemo(() => new Map(data.lists.map((l) => [l.id, l])), [data.lists])
+  const colors = (o: { list: string; color?: string }) => eventColors(lists.get(o.list), o.color)
   const mark = (key: string) => lists.get(key)?.mark || 'solid'
   const isMonth = mode === 'month'
   const [monthSlots, setMonthSlots] = useState(2)
@@ -324,7 +336,12 @@ export default function Grid(props: Props) {
     const marker = zone?.mark || mark(s?.occ.list || zone?.list || data.lists[0].id)
     const el = wrap.current!
     const last: { current: Ghost | null } = { current: null }
-    const group = !!s && !edge && props.selection.size > 1 && props.selection.has(s.occ.key)
+    const group =
+      !!s &&
+      !props.suggestions?.some((v) => v.key === s.occ.key) &&
+      !edge &&
+      props.selection.size > 1 &&
+      props.selection.has(s.occ.key)
     let ticker = 0
     let armed = e.pointerType !== 'touch',
       moved = false,
@@ -453,7 +470,7 @@ export default function Grid(props: Props) {
             const keys = new Set(props.selection)
             keys.delete(s.occ.key)
             props.chooseMany(keys)
-          } else open(s.occ)
+          } else open(props.suggestions?.find((v) => v.key === s.occ.key)?.occ ?? s.occ)
         } else if (zone) editBlock(zone)
         else create(date, pick)
         return
@@ -468,6 +485,10 @@ export default function Grid(props: Props) {
       )
         return
       if (s) {
+        if (props.suggestions?.some((v) => v.key === s.occ.key)) {
+          if (!last.current.allDay && !group) props.shiftSuggestion(s.occ.key, d, a)
+          return
+        }
         if (last.current.allDay) {
           edit({ occ: s.occ, patch: { date: d, start: null } })
           return
@@ -502,7 +523,14 @@ export default function Grid(props: Props) {
   function draggable(occ: Occurrence) {
     if (layer && layer !== occ.layer)
       return (
-        <span key={occ.key} className="all-item faded" aria-hidden="true" data-mark={mark(occ.list)}>
+        <span
+          key={occ.key}
+          className="all-item faded"
+          aria-hidden="true"
+          data-mark={mark(occ.list)}
+          data-kind={occ.kind}
+          style={colors(occ)}
+        >
           {occ.title}
         </span>
       )
@@ -528,6 +556,8 @@ export default function Grid(props: Props) {
         }}
         key={occ.key}
         data-mark={mark(occ.list)}
+        data-kind={occ.kind}
+        style={colors(occ)}
         title={occ.title}
         onClick={(e) => {
           e.stopPropagation()
@@ -540,7 +570,7 @@ export default function Grid(props: Props) {
         }}
       >
         {occ.kind === 'task' && <span className={'marker' + (occ.done ? ' filled' : '')} />}
-        {occ.start !== null && mode === 'month' && <small>{clock(occ.start)}</small>}
+        {occ.start !== null && mode === 'month' && <small>{time(occ.start)}</small>}
         <span>{occ.title}</span>
       </button>
     )
@@ -591,6 +621,8 @@ export default function Grid(props: Props) {
   const trackWidths = days.map((d) => lanes.get(d)!.minWidth)
   const sizes: Styles = {
     '--count': days.length,
+    '--now-visibility': days.includes(now.date) ? 'block' : 'none',
+    '--now-pos': now.time * scale + 'px',
     '--hour': zoom + 'px',
     ...(!isMonth && trackWidths.some(Boolean)
       ? {
@@ -671,7 +703,7 @@ export default function Grid(props: Props) {
               {!!rows.length && (
                 <div className="mini-marks">
                   {rows.slice(0, 4).map((o) => (
-                    <i data-mark={mark(o.list)} key={o.key} />
+                    <i style={colors(o)} data-mark={mark(o.list)} key={o.key} />
                   ))}
                 </div>
               )}
@@ -685,7 +717,7 @@ export default function Grid(props: Props) {
         })}
       </div>
     )
-  const offset = new Date().getTimezoneOffset()
+
   return (
     <div
       ref={wrap}
@@ -700,15 +732,11 @@ export default function Grid(props: Props) {
       <div className="timegrid">
         <div className="grid-header">
           <div className="date-head">
-            <div className="time-offset" title={Intl.DateTimeFormat().resolvedOptions().timeZone}>
-              <span>
-                UTC{offset <= 0 ? '+' : '−'}
-                {Math.floor(Math.abs(offset) / 60)}
-                {offset % 60 ? ':' + String(Math.abs(offset) % 60).padStart(2, '0') : ''}
+            <div className="time-offset">
+              <span title={t('Week', 'Неделя') + ' ' + weekNumber(anchor)}>
+                {t('W', 'Н')}
+                {weekNumber(anchor)}
               </span>
-              <small className="day-free">
-                {days.some((d) => d >= now.date) ? t('Free', 'Свободно') : ''}
-              </small>
             </div>
             {days.map(header)}
           </div>
@@ -800,11 +828,11 @@ export default function Grid(props: Props) {
                   className={minute % 60 ? 'minor-tick' : 'hour-tick'}
                   style={{ top: minute * scale, visibility: nearNow ? 'hidden' : undefined }}
                 >
-                  {clock(minute)}
+                  {time(minute, true)}
                 </span>
               )
             })}
-            {days.includes(now.date) && <b style={{ top: now.time * scale }}>{clock(now.time)}</b>}
+            {days.includes(now.date) && <b style={{ top: now.time * scale }}>{time(now.time)}</b>}
           </div>
           {days.map((date) => {
             const { front, back, blocks, groups, cards, bands, compactHeads, inherited, cardIndent } =
@@ -846,7 +874,11 @@ export default function Grid(props: Props) {
                   setDrop({
                     date,
                     start: a,
-                    end: a + (dragged?.duration ?? 60),
+                    end:
+                      a +
+                      (dragged?.start != null || (dragged && dragged.duration !== 60)
+                        ? dragged.duration
+                        : (data.settings[0].defaultDuration ?? 60)),
                     mark: dragged ? mark(dragged.list) : 'solid',
                     title: t('Schedule here', 'Запланировать'),
                   })
@@ -856,7 +888,20 @@ export default function Grid(props: Props) {
                   setDrop(null)
                   const o = draggedOccurrence(data, e.dataTransfer)
                   if (o)
-                    edit({ occ: o, patch: { date, start: dropTime(e), ...(layer ? { layer } : {}) } })
+                    edit({
+                      occ: o,
+                      patch: {
+                        date,
+                        start: dropTime(e),
+                        ...(layer ? { layer } : {}),
+                        ...(o.start === null && (o.duration === 60 || o.duration >= 1440 || !o.duration)
+                          ? { duration: data.settings[0].defaultDuration ?? 60 }
+                          : {}),
+                        ...(o.start === null && !o.reminder && o.kind !== 'note'
+                          ? newReminder(data.settings[0])
+                          : {}),
+                      },
+                    })
                 }}
               >
                 <DayMarkers data={data} actions={props.actions} day={date} free={gaps} />
@@ -884,7 +929,7 @@ export default function Grid(props: Props) {
                     key={b.id}
                     aria-hidden="true"
                     data-mark={b.mark || mark(b.list)}
-                    style={{ top: b.start * scale, height: (b.end - b.start) * scale }}
+                    style={{ ...colors(b), top: b.start * scale, height: (b.end - b.start) * scale }}
                   />
                 ))}
                 {back.map((s) => (
@@ -893,7 +938,7 @@ export default function Grid(props: Props) {
                     aria-hidden="true"
                     className="event faded"
                     data-mark={mark(s.occ.list)}
-                    style={{ top: s.start * scale, height: (s.end - s.start) * scale }}
+                    style={{ ...colors(s.occ), top: s.start * scale, height: (s.end - s.start) * scale }}
                   >
                     {s.occ.title}
                   </div>
@@ -905,6 +950,7 @@ export default function Grid(props: Props) {
                     aria-hidden="true"
                     data-mark={b.mark || mark(b.list)}
                     style={{
+                      ...colors(b),
                       top: start * scale,
                       height: (end - start) * scale,
                       left: 'calc(' + left * 100 + '% + 2px)',
@@ -930,6 +976,7 @@ export default function Grid(props: Props) {
                       }
                       data-mark={b.mark || mark(b.list)}
                       style={{
+                        ...colors(b),
                         top: b.start * scale,
                         height: Math.max(cardPitch, (b.end - b.start) * scale),
                         left: 'calc(' + left * 100 + '% + ' + (2 + side) + 'px)',
@@ -938,7 +985,7 @@ export default function Grid(props: Props) {
                     >
                       <button
                         className="block-name"
-                        title={b.title + ' · ' + clock(b.start) + '–' + clock(b.end)}
+                        title={b.title + ' · ' + time(b.start) + '–' + time(b.end)}
                         onPointerDown={(e) => {
                           e.stopPropagation()
                           startDrag(e, { date, zone: b })
@@ -950,7 +997,7 @@ export default function Grid(props: Props) {
                         <Layers3 size={11} />
                         <span>{b.title}</span>
                         <small>
-                          {clock(b.start)}–{clock(b.end)}
+                          {time(b.start)}–{time(b.end)}
                         </small>
                       </button>
                     </div>
@@ -962,7 +1009,11 @@ export default function Grid(props: Props) {
                   const full = (s.end - s.start) * scale
                   const inset = group && !compactHeads.has(group.id) ? header : 0
                   const short = full - inset < 40
-                  const label = o.title + ' · ' + timeLabel(o.start!, o.duration)
+                  const label =
+                    o.title +
+                    ' · ' +
+                    time(o.start!) +
+                    (o.duration ? '–' + time(o.start! + o.duration) : '')
                   const indent = cardIndent(group)
                   return (
                     <div
@@ -982,8 +1033,10 @@ export default function Grid(props: Props) {
                         (full - inset >= 58 ? 'tall ' : '')
                       }
                       data-mark={mark(o.list)}
+                      data-kind={o.kind}
                       data-nesting={nesting?.type}
                       style={{
+                        ...colors(o),
                         ...nestingStyle(nesting, scale, inset),
                         top: s.start * scale + inset + 1,
                         height: Math.max(cardHitSize, full - inset - 2),
@@ -1017,8 +1070,8 @@ export default function Grid(props: Props) {
                         </span>
                         {!short && (
                           <span className="event-time">
-                            {clock(o.start!)}
-                            {o.duration > 0 && <span>–{clock(o.start! + o.duration)}</span>}
+                            {time(o.start!, true)}
+                            {o.duration > 0 && <span> → {time(o.start! + o.duration, true)}</span>}
                             {o.recurring && <Repeat2 size={11} />}
                           </span>
                         )}
@@ -1055,6 +1108,77 @@ export default function Grid(props: Props) {
                     </div>
                   )
                 })}
+                {props.suggestions
+                  ?.filter((v) => v.date === date)
+                  .map((slot) => {
+                    const { occ, start, end, duration, key } = slot
+                    const s: Segment = {
+                      date,
+                      start,
+                      end,
+                      offset: 0,
+                      occ: { ...occ, date, start, duration },
+                    }
+                    return (
+                      <div
+                        key={key}
+                        className={
+                          'event proposal ' +
+                          (duration * scale < 42 ? 'brief ' : '') +
+                          (movingKeys.has(key) ? 'moving' : '')
+                        }
+                        data-kind="task"
+                        style={{
+                          ...colors(occ),
+                          top: start * scale + 1,
+                          height: Math.max(cardHitSize, duration * scale - 2),
+                        }}
+                      >
+                        <button
+                          className="event-body"
+                          aria-label={
+                            t('Proposed time', 'Предложенное время') +
+                            ' · ' +
+                            occ.title +
+                            ' · ' +
+                            time(start) +
+                            '–' +
+                            time(end)
+                          }
+                          onPointerDown={(e) => {
+                            e.stopPropagation()
+                            startDrag(e, { s, date })
+                          }}
+                          onClick={(e) => {
+                            if (!e.detail) open(occ)
+                          }}
+                          onKeyDown={(e) => {
+                            if (!e.altKey || !['ArrowUp', 'ArrowDown'].includes(e.key)) return
+                            e.preventDefault()
+                            props.shiftSuggestion(
+                              key,
+                              date,
+                              clamp(start + (e.key === 'ArrowDown' ? 15 : -15), 0, 1439),
+                            )
+                          }}
+                        >
+                          {duration * scale >= 42 && (
+                            <span className="event-time">
+                              {time(start, true)} → {time(end, true)}
+                            </span>
+                          )}
+                          <span className="event-title">{occ.title}</span>
+                        </button>
+                        <IconButton
+                          className="proposal-skip"
+                          label={t('Remove proposal', 'Убрать предложение') + ' · ' + occ.title}
+                          onClick={() => props.skipSuggestion(key)}
+                        >
+                          <X />
+                        </IconButton>
+                      </div>
+                    )
+                  })}
                 {date === now.date && <div className="now-line" style={{ top: now.time * scale }} />}
                 {parts.map((part, index) => {
                   const overlapsNow = conflictMinutes(front, part, movingKeys)
@@ -1073,8 +1197,8 @@ export default function Grid(props: Props) {
                       }}
                     >
                       <strong>
-                        {clock(part.start)}
-                        {part.end !== part.start && ' – ' + clock(part.end)}
+                        {time(part.start)}
+                        {part.end !== part.start && ' – ' + time(part.end)}
                       </strong>
                       <span>{part.title}</span>
                       {!!overlapsNow && (

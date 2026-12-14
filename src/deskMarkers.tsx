@@ -4,8 +4,14 @@ import { clock, id, mins, type Day } from './model'
 import { IconButton, Sheet, useText } from './ui'
 import { type Marker } from './deskData'
 import { type Gap, firstWindow, markerTitle, mergeMarkers, prayerNames, readPrayers } from './deskLogic'
-import { spanLabel } from './deskPlan'
-import { type Base, asDuration, ConfirmButtons, SnapshotInput, useChanged } from './deskShared'
+import {
+  type Base,
+  asDuration,
+  ConfirmButtons,
+  SnapshotInput,
+  useChanged,
+  useTimeRange,
+} from './deskShared'
 
 function MarkerEditor({
   row,
@@ -14,7 +20,8 @@ function MarkerEditor({
   close,
   free,
 }: Base & { row: Marker; close: () => void; free?: Gap[] }) {
-  const { t, ru, format } = useText()
+  const { t, ru, format, time: displayTime } = useText()
+  const spanLabel = useTimeRange()
   const [title, setTitle] = useState(row.title)
   const [time, setTime] = useState(clock(row.minute))
   const [remove, setRemove] = useState(false)
@@ -26,7 +33,9 @@ function MarkerEditor({
   return (
     <Sheet
       title={
-        editing ? original + ' · ' + clock(row.minute) : t('New time marker', 'Новая метка времени')
+        editing
+          ? original + ' · ' + displayTime(row.minute)
+          : t('New time marker', 'Новая метка времени')
       }
       close={close}
       small
@@ -109,7 +118,7 @@ function MarkerEditor({
 }
 
 export function DayMarkers({ data, actions, day, free }: Base & { day: Day; free: Gap[] }) {
-  const { ru } = useText()
+  const { ru, time } = useText()
   const [open, setOpen] = useState<Marker | null>(null)
   if (!open && (data.settings[0].showMarkers === false || !data.markers.length)) return null
   const rows = data.markers
@@ -130,7 +139,7 @@ export function DayMarkers({ data, actions, day, free }: Base & { day: Day; free
         let col = ends.findIndex((v) => v <= x)
         if (col < 0) col = ends.length
         ends[col] = x + 16
-        const label = markerTitle(m, ru) + ' ' + clock(minute)
+        const label = markerTitle(m, ru) + ' ' + time(minute)
         return (
           <button
             key={m.id}
@@ -228,7 +237,7 @@ export function MarkerPanel({
   free,
   go,
 }: Base & { day: Day; free: Gap[]; go: (date: Day) => void }) {
-  const { t, ru } = useText()
+  const { t, ru, time } = useText()
   const [form, setForm] = useState<Marker | 'prayer' | 'file' | null>(null)
   const prefs = data.settings[0]
   const rows = data.markers.filter((m) => m.date === day).sort((a, b) => a.minute - b.minute)
@@ -250,7 +259,7 @@ export function MarkerPanel({
         <div className="desk-mark-list">
           {rows.map((row) => (
             <button key={row.id} className="side-btn" onClick={() => setForm(row)}>
-              <b>{clock(row.minute)}</b>
+              <b>{time(row.minute)}</b>
               <span className="ellipsis">{markerTitle(row, ru)}</span>
               <Pencil />
             </button>
@@ -300,7 +309,7 @@ export function MarkerPanel({
           read={readPrayers}
           preview={(v) => (
             <>
-              {v.date} · {markerTitle(v, ru)} · {clock(v.minute)}
+              {v.date} · {markerTitle(v, ru)} · {time(v.minute)}
             </>
           )}
           accept={(rows) => {
