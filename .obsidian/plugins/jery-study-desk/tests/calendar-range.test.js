@@ -12,12 +12,13 @@ test("calendar ranges keep the custom length when switching to Day and Week", ()
   }
 });
 
-test("short views open from today, while a chosen or restored date anchors every mode", () => {
-  const monday = "2026-12-07", today = "2026-12-09", picked = "2027-01-03";
-  for (const mode of ["day", "multi", "week"]) {
-    const range = preference({mode});
-    assert.equal(startDate(range, monday, today), mode === "week" ? monday : today);
-    assert.equal(startDate(range, monday, today, picked), picked);
+test("Week always begins on Monday of the anchor's week, while Day and Multi-Day begin on the anchor", () => {
+  for (const [anchor, monday] of [
+    ["2026-12-07","2026-12-07"], ["2026-12-10","2026-12-07"], ["2027-01-03","2026-12-28"],
+    ["2027-01-04","2027-01-04"], ["2024-03-01","2024-02-26"]
+  ]) {
+    assert.equal(startDate(preference({mode:"week"}), anchor), monday);
+    for (const mode of ["day", "multi"]) assert.equal(startDate(preference({mode,count:7}), anchor), anchor);
   }
 });
 

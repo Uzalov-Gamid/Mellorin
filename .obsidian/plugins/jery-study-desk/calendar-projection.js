@@ -1,7 +1,7 @@
-const {detailKeys,detailEqual,applyDetails,repeatBasis}=require("./calendar-details");
+const {detailKeys,detailValue,detailEqual,mergeChecklist,applyDetails,repeatBasis}=require("./calendar-details");
 // The snapshot remains the server's baseline. Replaying absolute targets also works
 // when a snapshot arrives halfway through a chain of edits to the same task.
-const {metadataApplied,projectedMetadata}=require("./calendar-bulk-extra");
+const {metadataApplied,projectedMetadata,hasTaskDate}=require("./calendar-bulk-extra");
 const {timeZone} = require("./vault-settings");
 const MINUTE=60000, DAY=1440*MINUTE;
 const weekdays=["SU","MO","TU","WE","TH","FR","SA"];
@@ -50,6 +50,9 @@ function wallStamp(date,clock){
   const actual=wallTime(date,clock);
   return Number.isFinite(actual)?iso(actual):"";
 }
+function arrangeStamp(action){
+  return iso(instant(Date.parse(action.arrangeDay+"T00:00:00Z"),action.timeZone));
+}
 function shiftCalendarDays(time,days,zone){
   return instant(civil(time,zone)+days*DAY,zone);
 }
@@ -86,7 +89,8 @@ function groups(entries){
 // The editor submits a full form. Only changed fields belong to this device.
 // Keep a newer phone edit visible even while the local change is queued.
 function updatePatch(entry,record){
-  const {req,wire}=entry,base=req.base,desired=wire||req;
+  const {req,wire}=entry,base=req.base;
+  const desired=entry.confirmedChecklist?{...(wire||req),checklist:entry.confirmedChecklist}:wire||req;
   if(entry.op!=="update")return desired;
   if(!base)return {...desired,pid:desired.targetPid||desired.pid};
   const patch={};
@@ -105,6 +109,9 @@ function updatePatch(entry,record){
     if(!own(desired,key))continue;
     if(!own(base,key)||!equal(req,base,key)||wire&&record&&equal(record,base,key,true))patch[key]=desired[key];
   }
+  if(record && !wire && patch.checklist && Array.isArray(base.checklist)){
+    patch.checklist=mergeChecklist(detailValue(base,"checklist"),detailValue(req,"checklist"),detailValue(record,"checklist"));
+  }
   const scheduleEqual=(left,right)=>left.allDay===right.allDay&&
     Object.is(first(left),first(right))&&Object.is(last(left),last(right));
   if(!scheduleEqual(req,base)||wire&&record&&scheduleEqual(record,base))
@@ -119,7 +126,16 @@ function apply(record,op,r,id){
     if(r.sortOrder!==undefined)placement.sortOrder=r.sortOrder;
     return {...record,...placement,ticktickSnapshot:{...record.ticktickSnapshot,...placement}};
   }
-  if(op==="metadata")return projectedMetadata(record,r.action);
+  if(op==="metadata"){
+    const next=projectedMetadata(record,r.action);
+    if(r.action.arrangeDay){
+      const start=arrangeStamp(r.action);
+      Object.assign(next,{start,end:start,allDay:true,timeZone:r.action.timeZone});
+      if(next.ticktickSnapshot)Object.assign(next.ticktickSnapshot,
+        {startDate:start,dueDate:start,isAllDay:true,timeZone:r.action.timeZone});
+    }
+    return next;
+  }
   if(op==="occurrence-move")return record;
   if(op==="unschedule")return {...record,start:null,end:null,recurrence:undefined,repeatFlag:"",allDay:false,reminders:[]};
   if(op==="move"){
@@ -238,13 +254,6 @@ function collegeZones(entries,tasks,college){
     }
     group.end=Math.max(group.end,e.end);group.members.push([e.id,e.at]);
   }
-  const busy=timed.filter(e=>tasks[e.id]?.pid!==college);
-  for(const g of groups){
-    const arrival=trips.filter(t=>t.end<=g.start).at(-1)?.end??g.start;
-    const departure=trips.find(t=>t.start>=g.end)?.start??g.end;
-    if(!busy.some(e=>e.start<g.start&&e.end>arrival))g.start=arrival;
-    if(!busy.some(e=>e.start<departure&&e.end>g.end))g.end=departure;
-  }
   return groups;
 }
 
@@ -265,11 +274,56 @@ function freeIntervals(day,from){
   return gaps;
 }
 
+function dayGaps(day,updated){
+  const from=Math.max(480,Math.floor((civil(updated,timeZone)-Date.parse(day.date+"T00:00:00Z"))/MINUTE)||0);
+  return day.forecast||day.pending||day.historyPreview?[]:freeIntervals(day,from);
+}
+
+const automaticCollege=zone=>!zone.blockId && zone.label==="College";
+
+// Offline ranges saved by earlier versions can include idle time before or
+// after a visit. Repair only complete membership, leaving the snapshot intact.
+function fitSavedCollegeZones(week){
+  let changed=false;
+  const days=week.days.map(day=>{
+    if(!day.zones?.some(automaticCollege))return day;
+    const byOccurrence=new Map(day.entries.filter(e=>!e.allDay && e.end>e.start).map(e=>[e.id+"/"+e.at,e]));
+    const repaired=[];
+    const zones=day.zones.map(zone=>{
+      if(!automaticCollege(zone) || !zone.members?.length)return zone;
+      const lessons=zone.members.map(([id,at])=>byOccurrence.get(id+"/"+at));
+      if(lessons.some(lesson=>!lesson))return zone;
+      const start=Math.min(...lessons.map(lesson=>lesson.start)),end=Math.max(...lessons.map(lesson=>lesson.end));
+      if(start===zone.start && end===zone.end)return zone;
+      repaired.push([zone.start,zone.end]);
+      return {...zone,start,end};
+    });
+    if(!repaired.length)return day;
+    changed=true;
+    const corrected={...day,zones};
+    // Mixed-age ranges can carry a different search horizon for each day.
+    // Only restore free time within a previously occupied College interval.
+    const windows=[...(day.gaps||[]),...repaired].sort((a,b)=>a[0]-b[0]);
+    corrected.gaps=dayGaps(corrected,Date.parse(week.updated)).flatMap(([from,to])=>{
+      const spans=[];
+      for(const [left,right] of windows){
+        const start=Math.max(from,left),end=Math.min(to,right);
+        if(start>=end)continue;
+        const previous=spans.at(-1);
+        if(previous && previous[1]>=start)previous[1]=Math.max(previous[1],end);
+        else spans.push([start,end]);
+      }
+      return spans;
+    });
+    return corrected;
+  });
+  return changed?{...week,days}:week;
+}
+
 function refreshDay(day,tasks,college,updated){
   day.entries.sort((a,b)=>a.start-b.start||a.end-b.end||String(a.id).localeCompare(String(b.id)));
-  day.zones=collegeZones(day.entries,tasks,college);
-  const from=Math.max(480,Math.floor((civil(updated,timeZone)-Date.parse(day.date+"T00:00:00Z"))/MINUTE)||0);
-  day.gaps=day.forecast||day.pending||day.historyPreview?[]:freeIntervals(day,from);
+  day.zones=[...collegeZones(day.entries,tasks,college),...(day.zones||[]).filter(zone=>!automaticCollege(zone))];
+  day.gaps=dayGaps(day,updated);
 }
 
 function shiftedWeekdays(flag,days) {
@@ -386,7 +440,9 @@ function expandSplits(tasks,entries) {
     for(const receipt of e.expected||[])if(receipt.id!==id)
       ops.push({op:"delete",status:e.status,req:{id:receipt.id}});
     ops.push({op:"series-source",status:e.status,error:e.error,req:{id},scope:req.scope,anchor});
-    ops.push({op:"series-branch",status:e.status,error:e.error,req:{id:branchId},anchor});
+    const pendingMoveKey=req.scope==="one" && changes.start && changes.end &&
+      e.status==="pending" && !e.wire && !e.attempts ? e.key : null;
+    ops.push({op:"series-branch",status:e.status,error:e.error,req:{id:branchId},anchor,pendingMoveKey});
     if(req.scope==="future" && (changes.repeatFlag==null || changes.repeatFlag===rule(original))){
       const displays=new Map();
       for(const old of entries){
@@ -405,7 +461,9 @@ function expandSplits(tasks,entries) {
 }
 
 function projectCalendar(week,tasks,entries){
-  if(!week?.days||!entries?.length)return {week,tasks};
+  if(!week?.days)return {week,tasks};
+  week=fitSavedCollegeZones(week);
+  if(!entries?.length)return {week,tasks};
   const verified=entries.filter(e=>e.op==="confirmed-row" && e.record);
   if(verified.length){
     const model={...tasks};
@@ -426,7 +484,7 @@ function projectCalendar(week,tasks,entries){
   }
   const days=week.days.map(d=>({...d,entries:[...d.entries]})),changed=new Set(),next={...tasks};
   const deletedWithChildren=new Set(),parentDeltas=new Map();
-  const college=days.flatMap(d=>d.zones||[])[0]?.pid||Object.keys(week.projects||{}).find(id=>/college|колледж/i.test(week.projects[id]));
+  const college=days.flatMap(d=>d.zones||[]).find(automaticCollege)?.pid||Object.keys(week.projects||{}).find(id=>/college|колледж/i.test(week.projects[id]));
   for(const [id,chain] of groups(entries)){
     const base=source(tasks,id,chain),ids=new Set([id,...chain.map(e=>e.req.id)]),existing=new Set(Object.keys(base?.occurrences||{}));
     let record=base?{...base,id}:{id,status:0,body:"",priority:0,items:[]};
@@ -435,8 +493,14 @@ function projectCalendar(week,tasks,entries){
       if (["complete","undo-complete"].includes(e.req.action?.type)) {
         // A rejected checkbox edit blocks its dependent redo in the sender as well.
         if (e.status==="conflict") {applicable.push(e);break;}
-        if (!record || record.title!==e.req.before.title || record.pid!==e.req.pid ||
-            (Math.floor(first(record)/1000)||null)!==e.req.action.at) continue;
+        const action=e.req.action;
+        if (!record || record.title!==e.req.before.title || record.pid!==e.req.pid) continue;
+        if(action.arrangeDay){
+          const stamp=Date.parse(arrangeStamp(action));
+          // During a retry the server may already have applied the date.
+          if((record.deleted??record.ticktickSnapshot?.deleted) || ![0,2].includes(record.status??record.ticktickSnapshot?.status) ||
+              hasTaskDate(record) && !(e.wire && record.allDay && first(record)===stamp && last(record)===stamp))continue;
+        }else if((Math.floor(first(record)/1000)||null)!==action.at)continue;
       }
       if (e.req.history && (record?.status!==2 || own(record.ticktickSnapshot||{},"completedTime") &&
           own(e.req.history,"completedTime") && record.ticktickSnapshot.completedTime!==e.req.history.completedTime)) continue;
@@ -471,6 +535,7 @@ function projectCalendar(week,tasks,entries){
     const state=applicable.find(e=>e.status==="conflict")||applicable.at(-1);
     const split=chain.find(e=>e.seriesAll || e.op==="series-source" || e.op==="series-branch");
     if(split)record.seriesEditPending=true;
+    if(split?.pendingMoveKey)record.pendingMoveKey=split.pendingMoveKey;
     const from=first(record),until=last(record);
     record={...record,project:week.projects?.[record.pid]||record.project||"Inbox",
       listColor:week.colors?.[record.pid]||record.listColor||"",priorityLabel:priorities[record.priority]||"",
@@ -513,7 +578,7 @@ function projectCalendar(week,tasks,entries){
         if(at>=nextMid(d.date)||end<midnight||end===midnight&&at<midnight)continue;
         const wallMidnight=Date.parse(d.date+"T00:00:00Z");
         const event={id,at:stamp,allDay:!!allDay,start:Math.max(0,(civil(at,timeZone)-wallMidnight)/MINUTE),end:Math.min(1440,(civil(end,timeZone)-wallMidnight)/MINUTE)};
-        if(finished.has(Math.floor(sourceAt/1000)))event.completed=true;
+        if(record.status===2 || finished.has(Math.floor(sourceAt/1000)))event.completed=true;
         if(occurrence.status){
           event.localStatus=occurrence.status;
           event.sourceAt=String(Math.floor(occurrence.sourceAt/1000));
@@ -570,6 +635,10 @@ function acknowledgedCalendarEntries(week,tasks,entries,{complete=false}={}){
           for(const name of action.remove)tagExpect.set(name,false);
         }else if(action.type==="parent")expected.parent=action.value;
         else if(action.type==="complete"){
+          if(action.arrangeDay){
+            const start=arrangeStamp(action);
+            Object.assign(expected,{start,end:start,allDay:true});
+          }
           if(!e.req.series)expected.status=2;
           else if(remote?.status!==2 && Math.floor(first(remote||{})/1000)===action.at)break;
         }else expected.status=["reopen","undo-complete"].includes(action.type)?0:-1;
@@ -611,11 +680,12 @@ function acknowledgedCalendarEntries(week,tasks,entries,{complete=false}={}){
       // A phone edit made after the verified remote write supersedes it. Compare
       // server timestamps only; snapshot generation time uses the Mac's clock.
       const newer=remote && e.remoteModified && Date.parse(remote.modifiedTime)>Date.parse(e.remoteModified);
-      if(matches || complete&&!remote&&(expected?.status===-1 || expected?.status===2 && e.req.action?.type==="complete") || newer || !tagExpect.size && !e.req.history && remote?.version && remote.version===e.remoteVersion)matched=prefix.length;
+      if(matches || complete&&!remote&&(expected?.status===-1 || expected?.status===2 && e.req.action?.type==="complete" &&
+        !(e.req.action.arrangeDay && week?.days?.some(day=>day.date===e.req.action.arrangeDay))) || newer || !tagExpect.size && !e.req.history && remote?.version && remote.version===e.remoteVersion)matched=prefix.length;
     }
     keys.push(...prefix.slice(0,matched));
   }
   return keys;
 }
 
-module.exports={wallTime,wallStamp,freeIntervals,projectCalendar,acknowledgedCalendarEntries,shiftOccurrence,shiftCalendarDays,civil,instant};
+module.exports={arrangeStamp,wallTime,wallStamp,freeIntervals,projectCalendar,acknowledgedCalendarEntries,shiftOccurrence,shiftCalendarDays,civil,instant};

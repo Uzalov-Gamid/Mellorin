@@ -30,17 +30,16 @@ test("Navigation preferences validate old or out-of-range values",()=>{
   assert.equal(preference({width:800}).width,360);
   assert.deepEqual([...preference({collapsed:["A"],open:true}).collapsed],["A"]);
 });
-test("Arrange overdue observes timed deadlines and local all-day midnight, including the union with undated tasks",()=>{
-  const now=Date.parse("2026-12-10T09:00:00Z"),midnight=Date.parse("2026-12-09T21:00:00Z");
+test("legacy overdue filters cannot bring back a dated row in Arrange",()=>{
   const rows=Object.fromEntries([
     ["no",{}],["past",{end:"2026-12-10T08:59:59Z"}],["future",{end:"2026-12-10T10:00:00Z"}],
     ["today",{allDay:true,start:"2026-12-09T21:00:00Z"}],["yesterday",{allDay:true,end:"2026-12-08T21:00:00Z"}],
     ["ongoing",{start:"2026-12-10T07:00:00Z",end:"2026-12-10T12:00:00Z"}],
     ["closed",{status:2,end:"2026-12-09T10:00:00Z"}]
   ].map(([id,r])=>[id,{...base,title:id,id,...r}]));
-  const filtered=dates=>taskGroups(rows,{mode:"List",dates,query:""},{p:"List"},[],now,midnight)[0].rows.map(r=>r.id).sort();
-  assert.deepEqual(filtered("overdue"),["past","yesterday"]);
-  assert.deepEqual(filtered("undated-overdue"),["no","past","yesterday"]);
+  const filtered=dates=>taskGroups(rows,{mode:"List",dates,query:""},{p:"List"})[0].rows.map(r=>r.id);
+  assert.deepEqual(filtered("overdue"),["no"]);
+  assert.deepEqual(filtered("undated-overdue"),["no"]);
 });
 test("Hide task hierarchy keeps collapsed descendants as independent rows in the same list order",()=>{
   const rows=[{id:"b",title:"B",parent:"a",sortOrder:1},{id:"a",title:"A",sortOrder:2}];

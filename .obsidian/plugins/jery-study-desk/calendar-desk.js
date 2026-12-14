@@ -38,6 +38,10 @@ module.exports=({btn,day,clock,stamp,weekTime,shiftDate,Notice,Modal,setIcon,tas
     this.date=date;
   }
   go(date){
+    if(this.calendar.range.mode==="week"){
+      this.calendar.showDate(date);
+      return;
+    }
     const previous=this.date;
     this.selectDate(date);
     const c=this.calendar;
@@ -308,6 +312,11 @@ module.exports=({btn,day,clock,stamp,weekTime,shiftDate,Notice,Modal,setIcon,tas
       if(!cache.has(key)){
         if(cache.size>=10)cache.delete(cache.keys().next().value);
         const local=c.localModel?.calendarSchema&&first>day(Date.now());
+        if(!local && c.plugin.calendarSyncMode && c.plugin.calendarSyncMode!=="immediate" && !c.plugin.syncingCalendar){
+          this.sleepKey=null;
+          btn(box,"Sync to load sleep data",()=>c.plugin.syncCalendar());
+          return;
+        }
         cache.set(key,c.plugin.command([local?"snapshot-sleep":"sleep-week",first]).catch(err=>{cache.delete(key);throw err;}));
       }
       cache.get(key).then(data=>{if(this.sleepKey===key){this.sleepData=data;this.render();}})

@@ -201,7 +201,8 @@ class CalendarHistory {
   range(first,model,now=Date.now(),count=7,source) {
     const tasks={},projects={},colors={},partialTasks={};
     const snapshot=source&&this.snapshot(source);
-    const scope={account:snapshot?.account||inbox(model),projects:model?.projects||{}};
+    const archived=source?.calendarPickers?.archivedProjects||{};
+    const scope={account:snapshot?.account||inbox(model),projects:{...archived,...model?.projects}};
     let fresh=true,oldest=Infinity;
     const days=dates(first,count).map(date=>{
       const row=this.read(date,scope);
@@ -217,6 +218,9 @@ class CalendarHistory {
       Object.assign(tasks,row.tasks);Object.assign(projects,row.projects);Object.assign(colors,row.colors);
       return row.day;
     });
+    // A cached week may predate the archive. Keep its history without restoring list choices.
+    for(const pid of Object.keys(archived))delete projects[pid];
+    for(const [id,row] of Object.entries(tasks))if(Object.hasOwn(archived,row.pid))tasks[id]={...row,historyOnly:true};
     const updated=Number.isFinite(oldest)?new Date(oldest).toISOString():model?.updated;
     return {week:{...model,updated,projects:{...projects,...model?.projects},colors:{...colors,...model?.colors},days},tasks:{...partialTasks,...tasks},fresh};
   }
@@ -230,7 +234,7 @@ class CalendarHistory {
         const resultScope={...week,tasks},owner=ownerOf(resultScope);
         if(snapshot){
           const identified=snapshot.account&&owner;
-          if(identified?snapshot.account!==owner:!linkedProjects(resultScope,source.week?.projects||{}))throw Error("Calendar account changed.");
+          if(identified?snapshot.account!==owner:!linkedProjects(resultScope,{...source.calendarPickers?.archivedProjects,...source.week?.projects}))throw Error("Calendar account changed.");
         }
         this.remember(week,tasks,snapshot?.account||owner);
         return result;

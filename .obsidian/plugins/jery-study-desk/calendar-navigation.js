@@ -63,7 +63,8 @@ function viewData(tasks,week,directory,today,selected,query,listOrder=[],recent=
   const projects={...week.projects}, folders=directory.folders||{}, membership=directory.projectFolders||{};
   const records=new Map(Object.entries(tasks));
   for(const [id,held] of recent)if(!tasks[id]?.deleted)records.set(id,held.record);
-  const rows=[...records.values()].filter(r=>(r.status===0||showCompleted&&r.status===2)&&!r.deleted&&!r.historyOnly);
+  const rows=[...records.values()].filter(r=>(r.status===0||showCompleted&&r.status===2)&&
+    !r.deleted&&!r.historyOnly&&!Object.hasOwn(directory.archivedProjects||{},r.pid));
   const tags=new Set(Object.keys(directory.tags||{}));
   if(selected.startsWith("t/"))for(const record of rows)for(const tag of detailValue(record,"tags"))tags.add(tag);
   for(const record of rows)if(record.pid)projects[record.pid]??=record.project||"Unknown list";

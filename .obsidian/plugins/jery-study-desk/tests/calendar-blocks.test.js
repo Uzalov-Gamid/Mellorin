@@ -43,6 +43,16 @@ test("blocks use their list colors, split free windows, and never duplicate task
   assert.deepEqual(week.days[0].zones, [college]);
 });
 
+test("a list-scoped block leaves concurrent tasks from other lists in their own lane", () => {
+  const date = "2030-05-04", entries = ["first", "lunch", "finished"].map((id, i) =>
+    ({id, at: "1200", start: 720 + i * 15, end: 735 + i * 15, completed: id === "finished"}));
+  const tasks = {first: {pid: "project"}, lunch: {pid: "routine"}, finished: {pid: "project"}};
+  const block = {id: "work", date, label: "Work", pid: "project", start: 720, end: 780, listOnly: true};
+  const {days: [day]} = project({days: [{date, entries}]}, [block], tasks);
+  assert.deepEqual(day.zones[0].members, [["first", "1200"], ["finished", "1200"]]);
+  assert.equal(day.entries.length, 3);
+});
+
 test("nested blocks choose their nearest container and keep crossing or identical siblings independent", () => {
   const {timedTree} = require("../calendar-blocks");
   const block = (label, start, end, members = []) => ({label, start, end, members});
@@ -119,13 +129,13 @@ test("block captions can borrow only the clear part of consecutive lanes to thei
 
 test("zoom preserves a line for short first tasks without borrowing an occupied lane", () => {
   const {sizeCaptions} = require("../calendar-blocks");
-  function caption(firstEndMinutes, blockMinutes) {
-    const result = {firstEndMinutes, blockMinutes};
+  function caption(firstStartMinutes, blockMinutes) {
+    const result = {firstStartMinutes, blockMinutes};
     result.parentElement = {classList: {toggle(name, active) { result[name] = active; }}};
     result.style = {setProperty(name, value) { result[name] = value; }};
     return result;
   }
-  const short = caption(15, 15), hourLong = caption(60, 75), point = caption(0, 60);
+  const short = caption(8, 15), hourLong = caption(60, 75), point = caption(0, 60);
   short.clearMinutes = [20, 0];
   for (const [hour, beside, extra] of [[48, true, "0"], [180, false, "1"], [90, true, "1"]]) {
     const style = {lineHeight: "18px", getPropertyValue: () => hour + "px"};
@@ -139,23 +149,25 @@ test("zoom preserves a line for short first tasks without borrowing an occupied 
   }
 });
 
-test("nested blocks preserve only the part of an ancestor caption above their task lane", () => {
-  const {firstContentEnd, sizeCaptions} = require("../calendar-blocks");
-  function makeCaption(block, parentCaption) {
-    const firstEndMinutes = firstContentEnd(block) - block.start;
-    return {firstEndMinutes, parentCaption, blockMinutes: block.end - block.start, minutesFromParent: 0,
-      parentElement: {classList: {toggle() {}}, style: {setProperty(key, value) { this[key] = value; }}}};
+test("nested and adjacent blocks place each caption before its first child or beside it", () => {
+  const {sizeCaptions} = require("../calendar-blocks");
+  function caption(firstStartMinutes, minutesFromParent = 0, parentCaption = null) {
+    const css = {setProperty(key, value) { this[key] = value; }};
+    return {firstStartMinutes, minutesFromParent, parentCaption, blockMinutes: 60, style:css,
+      parentElement: {style:css, classList: {toggle(name, active) {css[name] = active;}}}};
   }
-  for (const [duration, expected] of [[15, 0], [60, 20]]) {
-    const inner = {start: 600, end: 675, children: [{start: 600, end: 600 + duration}]};
-    const outer = {start: 600, end: 690, children: [inner]};
-    const a = makeCaption(outer), b = makeCaption(inner, a);
-    assert.equal(a.firstEndMinutes, duration);
-    sizeCaptions({querySelectorAll: () => [a, b], ownerDocument: {defaultView: {
-      getComputedStyle: () => ({lineHeight: "18px", getPropertyValue: () => "48px"})
-    }}});
-    assert.equal(a.taskClearance, expected);
-    assert.equal(b.taskClearance, expected);
-    assert.equal(b.parentElement.style["--wc-caption-offset"], expected + "px");
-  }
+  const compact = caption(30), nested = caption(0, 30, compact);
+  const simultaneous = caption(0), child = caption(30, 0, simultaneous);
+  const empty = caption(Infinity);
+  sizeCaptions({querySelectorAll: () => [compact, nested, simultaneous, child, empty], ownerDocument: {defaultView: {
+    getComputedStyle: () => ({lineHeight: "19px", getPropertyValue: () => "36px"})
+  }}});
+  assert.equal(compact.style["--wc-caption-height"], "17px");
+  assert.equal(compact.taskClearance, 18);
+  assert.equal(nested.style["--wc-caption-offset"], "0px");
+  assert.equal(nested.style["wc-side-caption"], true);
+  assert.equal(simultaneous.style["wc-side-caption"], true);
+  assert.equal(child.style["wc-side-caption"], false);
+  assert.equal(child.style["--wc-caption-height"], "17px");
+  assert.equal(empty.style["--wc-caption-height"], "19px");
 });

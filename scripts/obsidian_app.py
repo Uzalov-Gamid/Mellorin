@@ -30,7 +30,7 @@ reading.js reference.js routes.js speaking-writing.js styles.css task-browser.js
 vault-settings.js vocabulary.js vendor/markdown-it-15.0.3.cjs vendor/markdown-it-LICENSE
 """.split()
 BACKEND_FILES = """
-calendar_board.py calendar_extras.py
+calendar_board.py calendar_checklist.py calendar_extras.py
 actions.py calendar_duplicate.py calendar_edit.py calendar_history.py calendar_metadata.py calendar_plan.py
 calendar_series.py college_schedule.py grammar_homework.py listening_review.py local_settings.py occurrences.py
 overview.py sleep.py study.py sync_history.py task_cards.py ticktick_tasks.py widgets.py

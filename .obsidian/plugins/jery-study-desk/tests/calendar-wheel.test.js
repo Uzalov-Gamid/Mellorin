@@ -7,9 +7,59 @@ const vm = require("node:vm");
 const source = fs.readFileSync(require.resolve("../main.js"), "utf8");
 const emptyClass = class {};
 const obsidian = {Plugin:emptyClass, ItemView:emptyClass, MarkdownRenderChild:emptyClass, Modal:emptyClass};
+test("the day, five-day and week grids allow one extra zoom step above the native scale", () => {
+  const {Calendar, calendarHour} = vm.runInNewContext(source + "\n({Calendar:WeekCalendar,calendarHour})", {
+    module:{}, require:id => id === "obsidian" ? obsidian : require(id)
+  });
+  assert.equal(calendarHour(360), 152);
+  assert.equal(calendarHour(144), 144);
+  assert.equal(calendarHour(10), 36);
+  assert.equal(calendarHour(NaN), 44);
+  const levels = [36,40,44,48,52,56,64,72,84,96,112,128,144,152];
+  for (const count of [1,5,7]) {
+    const calendar = Object.create(Calendar.prototype);
+    calendar.range = {mode:count === 7 ? "week" : "multi", count};
+    calendar.zoom = value => { calendar.hour = value; };
+    calendar.hour = levels[0];
+    for (const expected of levels.slice(1)) {
+      calendar.stepZoom(1);
+      assert.equal(calendar.hour, expected);
+    }
+    calendar.stepZoom(1);
+    assert.equal(calendar.hour / 4, 38);
+    for (const expected of levels.slice(0,-1).reverse()) {
+      calendar.stepZoom(-1);
+      assert.equal(calendar.hour, expected);
+    }
+    calendar.stepZoom(-1);
+    assert.equal(calendar.hour / 4, 9);
+  }
+});
+
+test("small wheel deltas accumulate between zoom levels and preserve the time under the pointer", () => {
+  const storage = new Map(), props = {};
+  const calendar = Object.create(vm.runInNewContext(source + "\nWeekCalendar", {
+    module:{}, require:id => id === "obsidian" ? obsidian : require(id),
+    localStorage:{setItem:(key,value)=>storage.set(key,value)}
+  }).prototype);
+  const body = {getBoundingClientRect:()=>({top:-viewport.scrollTop}),
+    style:{setProperty:(key,value)=>{props[key]=value;}},dataset:{}};
+  const viewport = {scrollTop:112,getBoundingClientRect:()=>({top:0,height:400}),querySelector:()=>body};
+  calendar.week = {}; calendar.hour = 56;
+  calendar.panel = {querySelector:s=>s===".wc-scroll"?viewport:null};
+  calendar.plugin = {calendarBlocks:{sizeCaptions(){}}}; calendar.zoomLabel = {setText(){}};
+  const wheel = {ctrlKey:true,deltaY:-1,deltaMode:0,clientY:112,
+    target:{closest:()=>viewport},preventDefault(){},stopPropagation(){}};
+  for (let i=0;i<6;i++) calendar.gestureWheel({...wheel,timeStamp:50+i});
+  assert.equal(calendar.hour,64);
+  assert.equal((wheel.clientY + viewport.scrollTop)/calendar.hour,4);
+  assert.equal(storage.get("jery-week-hour"),"64");
+  assert.equal(props["--wc-hour"],"64px");
+});
+
 function fixture({gridWidth = 500, reducedMotion = true} = {}) {
   let reset, shift = 0, time = 0, animations = 0, zooms = 0;
-  const Calendar = vm.runInNewContext(source + "\nWeekCalendar", {
+  const Calendar = vm.runInNewContext(source + "\ncalendarDate = {format:()=>'2026-12-10'}; WeekCalendar", {
     module:{}, require:id => id === "obsidian" ? obsidian : require(id),
     setTimeout:fn => { reset = fn; return 1; }, clearTimeout:() => { reset = null; }
   });
@@ -20,9 +70,11 @@ function fixture({gridWidth = 500, reducedMotion = true} = {}) {
     querySelector:selector => selector === ".wc-grid" ? grid : null
   };
   const dates = [];
+  calendar.range = {mode:"multi",count:7};
   calendar.week = {days:[{date:"2026-12-08"}]};
+  calendar.chosenStart = calendar.week.days[0].date;
   calendar.hour = 68;
-  calendar.showDate = date => { dates.push(date); calendar.week.days[0].date = date; };
+  calendar.showDate = date => { dates.push(date); calendar.chosenStart=date; calendar.week.days[0].date = date; };
   calendar.zoom = () => { zooms++; };
   calendar.panel = {
     style:{setProperty:(name, px) => { shift = parseFloat(px); }, removeProperty:() => { shift = 0; }},
@@ -143,7 +195,8 @@ function rangeFixture() {
   const paints = [], commands = [];
   delete calendar.showDate;
   Object.assign(calendar, {
-    range:{mode:"day",count:5},version:0,cache:new Map(),desk:{},countdownGrid:{enabled:false},localModel:model,
+    range:{mode:"day",count:5},version:0,cache:new Map(),desk:{selectDate(date){this.date=date;},render(){}},
+    countdownGrid:{enabled:false},localModel:model,
     setWeek(week,tasks){this.week=this.rawWeek=week;this.rawTasks=tasks;},
     refreshGrid(){paints.push(this.week);},toolbar:{setAttribute(){}},
     plugin:{
@@ -157,6 +210,48 @@ function rangeFixture() {
   });
   return {calendar,model,paints,commands};
 }
+
+test("Week opens on the current Monday with a rolling snapshot, and keeps the chosen weekday across modes and reloads",async()=>{
+  const {calendar,model}=rangeFixture();
+  calendar.range={mode:"week",count:7};calendar.week=null;calendar.chosenStart=null;calendar.localModel=null;
+  calendar.plugin.readModel=async()=>({...model,week:{days:[{date:"2026-12-09",entries:[]}]}});
+  calendar.loadRange=first=>{calendar.week={days:[{date:first}]};};
+  calendar.syncToolbar=()=>{};
+  await calendar.fromSnapshot();
+  assert.equal(calendar.week.days[0].date,"2026-12-07");
+  assert.equal(calendar.datePosition().anchor,null);
+  calendar.range.mode="multi";assert.equal(calendar.rangeStart(),"2026-12-10");
+  calendar.range.mode="week";
+  calendar.showDate("2027-01-03");
+  assert.equal(calendar.week.days[0].date,"2026-12-28");
+  assert.equal(calendar.desk.date,"2027-01-03");
+  const saved=calendar.datePosition();
+  calendar.pageDates(7);assert.equal(calendar.week.days[0].date,"2027-01-04");
+  calendar.restoreDatePosition(saved);
+  calendar.range.mode="multi";assert.equal(calendar.rangeStart(),"2027-01-03");
+  calendar.range.mode="week";calendar.restoreDatePosition({date:"2027-01-01"});
+  assert.equal(calendar.rangeStart(),"2026-12-28");
+  calendar.showDate();assert.equal(calendar.week.days[0].date,"2026-12-07");
+  calendar.range.mode="multi";assert.equal(calendar.rangeStart(),"2026-12-10");
+});
+
+test("a Week swipe advances one Monday-to-Sunday page",()=>{
+  const f=fixture();
+  f.calendar.range={mode:"week",count:7};
+  f.calendar.chosenStart=null;
+  f.calendar.week.days[0].date="2026-12-07";
+  // showDate normally aligns the new anchor before loading the range.
+  delete f.calendar.showDate;
+  f.calendar.plugin={calendarRange:require("../calendar-range")};
+  f.calendar.desk={selectDate(){}};
+  f.calendar.loadRange=date=>{f.calendar.week.days[0].date=date;};
+  f.wheel(60);
+  assert.equal(f.calendar.week.days[0].date,"2026-12-14");
+  assert.equal(f.calendar.chosenStart,"2026-12-17");
+  f.wheel(-60);
+  assert.equal(f.calendar.week.days[0].date,"2026-12-07");
+  f.idle();
+});
 
 test("swiping through a saved snapshot, including its last day, paints once without calling a command", async () => {
   const {calendar,model,paints,commands} = rangeFixture();

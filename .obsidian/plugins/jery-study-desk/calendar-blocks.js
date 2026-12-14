@@ -48,23 +48,62 @@ function englishSessions(entries, tasks, pid) {
   return sessions;
 }
 
-function project(week, blocks, tasks = {}, englishList) {
+// Walk outwards from each workout. Only neighbouring Routine entries of the
+// expected kind can join a session. A gap (or an ambiguous trip) ends the chain.
+function gymSessions(entries, tasks, sport, routine, manual, claimed) {
+  if (!sport) return [];
+  const key = e => e.id + "/" + e.at;
+  const title = e => (tasks[e.id]?.title || "").trim();
+  const timed = entries.filter(e => !e.allDay && e.end > e.start && !claimed.has(key(e)));
+  const workouts = timed.filter(e => tasks[e.id]?.pid === sport && /^(Gym|Зал)(?:\s*[:：]|$)/i.test(title(e)))
+    .sort((a,b) => a.start - b.start);
+  const available = routine ? timed.filter(e => tasks[e.id]?.pid === routine) : [];
+  const trip = /^(Driveway|Commute|Дорога)$/i;
+  const sessions = [];
+  for (const workout of workouts) {
+    if (manual.some(b => /^gym$/i.test(b.label.trim()) &&
+      b.start <= workout.start && b.end >= workout.end)) continue;
+    const chain = [workout];
+    function extend(before, patterns) {
+      for (const match of patterns) {
+        const adjacent = available.filter(e => !claimed.has(key(e)) && match.test(title(e)) &&
+          (before ? e.end === chain[0].start : e.start === chain.at(-1).end));
+        if (adjacent.length !== 1) break;
+        const entry = adjacent[0];
+        claimed.add(key(entry));
+        if (before) chain.unshift(entry);
+        else chain.push(entry);
+      }
+    }
+    extend(true, [trip, /^Get ready to leave$/i]);
+    extend(false, [trip, /^Take a shower$/i]);
+    claimed.add(key(workout));
+    sessions.push({label:"Gym", pid:sport, start:chain[0].start, end:chain.at(-1).end,
+      members:chain.map(e => [e.id, e.at])});
+  }
+  return sessions;
+}
+
+function project(week, blocks, tasks = {}, englishList, sportList, routineList) {
   return {...week, days: week.days.map(day => {
     const today = blocks.filter(block => block.date === day.date);
     const sessions = englishSessions(day.entries, tasks, englishList);
-    if (!today.length && !sessions.length) return day;
     const automatic = sessions.filter(session => !today.some(block =>
       block.label.trim().toLowerCase() === "english" && block.start <= session.start && block.end >= session.end));
     const zones = [...(day.zones || []), ...automatic];
     const claimed = new Set(zones.flatMap(zone => zone.members.map(([id, at]) => id + "/" + at)));
+    const workouts = gymSessions(day.entries, tasks, sportList, routineList, today, claimed);
+    if (!today.length && !automatic.length && !workouts.length) return day;
+    zones.push(...workouts);
     let gaps = day.gaps || [];
     // A task appears once. Automatic college zones take precedence, then the tightest fitting block.
     today.sort((a, b) => (a.end - a.start) - (b.end - b.start) || a.start - b.start || a.id.localeCompare(b.id));
-    for (const {id, label, pid, start, end} of today) {
+    for (const {id, label, pid, start, end, listOnly} of today) {
       const members = [];
       for (const entry of day.entries) {
         const key = entry.id + "/" + entry.at;
         if (entry.allDay || entry.start < start || entry.start >= end || entry.end > end || claimed.has(key)) continue;
+        if (listOnly && tasks[entry.id]?.pid !== pid) continue;
         members.push([entry.id, entry.at]);
         claimed.add(key);
       }
@@ -125,10 +164,6 @@ function captionClearance(layout, slot) {
   return room;
 }
 
-function firstContentEnd(entry) {
-  return entry.children?.length ? Math.min(...entry.children.map(firstContentEnd)) : entry.end;
-}
-
 function sizeCaptions(container) {
   const captions = container.querySelectorAll(".wc-zone-name");
   if (!captions.length) return;
@@ -141,10 +176,12 @@ function sizeCaptions(container) {
     const ancestor = caption.parentCaption;
     const offset = ancestor ? Math.max(0, ancestor.taskClearance - caption.minutesFromParent * hour / 60) : 0;
     if (ancestor) caption.parentElement.style.setProperty("--wc-caption-offset", offset + "px");
-    // Keep room for the two-pixel gutter and one line of task text when stacking.
-    const stacked = offset + line + 2;
-    const sideBySide = caption.firstEndMinutes * hour / 60 < stacked + 15;
-    caption.taskClearance = sideBySide ? offset : stacked;
+    // A block caption may use empty time before its first child, but never shorten that child.
+    const free = caption.firstStartMinutes * hour / 60 - offset;
+    const sideBySide = free < Math.min(line, 12) + 1;
+    const height = sideBySide ? line : Math.min(line, free - 1);
+    caption.style.setProperty("--wc-caption-height", height + "px");
+    caption.taskClearance = sideBySide ? offset : offset + height + 1;
     caption.parentElement.classList.toggle("wc-side-caption", sideBySide);
     caption.parentElement.classList.toggle("wc-low-caption", caption.blockMinutes * hour / 60 < line);
     if (!caption.clearMinutes) continue;
@@ -178,7 +215,11 @@ async function moveBlock(calendar, zone, date, {days, minutes}) {
     String(Math.floor(offset / 60)).padStart(2, "0") + ":" + String(Math.floor(offset) % 60).padStart(2, "0"));
   const elapsed = (atMinute(targetDate, zone.start + minutes) - atMinute(date, zone.start)) / 60000;
   if (!Number.isSafeInteger(elapsed)) throw Error("Choose an existing time on that day.");
-  const contents = blockContents(zone);
+  // An unrelated lesson or manual block can fall inside the workout's time
+  // range. Only the direct task children belong to the automatic Gym route.
+  const contents = !zone.blockId && zone.label === "Gym"
+    ? {zones:[zone], entries:zone.children.filter(child => !child.children)}
+    : blockContents(zone);
   const manual = new Map(contents.zones.filter(row => row.blockId).map(row => [row.blockId,row]));
   const stale = () => Error("The block changed. Pick it up again.");
   // A refresh may replace the projection while the user is holding the caption.
@@ -253,6 +294,9 @@ function editor({Modal, btn, Notice, projectName, weekTime, randomUUID, setIcon}
       const palette = form.createEl("fieldset", {cls: "wc-block-colors"});
       palette.createEl("legend", {text: "List color"});
       const choices = palette.createDiv({cls: "wc-block-choices"});
+      const membership = form.createEl("label");
+      const listOnly = membership.createEl("input", {attr: {type: "checkbox"}});
+      membership.createSpan({text: "Only include tasks from the selected list"});
       const defaultPid = Object.keys(projects)[0] || "";
       const accent = pid => colors?.[pid] || "var(--text-muted)";
       const listLabel = pid => Object.hasOwn(projects, pid) ? projectName(projects[pid]) : "Default color";
@@ -291,6 +335,7 @@ function editor({Modal, btn, Notice, projectName, weekTime, randomUUID, setIcon}
         start.value = block ? weekTime(block.start) : "09:00";
         end.value = block ? weekTime(block.end % 1440) : "10:00";
         drawPalette(block?.pid ?? defaultPid);
+        listOnly.checked = !!block?.listOnly;
         save.setText(block ? "Save changes" : "Add block");
         newBlock.hidden = !block;
         renderList();
@@ -336,6 +381,7 @@ function editor({Modal, btn, Notice, projectName, weekTime, randomUUID, setIcon}
           new Notice("This block has already been removed."); select(); return;
         }
         const block = {id: editing?.id || randomUUID(), label: title.value.trim(), pid: form.elements.list.value, date: date.value, start: from, end: to};
+        if (listOnly.checked) block.listOnly = true;
         saveBlocks(current => [...current.filter(record => record.id !== block.id), block]);
         this.close();
       };
@@ -343,4 +389,4 @@ function editor({Modal, btn, Notice, projectName, weekTime, randomUUID, setIcon}
   };
 }
 
-module.exports = {CHANGED, read, write, settleFrames, project, timedTree, backdropBands, captionClearance, firstContentEnd, sizeCaptions, moveBlock, editor};
+module.exports = {CHANGED, read, write, settleFrames, project, timedTree, backdropBands, captionClearance, sizeCaptions, moveBlock, editor};

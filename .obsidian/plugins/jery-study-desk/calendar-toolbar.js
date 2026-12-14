@@ -1,18 +1,18 @@
 const {randomUUID}=require("node:crypto");
 
-function render(calendar,root,{btn,setIcon,day,shiftDate,Notice,Platform}){
+function render(calendar,root,{btn,setIcon,Notice,Platform}){
   const toolbar=calendar.toolbar=root.createDiv({cls:"wc-toolbar"});
   const period=toolbar.createDiv({cls:"wc-period"});
   const heading=period.createEl("h2",{cls:"wc-period-heading",attr:{id:"wc-period-"+randomUUID()}});
-  const date=calendar.toolbarDate=heading.createEl("input",{attr:{type:"date",tabindex:"-1","aria-label":"Start date"}});
+  const date=calendar.toolbarDate=heading.createEl("input",{attr:{type:"date",tabindex:"-1","aria-label":"Go to date"}});
   const first=()=>calendar.week.days[0].date;
-  const choose=calendar.plugin.calendarField(date,"Start date");
+  const choose=calendar.plugin.calendarField(date,"Go to date");
   choose.empty();
   calendar.rangeHeading=choose.createSpan();
   setIcon(choose.createSpan({attr:{"aria-hidden":"true"}}),"chevron-down");
   date.onchange=()=>{
     if(date.validity.valid && /^\d{4}-\d{2}-\d{2}$/.test(date.value))calendar.showDate(date.value);
-    else date.value=first();
+    else calendar.syncToolbar();
   };
   calendar.forecastLabel=period.createEl("small",{text:"Forecast from tasks and recurrence rules"});
   calendar.syncButton=btn(period,"",()=>calendar.queueDetails(),"wc-queue-status");
@@ -26,14 +26,14 @@ function render(calendar,root,{btn,setIcon,day,shiftDate,Notice,Platform}){
     return button;
   }
   const paging=nav.createDiv({cls:"wc-nav-group",attr:{role:"group","aria-label":"Navigate dates"}});
-  icon(paging,"Previous days","chevron-left",()=>calendar.showDate(shiftDate(first(),-calendar.visibleDays)));
-  btn(paging,"Today",()=>calendar.showDate(day(Date.now())));
-  icon(paging,"Next days","chevron-right",()=>calendar.showDate(shiftDate(first(),calendar.visibleDays)));
+  icon(paging,"Previous days","chevron-left",()=>calendar.pageDates(-calendar.visibleDays));
+  btn(paging,"Today",()=>calendar.showDate());
+  icon(paging,"Next days","chevron-right",()=>calendar.pageDates(calendar.visibleDays));
 
   calendar.plugin.calendarRange.controls(nav,{range:calendar.range,changeRange:range=>{
     calendar.range=range;
     calendar.app.saveLocalStorage(calendar.plugin.calendarRange.STORE,range);
-    const start=calendar.plugin.calendarRange.startDate(range,calendar.localModel?.week?.days[0]?.date||first(),day(Date.now()),calendar.chosenStart);
+    const start=calendar.rangeStart();
     if(start!==first()){calendar.showDate(start,true,false);return;}
     calendar.marquee?.clear();
     if(calendar.week.days.length<calendar.rangeDayCount()){
@@ -57,6 +57,7 @@ function render(calendar,root,{btn,setIcon,day,shiftDate,Notice,Platform}){
   }
   calendar.arrangeButton=action("Arrange tasks",()=>{calendar.toggleArrange();more.toggleAttribute("data-active",!!(calendar.minGap||calendar.editMode||calendar.arrangeOpen));});
   calendar.arrangeButton.setAttr("aria-pressed",String(!!calendar.arrangeOpen));
+  action("Calendar sync",()=>calendar.queueDetails());
   action("Add block",()=>calendar.openBlock(calendar.week.days.slice(0,calendar.visibleDays).some(d=>d.date===calendar.desk.date)?calendar.desk.date:first()));
   const edit=action("Edit mode",()=>{calendar.editMode=!calendar.editMode;calendar.render();});
   edit.setAttr("aria-pressed",String(!!calendar.editMode));
@@ -72,9 +73,9 @@ function render(calendar,root,{btn,setIcon,day,shiftDate,Notice,Platform}){
   filter.value=String(calendar.minGap);filter.onchange=()=>{calendar.minGap=Number(filter.value);menu.hidePopover();calendar.render();};
   const zoom=view.createDiv({cls:"wc-menu-zoom"});
   zoom.createSpan({text:"Zoom"});
-  icon(zoom,"Zoom out","minus",()=>calendar.zoom(calendar.hour*.8));
+  icon(zoom,"Zoom out","minus",()=>calendar.stepZoom(-1));
   calendar.zoomLabel=zoom.createEl("small",{cls:"wc-zoom-label"});
-  icon(zoom,"Zoom in","plus",()=>calendar.zoom(calendar.hour*1.25));
+  icon(zoom,"Zoom in","plus",()=>calendar.stepZoom(1));
   calendar.expandButton=action("Fill window",()=>calendar.setExpanded(!calendar.expanded));calendar.updateExpandButton();
   if(root.ownerDocument===calendar.app.workspace.containerEl.ownerDocument)action("Open calendar in new window",()=>calendar.plugin.openCalendarWindow(calendar));
   function mountRail(workspace){

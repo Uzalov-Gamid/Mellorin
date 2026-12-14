@@ -10,6 +10,18 @@ from test_calendar_series import FakeTickTick, TZ, DATE, END, calendar
 
 
 class CalendarNotes(unittest.TestCase):
+    def test_checklist_verification_accepts_server_defaults_but_checks_identity_and_order(self):
+        desired = [{"title": "Build", "status": 0}, {"title": "Test", "status": 0, "id": "known"}]
+        saved = [dict(item, id=item.get("id", "new"), sortOrder=i, timeZone="Europe/Moscow")
+                 for i, item in enumerate(desired)]
+        def matches(items):
+            return calendar.card_details_match({"kind": "CHECKLIST", "items": items}, {"checklist": desired})
+        self.assertTrue(matches(saved))
+        self.assertTrue(matches(list(reversed(saved))))  # Transport sequence changed, visible order did not.
+        self.assertFalse(matches([dict(saved[0], sortOrder=2), saved[1]]))
+        self.assertFalse(matches([saved[0], dict(saved[1], id="different")]))
+        self.assertFalse(matches([dict(saved[0], status=1), saved[1]]))
+
     def setUp(self):
         directory = self.enterContext(tempfile.TemporaryDirectory())
         self.enterContext(patch.object(calendar, "STORE", Path(directory)))
@@ -47,6 +59,44 @@ class CalendarNotes(unittest.TestCase):
             calendar.calendar_edit("create", req, denied, "offline", TZ)
         self.assertEqual(self.fake.writes, 0)
         self.assertTrue(self.send(req)["id"])
+
+    def test_removed_list_distinguishes_a_rejected_create_from_a_lost_receipt(self):
+        for accepted in (False, True):
+            with self.subTest(accepted=accepted):
+                self.fake = FakeTickTick()
+                req = self.create(start=DATE, end=END)
+                del req["kind"]
+                if accepted:
+                    self.fake.lose_ack = 1
+                    with self.assertRaisesRegex(ValueError, "creation started"):
+                        self.send(req)
+
+                def missing(*args):
+                    if args == ("project", "data", "A"):
+                        raise subprocess.CalledProcessError(1, args, stderr="API error 404")
+                    if args == ("project", "list"):
+                        return [{"id": "B"}]
+                    self.fail("A missing list must not be written to")
+
+                prefix = "creation started" if accepted else "was not created"
+                with self.assertRaisesRegex(ValueError, prefix + r"\. Conflict: the original list is unavailable"):
+                    calendar.calendar_edit("create", req, missing, "offline", TZ)
+                # When the original list returns, use its existing marker, if any.
+                self.assertEqual(self.send(req)["id"], "c1")
+                self.assertEqual(self.fake.writes, 2)
+
+    def test_missing_list_requires_a_verified_directory_and_excludes_inbox(self):
+        for pid, directory in (("A", []), ("A", [{}]), ("A", [{"id": "A"}]),
+                               ("A", None), ("inbox123", [{"id": "B"}])):
+            def unavailable(*args):
+                if args == ("project", "list"):
+                    if directory is None:
+                        raise TimeoutError()
+                    return directory
+                raise subprocess.CalledProcessError(1, args, stderr="HTTP 404")
+            with self.subTest(pid=pid, directory=directory), self.assertRaisesRegex(
+                    ValueError, "List item was not created. TickTick did not confirm"):
+                calendar.calendar_edit("create", self.create(pid=pid), unavailable, "offline", TZ)
 
     def test_lost_final_ack_and_later_phone_edit_preserves_the_phone_text_and_identifies_item(self):
         self.fake.lose_ack = 2

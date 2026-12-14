@@ -15,14 +15,55 @@ function repeatBasis(row){
   const value=row?.repeatFrom??row?.recurrence?.repeatFrom??row?.ticktickSnapshot?.repeatFrom;
   return value==null?"":String(value);
 }
+function visualChecklist(items){
+  return items.every(item=>Number.isInteger(item.sortOrder))?
+    [...items].sort((a,b)=>a.sortOrder-b.sortOrder):items;
+}
+// Preserve visual order if a new item and an independently edited remote item
+// now have overlapping ranks. Existing ranks need no changes in the usual case.
+function rankChecklist(items){
+  if(items.every((item,i)=>Number.isSafeInteger(item.sortOrder) && (!i||item.sortOrder>items[i-1].sortOrder)))return items;
+  return items.map((item,i)=>({...item,sortOrder:i*65536}));
+}
+// Replay only local changes onto identified items, including mobile additions.
+function mergeChecklist(before,desired,current){
+  if(![before,desired,current].every(list=>list.every(item=>item.id) &&
+      new Set(list.map(item=>item.id)).size===list.length))return desired;
+  const byId=list=>new Map(list.map(item=>[item.id,item]));
+  const original=byId(before),local=byId(desired),remote=byId(current),merged=new Map();
+  for(const item of desired){
+    const base=original.get(item.id),live=remote.get(item.id);
+    if(!base){merged.set(item.id,{...live,...item});continue;}
+    const touched=[...new Set([...Object.keys(item),...Object.keys(base)])].filter(key=>
+      key!=="sortOrder" && JSON.stringify(item[key])!==JSON.stringify(base[key]));
+    if(!live && !touched.length)continue;
+    const value={...(live||item)};
+    for(const key of touched){
+      if(Object.hasOwn(item,key))value[key]=item[key];
+      else delete value[key];
+    }
+    merged.set(item.id,value);
+  }
+  for(const item of current)if(!original.has(item.id)&&!local.has(item.id))merged.set(item.id,item);
+  const oldOrder=before.filter(item=>local.has(item.id)).map(item=>item.id);
+  const newOrder=desired.filter(item=>original.has(item.id)).map(item=>item.id);
+  const ordered=JSON.stringify(oldOrder)===JSON.stringify(newOrder)?[...current,...desired]:[...desired,...current];
+  const result=[...new Set(ordered.map(item=>item.id))].filter(id=>merged.has(id)).map(id=>merged.get(id));
+  return result.some(item=>Number.isSafeInteger(item.sortOrder))?rankChecklist(result):result;
+}
 function detailValue(row,key){
   const raw=row?.ticktickSnapshot;
   if(key==="tags")return [...(row?.tags??raw?.tags??[])].sort();
   if(key==="columnId")return row?.columnId??raw?.columnId??"";
-  return row?.checklist??raw?.items??[];
+  return visualChecklist(row?.checklist??raw?.items??[]);
 }
 function detailEqual(left,right,key){
-  return JSON.stringify(canonical(detailValue(left,key)))===JSON.stringify(canonical(detailValue(right,key)));
+  const comparable=row=>{
+    const value=detailValue(row,key);
+    // TickTick may renumber an entire list without changing its visual order.
+    return key==="checklist"?value.map(({sortOrder,...fields})=>fields):value;
+  };
+  return JSON.stringify(canonical(comparable(left)))===JSON.stringify(canonical(comparable(right)));
 }
 function initialDetails(record){
   return Object.fromEntries(detailKeys.map(key=>[key,structuredClone(detailValue(record,key))]));
@@ -31,7 +72,8 @@ function applyDetails(row,request){
   for(const key of detailKeys)if(Object.hasOwn(request,key))row[key]=request[key];
   if(Object.hasOwn(request,"checklist")){
     row.kind="CHECKLIST";
-    row.items=request.checklist.map(item=>({title:item.title,done:!!item.status}));
+    row.checklist=visualChecklist(request.checklist);
+    row.items=row.checklist.map(item=>({title:item.title,done:!!item.status}));
   }
 }
 function writeDetails(request,state,original,note){
@@ -131,7 +173,9 @@ function renderDetails(parent,{state,note,snapshot,editor,calendar,button,select
         },"wcp-icon",true);
       }
       button(box,"Add item","plus",()=>{
-        state.checklist.push({id:randomUUID().replace(/-/g,"").slice(0,24),title:"",status:0});
+        const last=state.checklist.at(-1);
+        const item={id:randomUUID().replace(/-/g,"").slice(0,24),title:"",status:0,sortOrder:last?last.sortOrder+1:0};
+        state.checklist=rankChecklist([...state.checklist,item]);
         draw();updateSubmit();box.querySelector(".wcp-check-row:last-of-type input[type=text]")?.focus();
       });
     }
@@ -139,4 +183,4 @@ function renderDetails(parent,{state,note,snapshot,editor,calendar,button,select
   }
   draw();
 }
-module.exports={completedEditHistory,repeatBasis,detailKeys,detailValue,detailEqual,initialDetails,writeDetails,applyDetails,renderDetails};
+module.exports={visualChecklist,mergeChecklist,completedEditHistory,repeatBasis,detailKeys,detailValue,detailEqual,initialDetails,writeDetails,applyDetails,renderDetails};

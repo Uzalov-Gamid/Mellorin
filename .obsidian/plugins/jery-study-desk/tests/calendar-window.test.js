@@ -71,7 +71,7 @@ test("Fill window keeps geometry, scroll and window controls local to the origin
 
 test("fitting the calendar columns resizes block captions and updates the visible days",()=>{
   let zoom=126;
-  const caption={firstEndMinutes:60,clearMinutes:[10,0,40],parentElement:{classList:{toggle(){}}},
+  const caption={firstStartMinutes:60,clearMinutes:[10,0,40],parentElement:{classList:{toggle(){}}},
     style:{setProperty(key,value){this[key]=value;}}};
   const container={querySelector:()=>({clientWidth:840}),querySelectorAll:()=>[caption],ownerDocument:{defaultView:{getComputedStyle:()=>({
     lineHeight:"19.55px",getPropertyValue:()=>zoom+"px"

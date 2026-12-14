@@ -8,6 +8,7 @@
       "english": "example-english-list",
       "college": "example-college-list",
       "routine": "example-routine-list",
+      "sport": "example-sport-list",
       "tech": "example-tech-list"
     },
     "routeParentIds": []

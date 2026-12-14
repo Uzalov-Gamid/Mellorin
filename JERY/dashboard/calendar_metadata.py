@@ -1,5 +1,6 @@
 """Change task metadata through the authorized TickTick client and verify by ID."""
-from datetime import datetime
+from datetime import date, datetime, time
+from zoneinfo import ZoneInfo
 import hashlib
 import json
 import uuid
@@ -71,8 +72,48 @@ def edit_metadata(req, read, store):
                 or row.get("title") != before.get("title") or current_pid != pid):
             raise ValueError("Confirm completion of the selected task.")
         at = action["at"]
+        arrange = "arrangeDay" in action
         if flag and (type(at) is not int or at <= 0):
             raise ValueError("Choose the current occurrence in TickTick.")
+
+        def open_task(task, expected_at):
+            return (task.get("id") == rid and task.get("projectId") == pid and not task.get("deleted")
+                    and task.get("status") == 0 and task.get("kind") != "NOTE" and task.get("title") == before["title"]
+                    and (task.get("repeatFlag") or "") == flag and anchor(task) == expected_at and not task.get("childIds"))
+
+        def check_children():
+            project = read("project", "data", current_pid)
+            if row.get("childIds") or any(t.get("parentId") == rid and not t.get("deleted")
+                                           for t in project.get("tasks", [])):
+                raise ValueError("Open in TickTick: this task has subtasks.")
+
+        def arranged(task):
+            return (task.get("isAllDay") is True
+                    and all(task.get(key) and datetime.fromisoformat(task[key]) == midnight
+                            for key in ("startDate", "dueDate")))
+
+        if arrange:
+            if flag or at is not None:
+                raise ValueError("Conflict: this task already has a schedule.")
+            midnight = datetime.combine(date.fromisoformat(action["arrangeDay"]), time.min, ZoneInfo(action["timeZone"]))
+            if not old_receipt or not arranged(row):
+                if not open_task(row, None) or old_receipt.get("phase") not in (None, "dating"):
+                    raise ValueError("Conflict: the task changed before it could be dated and completed.")
+                check_children()
+                latest = read("task", "get", current_pid, rid)
+                if not open_task(latest, None) or old_receipt and version(latest) != version(old_receipt["before"]):
+                    raise ValueError("Conflict: the task changed before it could be dated and completed.")
+                # Absolute, replayable date assignment. If its response is lost,
+                # inspect the row first and continue from the same durable receipt.
+                old_receipt = {"fingerprint": fingerprint, "phase": "dating", "before": latest}
+                write_json(receipt, old_receipt)
+                value = midnight.isoformat()
+                read(*args, "--start-date", value, "--due-date", value, "--all-day", "--time-zone", action["timeZone"])
+                row = locate(read, rid, current_pid)
+                if not arranged(row):
+                    raise ValueError("TickTick has not confirmed the all-day date yet.")
+            at = int(midnight.timestamp())
+
         # TickTick completes the live ID, never a forecast. An interrupted repeat
         # must not be sent again, even if a cached read still shows the old date.
         finished = row.get("status") == 2 and anchor(row) == at
@@ -81,24 +122,20 @@ def edit_metadata(req, read, store):
         if not finished:
             if anchor(row) != at or row.get("status") != 0:
                 raise ValueError("Conflict: the selected task or occurrence changed in TickTick.")
-            if old_receipt:
+            if old_receipt and not (arrange and (old_receipt.get("phase") == "dating"
+                    or old_receipt.get("phase") == "completing" and version(row) == version(old_receipt["before"]))):
                 raise ValueError("Conflict: verify the previous completion in TickTick.")
-            project = read("project", "data", current_pid)
-            if row.get("childIds") or any(t.get("parentId") == rid and not t.get("deleted")
-                                           for t in project.get("tasks", [])):
-                raise ValueError("Open in TickTick: this task has subtasks.")
-            # The project lookup may have taken time. Recheck the live occurrence
-            # immediately before issuing TickTick's ID-only completion command.
+            check_children()
+            # Recheck the live occurrence immediately before TickTick's ID-only command.
             latest = read("task", "get", current_pid, rid)
-            if (latest.get("id") != rid or latest.get("projectId") != pid or latest.get("deleted")
-                    or latest.get("status") != 0 or latest.get("kind") == "NOTE" or latest.get("title") != before["title"]
-                    or (latest.get("repeatFlag") or "") != flag or anchor(latest) != at or latest.get("childIds")):
+            if not open_task(latest, at) or arrange and not arranged(latest):
                 raise ValueError("Conflict: the selected task or occurrence changed in TickTick.")
-            write_json(receipt, {"fingerprint": fingerprint, "before": latest})
+            write_json(receipt, {"fingerprint": fingerprint, "before": latest, "phase": "completing"})
             read("task", "complete", current_pid, rid)
             write_json(receipt, {"fingerprint": fingerprint, "accepted": True})
             row = locate(read, rid, current_pid)
-            if row.get("deleted") or not (row.get("status") == 2 or flag and row.get("status") == 0 and anchor(row) != at):
+            if (row.get("deleted") or arrange and not arranged(row)
+                    or not (row.get("status") == 2 or flag and row.get("status") == 0 and anchor(row) != at)):
                 raise ValueError("Conflict: TickTick did not confirm the completion.")
         result = verified_result(row, "metadata")
         if not flag:

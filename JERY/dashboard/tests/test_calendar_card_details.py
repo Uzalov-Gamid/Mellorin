@@ -1,4 +1,5 @@
 import copy
+import json
 from pathlib import Path
 import tempfile
 import unittest
@@ -15,6 +16,111 @@ class CardDetails(unittest.TestCase):
 
     def send(self, op, req):
         return calendar.calendar_edit(op, req, self.fake.read, "offline", TZ)
+
+    def normalized_items(self, existing, *, lose_ack=True):
+        """Exercise the CLI boundary: accept the JSON payload, then canonicalize GET."""
+        old_read = self.fake.read
+        def read(*args):
+            if args[:2] != ("task", "update") or "--items" not in args:
+                return old_read(*args)
+            sent = json.loads(args[args.index("--items") + 1])
+            self.assertEqual(len(sent), len({item.get("id") for item in sent}))
+            ranks = [item["sortOrder"] for item in sent]
+            self.assertEqual(ranks, sorted(set(ranks)))
+            result = old_read(*args)
+            canonical = []
+            for index, item in enumerate(sent):
+                canonical.append(dict(item, id=item["id"] if item["id"] in existing else f"remote-{index}",
+                                      sortOrder=(index-5)*10, timeZone=item.get("timeZone", "Europe/Moscow")))
+            self.fake.tasks[result["id"]]["items"] = canonical[::-1]
+            if lose_ack:
+                raise TimeoutError("lost write response")
+            return result
+        self.fake.read = read
+
+    def test_replayed_append_reconciles_server_ids_and_ranks_without_repeating_write(self):
+        old = [dict(id="a", title="Build", status=0, sortOrder=-33),
+               dict(id="b", title="Build", status=1, sortOrder=99, completedTime=DATE)]
+        row = self.fake.tasks["first"]
+        row.update(items=copy.deepcopy(old), kind="CHECKLIST", repeatFlag="")
+        wanted = [*old, dict(id="client", title="Build", status=0)]
+        req = dict(calendar.form(row,TZ), request=str(uuid4()), checklist=wanted, detailsBefore={"checklist": old})
+        self.normalized_items({"a", "b"})
+        with self.assertRaises(TimeoutError):
+            self.send("update", req)
+        result = self.send("update", req)
+        self.assertEqual(result["checklistAliases"], {"client":"remote-2"})
+        self.assertEqual([x["id"] for x in result["checklist"]], ["a", "b", "remote-2"])
+        self.assertEqual(self.send("update", req), result)
+        self.assertEqual(self.fake.writes, 1)
+        self.assertEqual(self.send("inspect", {"id":"first", "pid":"A"})["checklist"], result["checklist"])
+
+    def test_lost_create_ack_returns_verified_canonical_ids_and_visual_order(self):
+        req = dict(pid="A", title="New checklist", body="Text", priority=1, start=None, end=None,
+                   allDay=False, request=str(uuid4()), checklist=[dict(id="c1", title="One"), dict(id="c2", title="Two")])
+        self.normalized_items(set())
+        with self.assertRaisesRegex(ValueError, "creation started"):
+            self.send("create", req)
+        result = self.send("create", req)
+        self.assertEqual(result["checklistAliases"], {"c1":"remote-0", "c2":"remote-1"})
+        self.assertEqual([x["title"] for x in result["checklist"]], ["One", "Two"])
+        self.assertEqual(self.send("create", req), result)
+        self.assertEqual((self.fake.writes,len(self.fake.tasks)), (2,2))
+
+    def test_legacy_create_receipt_recovers_aliases_only_from_identical_revision(self):
+        req = dict(pid="A", title="Legacy", body="", priority=0, start=None, end=None, allDay=False,
+                   request=str(uuid4()), checklist=[dict(id="c1", title="One"),dict(id="c2", title="Two")])
+        self.normalized_items(set(), lose_ack=False)
+        result = self.send("create", req)
+        path = calendar.STORE / ("list-item-" + req["request"] + ".json")
+        old = json.loads(path.read_text())
+        del old["result"]["checklistAliases"], old["result"]["checklist"]
+        calendar.write_json(path, old)
+        self.assertEqual(self.send("create", req), result)
+        calendar.write_json(path, old)
+        self.fake.tasks[result["id"]]["title"] = "Changed on phone"
+        self.assertEqual(self.send("create", req), old["result"])
+        self.assertEqual(self.fake.writes, 2)
+
+    def test_lost_update_ack_rejects_replaced_known_items_and_phone_changes(self):
+        old = [dict(id="a", title="Test", status=0, startDate=DATE, timeZone="Europe/Moscow"),
+               dict(id="b", title="Test", status=1, completedTime=DATE)]
+        wanted = [*old, dict(id="client", title="Test", status=0)]
+        row = self.fake.tasks["first"]
+        row.update(items=copy.deepcopy(old), kind="CHECKLIST", repeatFlag="")
+        req = dict(calendar.form(row,TZ), request=str(uuid4()), checklist=wanted, detailsBefore={"checklist": old})
+        self.normalized_items({"a","b"})
+        with self.assertRaises(TimeoutError):
+            self.send("update", req)
+        confirmed = copy.deepcopy(row["items"])
+        for change in ({"id":"unknown"}, {"status":1}, {"startDate":END}, {"timeZone":"UTC"},
+                       {"sortOrder":60}, {"title":"Phone"}, {"id":"remote-2"}):
+            row["items"] = copy.deepcopy(confirmed)
+            row["items"][-1].update(change)
+            with self.subTest(change=change), self.assertRaisesRegex(ValueError,"awaiting confirmation"):
+                self.send("update", req)
+        row["items"] = confirmed[:-1]
+        with self.assertRaisesRegex(ValueError, "awaiting confirmation"):
+            self.send("update", req)
+        self.assertEqual(self.fake.writes, 1)
+
+    def test_preflight_separates_raw_order_from_competing_edits(self):
+        old = [dict(id="a",title="One",sortOrder=1),dict(id="b",title="Two",sortOrder=2)]
+        row=self.fake.tasks["first"]
+        row.update(items=old[::-1],kind="CHECKLIST",repeatFlag="")
+        req=dict(calendar.form(row,TZ),request=str(uuid4()),checklist=[*old,dict(id="c",title="Three")],
+                 detailsBefore={"checklist":old})
+        row["items"] = [dict(old[0],title="Phone"),old[1]]
+        # A refreshed form hash is not permission to overwrite an independently changed field.
+        with self.assertRaisesRegex(ValueError,"details changed"):
+            self.send("update",dict(req,version=calendar.version(row)))
+        row["items"] = old[:1]
+        with self.assertRaisesRegex(ValueError,"details changed"):
+            self.send("update",dict(req,version=calendar.version(row)))
+        self.assertEqual(self.fake.writes,0)
+        row["items"] = old
+        self.send("update", req)
+        self.assertEqual(self.fake.writes,1)
 
     def test_checklist_with_section_tags_and_repeat_survives_retry_and_edit(self):
         item = dict(id="item-a", title="Read", status=0, timeZone="Europe/Moscow", futureField={"keep": True})

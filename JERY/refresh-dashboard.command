@@ -41,23 +41,33 @@ DAY = timedelta(days=1)
 WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 
 
+def rejected_request(error):
+    return bool(re.search(r"\b(?:400|401|403|404|422)\b|unauthorized|forbidden",
+                          str(getattr(error, "stderr", "") or ""), re.I))
+
+
 def read_cli(*args, optional=False):
     # TickTick requires the task ID both in the URL and in the update body.
     if args[:2] == ("task","update") and "--id" not in args[3:]:
         args = (*args, "--id", args[2])
     plain_completion = args[:2] == ("task", "complete")
     command = [CLI, *args] if plain_completion else [CLI, *args, "--json"]
-    writes = args[:2] in {("task", op) for op in ("update","create","delete","move","complete")} or args[:3] in {("project","column","create"), ("project","column","update")}
+    # Only idempotent reads are safe to replay. A lost write response is
+    # reconciled by the calendar journal, never by launching the write again.
+    retry_read = not optional and args[:2] in {
+        ("project", "list"), ("project", "data"), ("task", "get"),
+        ("task", "filter"), ("task", "completed"), ("task", "search")
+    }
     for attempt in range(2):
-        result = subprocess.run(command, capture_output=True, text=True, timeout=8 if optional else 45)
-        if result.returncode == 0:
-            if plain_completion:
-                return None  # The CLI returns plain text on success.
-            return json.loads(result.stdout)
-        if not optional and attempt == 0 and not writes and "429" in result.stderr:
-            sleep(60)
-            continue
-        result.check_returncode()
+        try:
+            result = subprocess.run(command, capture_output=True, text=True, timeout=8 if optional else 45)
+            result.check_returncode()
+            return None if plain_completion else json.loads(result.stdout)
+        except (subprocess.TimeoutExpired, subprocess.CalledProcessError, json.JSONDecodeError) as error:
+            detail = str(getattr(error, "stderr", "") or "")
+            if attempt or not retry_read or rejected_request(error):
+                raise
+            sleep(60 if re.search(r"\b429\b|rate limit|too many requests", detail, re.I) else 1)
 
 
 def midnight(day):
@@ -129,12 +139,19 @@ def catalogue_labels(rows, key):
             and isinstance(r.get("label") or r.get("name"), str)}
 
 
-def calendar(now, list_colors=None, pickers=None, *, day_count=7):
+def calendar(now, list_colors=None, pickers=None, *, day_count=7, archived=None):
     today = now.date()
     last_day = today + timedelta(days=day_count-1)
     start, end = midnight(today), midnight(last_day + DAY)
     project_list = read_cli("project", "list")
     colors = {p['id']:p['color'] for p in project_list if re.fullmatch(r'#[0-9a-fA-F]{6}', p.get('color') or '')}
+    # TickTick includes closed lists even in the current project directory.
+    closed = {p["id"]: p["name"] for p in project_list if p.get("closed")}
+    project_list = [p for p in project_list if p["id"] not in closed]
+    if archived is not None:
+        archived.update(closed)
+    if pickers is not None:
+        pickers["archivedProjects"] = closed
     if list_colors is not None:
         list_colors.update(colors)
     projects = {p["id"]: p["name"] for p in project_list}
@@ -175,6 +192,8 @@ def calendar(now, list_colors=None, pickers=None, *, day_count=7):
             pickers["tags"] = catalogue_labels(tags.result(), "name")
     dated = read_cli("task", "filter", "--start-date", (today-DAY).isoformat(),
                      "--end-date", (last_day+2*DAY).isoformat(), "--status", "0,2")
+    # The date index can return open rows from lists omitted above.
+    dated = [row for row in dated if row.get("projectId") not in closed or row.get("status") == 2]
     tasks = current_task_rows({pid: result["tasks"] for pid, result in data.items()}, dated)
     for task in tasks.values():
         task["listColor"] = colors.get(task["projectId"], "")
@@ -197,15 +216,7 @@ def college_zones(day, timed, projects):
             groups.append([s,e,[]])
         groups[-1][1] = max(groups[-1][1],e)
         groups[-1][2].append((t["id"], str(int(s.timestamp()))))
-    busy = [(s,e) for s,e,t in timed if t["projectId"]!=study.COLLEGE and e>s]
-    result = []
-    for first,last,members in groups:
-        arrival = max((b for a,b in trips if b<=first),default=first)
-        departure = min((a for a,b in trips if a>=last),default=last)
-        if any(a<first and b>arrival for a,b in busy): arrival=first
-        if any(a<departure and b>last for a,b in busy): departure=last
-        result.append((max(begin,arrival),min(finish,departure),members))
-    return result
+    return [(max(begin, first), min(finish, last), members) for first, last, members in groups]
 
 
 def day_data(now, day, projects, events):
@@ -242,13 +253,21 @@ def week_grid(first, now, projects, events, colors, day_count=7):
     return dict(days=days, colors=colors, projects=projects, updated=now.isoformat())
 
 
+def calendar_catalogue(tasks, projects, events, model, archived):
+    records = catalogue(tasks, {**archived, **projects}, events, model)
+    for record in records.values():
+        if record.get("pid") in archived:
+            record["historyOnly"] = True
+    return records
+
+
 def read_week(start, day_count=7):
     first = datetime.strptime(start, "%Y-%m-%d").date()
-    colors = {}
-    projects, tasks, events, _ = calendar(midnight(first), colors, day_count=day_count)
+    colors, archived = {}, {}
+    projects, tasks, events, _ = calendar(midnight(first), colors, day_count=day_count, archived=archived)
     week = week_grid(first, datetime.now(MOSCOW), projects, events, colors, day_count)
     scheduled = {row["id"]: row for _,_,row in events}
-    week["tasks"] = catalogue(scheduled, projects, events, {"sections": {}})
+    week["tasks"] = calendar_catalogue(scheduled, projects, events, {"sections": {}}, archived)
     return week
 
 
@@ -311,14 +330,18 @@ def historical_preview(start, day_count=7):
     begin, end = midnight(first), midnight(first+day_count*DAY)
     source = model["week"]
     projects, colors = source["projects"], source["colors"]
+    archived = model.get("calendarPickers", {}).get("archivedProjects", {})
+    known_projects = {**archived, **projects}
     cache = local_path("paths.completedCache", "JERY/dashboard/.local/completed-history.json")
     events, verified, records = {}, set(), {}
     # Reconstruct only explicitly dated rows. Today's recurrence rule does not
     # prove that a historic occurrence was still scheduled on the same day.
-    for rows, confirmed in ((completed_rows(projects, cache), False),
-                            (desktop_rows(projects, begin, end), False),
+    for rows, confirmed in ((completed_rows(known_projects, cache), False),
+                            (desktop_rows(known_projects, begin, end), False),
                             (snapshot_rows(model), True)):
         for row in rows:
+            if row.get("projectId") in archived and row.get("status") != 2:
+                continue
             try:
                 for left, right, _ in occurrences({**row, "repeatFlag": None}, begin, end):
                     key = (row["id"], str(int(left.timestamp())))
@@ -330,7 +353,7 @@ def historical_preview(start, day_count=7):
                         records[row["id"]] = dict(id=row["id"], pid=row["projectId"], title=row["title"],
                             start=row.get("startDate") or row.get("dueDate"), end=row.get("dueDate"),
                             status=row["status"], priority=row.get("priority") or 0, body=row.get("content") or "",
-                            project=projects.get(row["projectId"], "Inbox"), historyOnly=True,
+                            project=known_projects.get(row["projectId"], "Inbox"), historyOnly=True,
                             schedule=schedule(row), allDay=bool(row.get("isAllDay")), occurrences={})
             except (TypeError, ValueError, KeyError):
                 continue
@@ -345,11 +368,39 @@ def historical_preview(start, day_count=7):
                 entry["completed"] = events[key][2].get("status") == 2
     return {**week, "tasks": records}
 
+
+def cached_periods(path, today):
+    """Only reuse confirmed historical ranges from this local day."""
+    try:
+        saved = json.loads(path.read_text())
+    except (OSError, ValueError):
+        return {}
+    if (not isinstance(saved, dict) or saved.get("schema") != 2 or saved.get("day") != today.isoformat()
+            or not isinstance(saved.get("periods"), dict)):
+        return {}
+    return {key: rows for key, rows in saved["periods"].items()
+            if isinstance(rows, list) and all(isinstance(row, dict) and row.get("id")
+                and row.get("title") and row.get("projectId") for row in rows)}
+
+
+def completed_period(ids, start, end, cached):
+    """A missing historical recheck must not discard a live calendar snapshot."""
+    try:
+        rows = read_cli("task", "completed", "--projects", ids, "--start-date", start, "--end-date", end)
+    except (subprocess.SubprocessError, json.JSONDecodeError) as error:
+        if cached is None or rejected_request(error):
+            raise
+        return cached, True
+    return rows, False
+
+
 def report(now):
     today = now.date()
     list_colors = {}
     pickers = {}
     projects, tasks, events, last_day = calendar(now, list_colors, pickers)
+    archived = pickers.get("archivedProjects", {})
+    known_projects = {**archived, **projects}
     summaries, agenda = [], []
     gaps_by_day = {}
     dates_by_subject = {}
@@ -419,7 +470,7 @@ def report(now):
         ("English", "English study days", lambda t: True),
         ("Islam", "Tajweed lessons", lambda t: t.lower().startswith(("tajweed lesson","урок таджвида")))
     ]
-    project_ids={name:setting("ticktick.lists."+{"Sport":"sport","English":"english","Islam":"arabic"}[name]) or next((pid for pid,title in projects.items() if name in title),None) for name,_,_ in subjects}
+    project_ids={name:setting("ticktick.lists."+{"Sport":"sport","English":"english","Islam":"arabic"}[name]) or next((pid for pid,title in known_projects.items() if name in title),None) for name,_,_ in subjects}
     ledger_start=datetime.fromisoformat(setting("study.ledgerStart",year_start.isoformat())).date()
     until=now+timedelta(minutes=1)
     cursor=midnight(min(year_start,ledger_start))
@@ -428,14 +479,8 @@ def report(now):
         return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     # Completed periods before today change rarely. A manual sync rechecks them.
     cache_path = local_path("paths.completedCache", "JERY/dashboard/.local/completed-history.json")
-    periods = {}
-    if ORIGIN in ("auto","calendar"):
-        try:
-            cache = json.loads(cache_path.read_text())
-            if cache.get("day") == today.isoformat() and cache.get("schema")==2:
-                periods = cache["periods"]
-        except (OSError, ValueError, KeyError):
-            pass
+    periods = cached_periods(cache_path, today)
+    used_cache_on_error = False
     refreshed_history = False
     while cursor<until:
         stop=min(cursor+28*DAY,until)
@@ -445,11 +490,12 @@ def report(now):
             continue
         key = "|".join((ids, utc(cursor), utc(stop)))
         past = stop <= midnight(today)
-        if past and key in periods:
+        if past and key in periods and ORIGIN in ("auto","calendar"):
             rows = periods[key]
         else:
-            rows = read_cli("task","completed","--projects",ids,"--start-date",utc(cursor),"--end-date",utc(stop))
-            if past:
+            rows, fallback = completed_period(ids, utc(cursor), utc(stop), periods.get(key) if past else None)
+            used_cache_on_error |= fallback
+            if past and not fallback:
                 fields = ("projectId","id","completedTime","startDate","dueDate","isAllDay","title","content")
                 periods[key] = [{k: r[k] for k in fields if k in r} for r in rows]
                 refreshed_history = True
@@ -468,7 +514,7 @@ def report(now):
                 dt=local(v)
                 if year_start<=dt.date()<=today:
                     row=dict(date=dt.date().isoformat(),title=t["title"],id=t["id"],pid=pid,
-                        project=projects[pid],schedule=dt.strftime("%d.%m · %H:%M"),status=2,body=t.get("content") or "")
+                        project=known_projects[pid],schedule=dt.strftime("%d.%m · %H:%M"),status=2,body=t.get("content") or "")
                     if name=="English" and not t.get("isAllDay") and t.get("startDate") and t.get("dueDate"):
                         end=local(t["dueDate"])
                         if end>dt:
@@ -495,14 +541,17 @@ def report(now):
             continue
         dt=local(t.get("startDate") or t["completedTime"])
         target.append(dict(date=dt.date().isoformat(),id=t["id"],pid=t["projectId"],title=title,
-                           schedule=dt.strftime("%d.%m · %H:%M"),status=2,project=projects[t["projectId"]]))
+                           schedule=dt.strftime("%d.%m · %H:%M"),status=2,project=known_projects[t["projectId"]]))
     def english_lesson(title):
         return (any(re.search(pattern,title,re.I) for pattern in study.ENGLISH_PATTERNS.values())
                 or re.search(r"^(?:English$|Английский язык$|Lesson: English|English[ |]+Homework|Выучить (?:новые )?слова|Письмо с |Review the week|Повторить слова|Разобрать разговорную)",title,re.I))
+    if used_cache_on_error:
+        model["activity"]["cachedHistory"] = True
+        print("Past activity uses previously confirmed intervals from today.", file=sys.stderr)
     model["goalHistory"]=dict(worship=worship,homework=homework,
         englishLessons=[r for r in history_rows["English"] if english_lesson(r["title"])])
     model["collegeSchedule"] = college_schedule.saved()
-    model["tasks"] = catalogue(tasks, projects, events, model)
+    model["tasks"] = calendar_catalogue(tasks, projects, events, model, archived)
     model["calendarSchema"] = 1
     model["calendarPickers"] = pickers
     model.update(read_calendar_extras(pickers.get("inbox"), cache_dir=ROOT / "dashboard/.local/calendar-extras"))

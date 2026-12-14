@@ -4,7 +4,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { CalendarOutbox } = require("../calendar-outbox.js");
-const { acknowledgedCalendarEntries, projectCalendar } = require("../calendar-projection.js");
+const { acknowledgedCalendarEntries, projectCalendar, wallTime } = require("../calendar-projection.js");
 
 test("an offline list change survives a restart and merges with phone edits", async t => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), "calendar-sync-"));
@@ -90,6 +90,81 @@ function localQueue(t,remote){
 
 const task={id:"stable",pid:"list",version:"initial",status:0,title:"Original",body:"Body",priority:0,
   start:"2030-01-03T10:00:00Z",end:"2030-01-03T11:00:00Z",allDay:false,repeatFlag:""};
+
+const unavailable="Conflict: the original list is unavailable in TickTick.";
+
+test("a definitely rejected draft follows one explicit move without repeating its old wire",async t=>{
+  const calls=[];
+  const box=localQueue(t,async(op,wire)=>{
+    calls.push({op,wire});
+    if(op==="create" && wire.pid==="list")throw Error("List item was not created. "+unavailable);
+    if(op==="inspect")return {...task,id:"saved",pid:"new-list",body:"Phone note",version:"v1"};
+    return {operation:op,id:"saved",pid:"new-list",remoteVersion:"v2"};
+  });
+  const {id}=box.enqueue("create",{...task});
+  const {calendarTaskForm}=require("../calendar-popover");
+  const form=calendarTaskForm({...task,id});
+  assert.ok(!Object.hasOwn(form,"history"));
+  box.enqueue("update",{...form,id,targetPid:"new-list",title:"New title"});
+  box.start();await box.flush();
+  assert.deepEqual(calls.map(c=>[c.op,c.wire.pid]),[
+    ["create","list"],["create","new-list"],["inspect","new-list"],["update","new-list"]]);
+  assert.notEqual(calls[0].wire.request,calls[1].wire.request);
+  assert.equal(calls[1].wire.id,id);
+  assert.equal(calls[3].wire.id,"saved");
+  assert.equal(calls[3].wire.title,"New title");
+  assert.equal(calls[3].wire.body,"Phone note");
+  assert.equal(box.list()[1].req.targetPid,"new-list");
+  assert.equal(box.state.aliases[id],"saved");
+  assert.ok(box.list().every(e=>e.status==="sent"));
+});
+
+test("an uncertain timed create pauses only its own chain, preserving its receipt across restart",async t=>{
+  const calls=[];
+  let restored=false;
+  const remote=async(op,wire)=>{
+    calls.push({op,wire});
+    if(wire.pid==="list" && !restored)throw Error("List item creation started. "+unavailable);
+    if(op==="inspect")return {...task,id:"original"};
+    return {operation:op,id:wire.pid==="other"?"other-id":"original",pid:wire.targetPid||wire.pid};
+  };
+  const box=localQueue(t,remote);
+  const {id}=box.enqueue("create",{...task});
+  box.enqueue("update",{...task,id,base:task,targetPid:"new-list"});
+  box.enqueue("create",{...task,pid:"other"});
+  box.start();await box.flush();box.stop();
+  assert.deepEqual(calls.map(c=>c.wire.pid),["list","other"]);
+  const entry=box.list()[0];
+  assert.equal(entry.status,"conflict");
+  assert.ok(box.listItemNeedsRecovery(entry));
+  assert.throws(()=>box.discard(entry.key),/original entry/);
+  const reopened=new CalendarOutbox({},{path:box.file,remote,sendImmediately:()=>false});
+  t.after(()=>reopened.stop());
+  reopened.start();await reopened.retry(undefined,false);
+  assert.equal(calls.length,2);
+  assert.equal(reopened.list()[1].req.targetPid,"new-list");
+  restored=true;
+  reopened.retryOriginalList(entry.key);
+  await reopened.retry(undefined,false);
+  assert.deepEqual(calls[2],calls[0]);
+  assert.equal(calls.at(-1).wire.targetPid,"new-list");
+  assert.equal(reopened.state.aliases[id],"original");
+});
+
+test("a missing list never reroutes a draft with a pending completion or deletion",async t=>{
+  for(const op of ["metadata","delete"]){
+    const calls=[];
+    const box=localQueue(t,async(op,wire)=>{
+      calls.push([op,wire.pid]);throw Error("List item was not created. "+unavailable);
+    });
+    const {id}=box.enqueue("create",{...task});
+    box.enqueue("update",{...task,id,base:task,targetPid:"new-list"});
+    box.enqueue(op,{id,pid:"new-list",confirmedId:id,action:{type:"complete"}});
+    box.start();await box.flush();await box.retry(undefined,false);
+    assert.deepEqual(calls,[["create","list"]]);
+    assert.deepEqual(box.list().map(e=>e.status),["conflict","pending","pending"]);
+  }
+});
 
 test("an ambiguous accepted move is reconciled to its original target rather than applying the offset again",async t=>{
   let live={...task},moves=0,updates=0;
@@ -192,4 +267,28 @@ test("a saved confirmed deletion with an uncertain receipt is recovered at start
   box.change(s=>{Object.assign(s.entries[0],{status:"conflict",wire,error:"The previous change is awaiting confirmation. Refresh the calendar and check the task."});return true;});
   box.start();await box.flush();
   assert.deepEqual(sent,[["delete",wire]]);assert.equal(box.list()[0].status,"sent");
+});
+
+test("acknowledging a timed move in one window keeps an older range at the dropped slot",async t=>{
+  const before=wallTime("2030-01-03","10:00"), after=before+15*60_000;
+  const toISO=time=>new Date(time).toISOString();
+  const original={...task,start:toISO(before),end:toISO(after)};
+  const moved={...original,version:"moved",start:toISO(after),end:toISO(after+15*60_000)};
+  const oldWeek={updated:toISO(before),projects:{list:"Work"},days:[{date:"2030-01-03",
+    entries:[{id:task.id,at:String(before/1000),start:600,end:615,allDay:false}],zones:[],gaps:[]}]};
+  const verifiedAt=toISO(before+60_000);
+  const queue=localQueue(t,async op=>op==="inspect"?original:{operation:"move",id:task.id,pid:"list",remoteVersion:"moved"});
+  queue.enqueue("move",{id:task.id,pid:"list",start:original.start,end:original.end,allDay:false,
+    rule:"",delta:15,baseTask:original});
+  queue.start();await queue.flush();
+  const slots=()=>projectCalendar(oldWeek,{[task.id]:original},queue.previewEntries(oldWeek.updated))
+    .week.days[0].entries.map(row=>Number(row.at)*1000);
+  assert.deepEqual(slots(),[after]);
+  const tasks={[task.id]:moved};
+  const keys=acknowledgedCalendarEntries({...oldWeek,updated:verifiedAt},tasks,queue.list(),{complete:true});
+  assert.equal(keys.length,1);
+  queue.acknowledge(keys,tasks,verifiedAt);
+  assert.equal(queue.list().length,0);
+  assert.deepEqual(slots(),[after]);
+  assert.deepEqual(queue.previewEntries(verifiedAt),[]);
 });

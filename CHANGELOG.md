@@ -2,8 +2,30 @@
 
 ## Unreleased
 
+## 0.5.0 — Final Obsidian edition
+
+This release preserves the calendar, study tools and vault integration before development moves to a standalone application. Existing vaults keep their notes, settings, history and local edits. To upgrade, use the included installer and reload the plugin. The [installation guide](https://github.com/Uzalov-Gamid/Mellorin/blob/v0.5.0/docs/development.md) includes a preview command.
+
+- Group each workout with its adjoining preparations, trips and shower in a Gym block. Dinner stays separate. A manual Gym block covering the workout takes precedence. The underlying tasks keep their own times and reminders.
+
+- Retry interrupted TickTick reads once. If rechecking past study activity fails, the calendar can still refresh using the same intervals verified earlier that day. Current data and permission errors still require a successful response.
+- Stop retrying creates in a missing TickTick list. A confirmed rejection can follow an explicit move to another list. Unconfirmed creates keep their original receipts for verification. Incoming changes still refresh if delivery fails.
+
+- Keep the selected time and day steady during small pointer movements when dragging a task. A task picked up inside a block keeps its width in the drag preview.
+- Automatic College blocks span their scheduled tasks and the breaks between them. A later commute no longer adds idle time after the last task.
+- Moving a scheduled task snaps its nearest edge to the quarter-hour grid and preserves its duration. A 20-minute task can now land with its end at 10:30 and its start at 10:10.
+- Zoom the time grid from 36 to 152 pixels per hour. The final step above TickTick's 144 gives a 15-minute slot two more pixels. Day, Week and Multi-Day share the same time scale, while the column widths adapt to the number of days. Short tasks keep their own click targets inside overlapping blocks.
+- Keep checklist edits attached to the same item when TickTick assigns it a new ID. A second offline edit can rename or complete the saved item without adding a copy.
+- Undo a drag on a single, non-recurring task to restore its original time, including minutes between grid lines.
+- Arrange Tasks shows open tasks without a date. Completing one there places it in All day on the local date of the click, including when it syncs later.
+- Limit a calendar block to its selected list to keep unrelated appointments outside it. Checklist creation accepts item identifiers and defaults supplied by TickTick.
+- Snap dragged tasks to the displayed quarter hour and preserve pending moves across calendar windows. A single recurring occurrence can be moved again before delivery.
+- Show Monday through Sunday in Week view. Multi-Day starts on today or the selected date, including when set to seven days.
+- Choose when the calendar exchanges changes with TickTick: after each change, every 30 minutes, or manually with Sync now. Queued edits are saved locally.
+
 - Apply lesson completion, study bookings, college reminders and board changes in the local calendar immediately. The calendar delivers queued changes to TickTick after reconnection.
 - Share the automatic snapshot interval across window focus, reconnect and calendar writes to reduce TickTick rate limits.
+- Hide archived TickTick lists from active tasks and list choices while preserving completed calendar history.
 - Sync calendar task edits automatically across Obsidian and TickTick. Pending local edits take precedence in the fields they change. Phone edits to other fields flow back into open calendar views.
 - Recover creates and confirmed deletions after a lost response. Calendar sync shows the current delivery state while retries run in the background.
 - Rotate the ten active Test and Spelling words. Three independent correct answers free a place for another word. After two saved rounds, returning words share up to two places when the dictionary has enough alternatives.

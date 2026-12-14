@@ -1,4 +1,12 @@
 const {randomUUID}=require("crypto");
+const {timeZone}=require("./vault-settings");
+
+function hasTaskDate(record){
+  // Explicit nulls in the projected pair supersede older TickTick snapshot dates.
+  const raw=record.ticktickSnapshot||{};
+  return !!((Object.hasOwn(record,"start")?record.start:record.startDate||raw.startDate) ||
+    (Object.hasOwn(record,"end")?record.end:record.dueDate||raw.dueDate));
+}
 
 function taskTags(record){return record?.tags ?? record?.ticktickSnapshot?.tags ?? [];}
 function isNote(record){return (record?.kind||record?.ticktickSnapshot?.kind)==="NOTE";}
@@ -6,9 +14,10 @@ function changingStatus(type){return type==="abandon" || type==="reopen";}
 
 function completionState(record,entry){
   if(isNote(record))return {reason:"Notes have no completion status."};
-  if(!record || record.deleted || record.seriesEditPending || ![0,2].includes(record.status))
+  const status=record?.status??record?.ticktickSnapshot?.status;
+  if(!record || (record.deleted??record.ticktickSnapshot?.deleted) || record.seriesEditPending || ![0,2].includes(status))
     return {reason:"This task is unavailable or waiting to sync."};
-  const done=record.status===2 || !!entry?.completed;
+  const done=status===2 || !!entry?.completed;
   const rule=record.repeatFlag||record.recurrence?.repeatFlag||"";
   const start=Date.parse(record.start||record.end),anchor=Number.isFinite(start)?Math.floor(start/1000):null;
   const at=rule && entry ? Number(entry.sourceAt??entry.at) : anchor;
@@ -34,9 +43,10 @@ function completionRequest(record,state,request=randomUUID()){
     action:{type:"complete",at:state.at},before:{status:0,title:record.title}};
 }
 
-function setTaskCompleted(calendar,shown,entry,checked,completionKey){
+function setTaskCompleted(calendar,shown,entry,checked,completionKey,arrangeDay,currentRecord){
   const original=completionState(shown,entry);
-  const current=calendar.tasks?.[shown.id]||calendar.localModel?.tasks?.[shown.id]||shown;
+  const current=currentRecord?currentRecord():calendar.tasks?.[shown.id]||calendar.localModel?.tasks?.[shown.id]||shown;
+  if(!current)throw Error("The task is no longer available.");
   if(isNote(shown)||isNote(current))throw Error("Notes have no completion status.");
   const state=completionState(current,entry);
   const queue=calendar.plugin.calendarOutbox,previous=completionIntent(queue,shown.id,original.at);
@@ -55,7 +65,12 @@ function setTaskCompleted(calendar,shown,entry,checked,completionKey){
   if(!checked || state.done&&!previous)return true;
   if(state.reason || original.reason)throw Error(state.reason||original.reason);
   if(state.at!==original.at || state.rule!==original.rule)throw Error("The occurrence changed. Open the card again.");
-  calendar.enqueueEdit("metadata",completionRequest(current,state));
+  const req=completionRequest(current,state);
+  if(arrangeDay){
+    if(hasTaskDate(current)||state.rule)throw Error("The task now has a schedule. Open the current card.");
+    req.action={...req.action,arrangeDay,timeZone};
+  }
+  calendar.enqueueEdit("metadata",req);
   return true;
 }
 
@@ -63,12 +78,12 @@ function completeTask(calendar,shown,entry){
   return setTaskCompleted(calendar,shown,entry,true);
 }
 
-function mountCompletion(calendar,parent,record,entry,{onToggle,completionKey,notify}={}){
+function mountCompletion(calendar,parent,record,entry,{onToggle,completionKey,arrangeDay,currentRecord,notify}={}){
   const queue=calendar.plugin.calendarOutbox,original=completionState(record,entry);
   const input=parent.createEl("input",{cls:"wc-complete-task",attr:{type:"checkbox"}});
   let lastChoice=completionKey?true:undefined;
   function refresh(){
-    const current=calendar.tasks?.[record.id]||calendar.localModel?.tasks?.[record.id];
+    const current=currentRecord?currentRecord():calendar.tasks?.[record.id]||calendar.localModel?.tasks?.[record.id];
     const state=completionState(current||record,entry);
     const intent=completionIntent(queue,record.id,original.at);
     const advanced=original.rule && current && Math.floor(Date.parse(current.start||current.end)/1000)!==original.at;
@@ -98,7 +113,7 @@ function mountCompletion(calendar,parent,record,entry,{onToggle,completionKey,no
     if(input.disabled)return;
     const checked=input.checked;
     try{
-      setTaskCompleted(calendar,record,entry,checked,completionKey);
+      setTaskCompleted(calendar,record,entry,checked,completionKey,checked&&arrangeDay?.(),currentRecord);
       const intent=completionIntent(queue,record.id,original.at);
       completionKey=checked && intent?.req.action.type==="complete"?intent.key:undefined;
       lastChoice=checked;
@@ -214,4 +229,4 @@ async function applyExtra(calendar,items,input,hooks={}){
   }catch(error){result.errors.push(error.message);}
   return result;
 }
-module.exports={isNote,applyExtra,taskTags,metadataApplied,projectedMetadata,completionState,completionIntent,completionRequest,setTaskCompleted,completeTask,mountCompletion};
+module.exports={hasTaskDate,isNote,applyExtra,taskTags,metadataApplied,projectedMetadata,completionState,completionIntent,completionRequest,setTaskCompleted,completeTask,mountCompletion};

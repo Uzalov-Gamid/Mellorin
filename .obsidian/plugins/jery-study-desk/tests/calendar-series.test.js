@@ -379,3 +379,34 @@ test("an old sent split recovers every branch by real ID, even outside the refre
     assert.equal(projectCalendar(week,{original:source},reloaded.previewEntries()).week.days[2].entries[0].start,690);
   }finally{r.stop();}
 });
+
+test("dragging an unsent single occurrence twice keeps one durable edit with the last slot",async t=>{
+  const {box,file}=setup(t);
+  const slot=offset=>({start:iso(at(25)+offset*minute),end:iso(at(25)+(offset+15)*minute),allDay:false});
+  const first=request("one",25,{...slot(15),title:"Revised"});
+  box.enqueue("series-edit",first);
+  const reopened=new CalendarOutbox({},{path:file});
+  const grid=()=>projectCalendar(week,{original:source},reopened.list());
+  const id="local-series-"+first.request;
+  const picked=grid().tasks[id];
+  assert.equal(picked.pendingMoveKey,first.request);
+  reopened.moveUnsentOccurrence(picked,slot(45));
+  assert.deepEqual(grid().week.days[2].entries.map(e=>[e.start,e.end]),[[645,660]]);
+  assert.equal(grid().week.days[3].entries[0].start,600);
+  assert.throws(()=>reopened.moveUnsentOccurrence(picked,slot(60)),/changed/);
+  const saved=new CalendarOutbox({},{path:file});
+  assert.equal(saved.list().length,1);
+  assert.equal(saved.list()[0].key,first.request);
+  assert.deepEqual(saved.list()[0].req.changes,{...slot(45),title:"Revised"});
+  let attempts=0;
+  saved.remote=async(op,wire)=>{
+    assert.equal(op,"series-edit");assert.equal(wire.scope,"one");
+    assert.deepEqual(wire.changes,{...slot(45),title:"Revised"});
+    attempts++;throw Error("Offline");
+  };
+  saved.start();try{await saved.flush();}finally{saved.stop();}
+  assert.equal(attempts,1);
+  const inFlight=projectCalendar(week,{original:source},saved.list());
+  assert.equal(inFlight.tasks[id].pendingMoveKey,undefined);
+  assert.throws(()=>saved.moveUnsentOccurrence(grid().tasks[id],slot(60)),/changed/);
+});

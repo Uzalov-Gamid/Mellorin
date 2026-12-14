@@ -2,6 +2,8 @@
 
 # Mellorin для Obsidian
 
+**Заключительная версия для Obsidian · [v0.5.0](https://github.com/Uzalov-Gamid/Mellorin/releases/tag/v0.5.0).** В этой ветке сохранён плагин. Разработка самостоятельного приложения продолжается в [репозитории Mellorin](https://github.com/Uzalov-Gamid/Mellorin).
+
 Mellorin соединяет календарь TickTick, учебные занятия и заметки в одном хранилище Obsidian. Из календаря можно открыть задачу, пройти урок и сохранить результат рядом с исходным материалом.
 
 [English](README.md) · [Разработка и отладка](docs/development.md) · [История версий](CHANGELOG.md) · [Релизы](https://github.com/Uzalov-Gamid/Mellorin/releases)
