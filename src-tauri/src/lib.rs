@@ -1,0 +1,334 @@
+mod files;
+use rusqlite::{params, Connection, TransactionBehavior};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::sync::Mutex;
+use std::time::Duration;
+use tauri::{Manager, State};
+
+struct CalendarDb(Mutex<Connection>);
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Row {
+    bucket: String,
+    id: String,
+    data: Value,
+}
+
+#[derive(Debug, Serialize)]
+struct Snapshot {
+    revision: i64,
+    rows: Vec<Row>,
+}
+
+fn init(conn: &Connection) -> rusqlite::Result<()> {
+    let version: u32 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
+    if version > 1 {
+        return Err(rusqlite::Error::InvalidQuery);
+    }
+    conn.busy_timeout(Duration::from_secs(3))?;
+    conn.execute_batch(
+        "PRAGMA journal_mode=WAL;
+         PRAGMA synchronous=FULL;
+         BEGIN IMMEDIATE;
+         CREATE TABLE IF NOT EXISTS meta (
+            singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+            revision INTEGER NOT NULL
+         );
+         INSERT OR IGNORE INTO meta VALUES (1,0);
+         CREATE TABLE IF NOT EXISTS calendar (
+            bucket TEXT NOT NULL CHECK(bucket IN ('lists','tasks','blocks','sources','settings')),
+            id TEXT NOT NULL,
+            data TEXT NOT NULL CHECK(json_valid(data)),
+            PRIMARY KEY(bucket, id)
+         ) WITHOUT ROWID;
+         PRAGMA user_version=1;
+         COMMIT;",
+    )
+}
+
+fn revision(c: &Connection) -> rusqlite::Result<i64> {
+    c.query_row("SELECT revision FROM meta WHERE singleton=1", [], |row| {
+        row.get(0)
+    })
+}
+
+fn read_all(c: &mut Connection) -> Result<Snapshot, String> {
+    let tx = c.transaction().map_err(db_error)?;
+    let revision = revision(&tx).map_err(db_error)?;
+    let mut rows = vec![];
+    {
+        let mut stmt = tx
+            .prepare("SELECT bucket,id,data FROM calendar")
+            .map_err(db_error)?;
+        let mut cursor = stmt.query([]).map_err(db_error)?;
+        while let Some(row) = cursor.next().map_err(db_error)? {
+            let text: String = row.get(2).map_err(db_error)?;
+            rows.push(Row {
+                bucket: row.get(0).map_err(db_error)?,
+                id: row.get(1).map_err(db_error)?,
+                data: serde_json::from_str(&text).map_err(|_| "invalid-record")?,
+            });
+        }
+    }
+    tx.commit().map_err(db_error)?;
+    Ok(Snapshot { revision, rows })
+}
+
+fn db_error(_: rusqlite::Error) -> String {
+    "storage-failed".into()
+}
+
+// A move involving multiple tasks and their block is one revision. A stale
+// window must reload, never overwrite edits it has not seen.
+fn commit(c: &mut Connection, expected: i64, changes: Vec<Row>) -> Result<i64, String> {
+    let tx = c
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(db_error)?;
+    if revision(&tx).map_err(db_error)? != expected {
+        return Err("stale".into());
+    }
+    if changes.len() > 100_000 {
+        return Err("too-many-records".into());
+    }
+    {
+        let mut save = tx
+            .prepare_cached(
+                "INSERT INTO calendar(bucket,id,data) VALUES (?1,?2,?3)
+             ON CONFLICT(bucket,id) DO UPDATE SET data=excluded.data",
+            )
+            .map_err(db_error)?;
+        let mut remove = tx
+            .prepare_cached("DELETE FROM calendar WHERE bucket=?1 AND id=?2")
+            .map_err(db_error)?;
+        for row in changes {
+            if row.id.is_empty()
+                || row.id.len() > 512
+                || !matches!(
+                    row.bucket.as_str(),
+                    "tasks" | "lists" | "blocks" | "sources" | "settings"
+                )
+            {
+                return Err("invalid-key".into());
+            }
+            if row.data.is_null() {
+                remove
+                    .execute(params![row.bucket, row.id])
+                    .map_err(db_error)?;
+            } else {
+                if row.data.get("id").and_then(Value::as_str) != Some(row.id.as_str()) {
+                    return Err("invalid-record".into());
+                }
+                let text = row.data.to_string();
+                if text.len() > 4_194_304 {
+                    return Err("record-too-large".into());
+                }
+                save.execute(params![row.bucket, row.id, text])
+                    .map_err(db_error)?;
+            }
+        }
+    }
+    tx.execute("UPDATE meta SET revision=revision+1 WHERE singleton=1", [])
+        .map_err(db_error)?;
+    tx.commit().map_err(db_error)?;
+    Ok(expected + 1)
+}
+
+#[tauri::command]
+async fn read_calendar(db: State<'_, CalendarDb>) -> Result<Snapshot, String> {
+    let mut conn = db.0.lock().map_err(|_| "db-locked")?;
+    read_all(&mut conn)
+}
+
+#[tauri::command]
+async fn commit_calendar(
+    db: State<'_, CalendarDb>,
+    expected: i64,
+    changes: Vec<Row>,
+) -> Result<i64, String> {
+    let mut conn = db.0.lock().map_err(|_| "db-locked")?;
+    commit(&mut conn, expected, changes)
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_notification::init())
+        .setup(|app| {
+            let folder = app.path().app_local_data_dir()?;
+            #[cfg(debug_assertions)]
+            let folder = folder.join("development");
+            std::fs::create_dir_all(&folder)?;
+            let conn = Connection::open(folder.join("calendar.sqlite3"))?;
+            init(&conn)?;
+            app.manage(CalendarDb(Mutex::new(conn)));
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            read_calendar,
+            commit_calendar,
+            files::export_file,
+            files::read_feed
+        ])
+        .run(tauri::generate_context!())
+        .expect("Mellorin failed to start");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    fn db() -> Connection {
+        let c = Connection::open_in_memory().unwrap();
+        init(&c).unwrap();
+        c
+    }
+    fn task(id: &str) -> Row {
+        Row {
+            bucket: "tasks".into(),
+            id: id.into(),
+            data: json!({"id":id,"title":"Закончить макет"}),
+        }
+    }
+    #[test]
+    fn read_and_undo() {
+        let mut c = db();
+        assert_eq!(commit(&mut c, 0, vec![task("a"), task("b")]), Ok(1));
+        init(&c).unwrap();
+        let data = read_all(&mut c).unwrap();
+        assert_eq!(data.rows.len(), 2);
+        assert_eq!(data.rows[0].data["title"], "Закончить макет");
+        assert_eq!(
+            commit(
+                &mut c,
+                1,
+                vec![Row {
+                    data: Value::Null,
+                    ..task("a")
+                }]
+            ),
+            Ok(2)
+        );
+        assert_eq!(read_all(&mut c).unwrap().rows[0].id, "b");
+    }
+    #[test]
+    fn transaction_is_atomic() {
+        let mut c = db();
+        assert!(commit(&mut c, 0, vec![task("a"), task("")]).is_err());
+        let data = read_all(&mut c).unwrap();
+        assert_eq!((data.revision, data.rows.len()), (0, 0));
+    }
+    #[test]
+    fn stale_write_rejected() {
+        let mut c = db();
+        commit(&mut c, 0, vec![task("a")]).unwrap();
+        assert_eq!(commit(&mut c, 0, vec![task("b")]), Err("stale".into()));
+        assert_eq!(read_all(&mut c).unwrap().rows.len(), 1);
+    }
+    #[test]
+    fn file_survives_reopen_and_conflicting_windows() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("calendar.sqlite3");
+        let open = || {
+            let c = Connection::open(&path).unwrap();
+            init(&c).unwrap();
+            c
+        };
+        let row = |bucket: &str, id: &str, value: i64| Row {
+            bucket: bucket.into(),
+            id: id.into(),
+            data: json!({"id":id,"start":value}),
+        };
+        {
+            let mut first = open();
+            let mut other = open();
+            commit(
+                &mut first,
+                0,
+                vec![
+                    row("blocks", "group", 540),
+                    row("tasks", "first", 540),
+                    row("tasks", "second", 555),
+                    row("lists", "work", 0),
+                    row("sources", "source", 0),
+                    row("settings", "ui", 0),
+                ],
+            )
+            .unwrap();
+            let revision = read_all(&mut other).unwrap().revision;
+            assert_eq!(revision, 1);
+            commit(
+                &mut first,
+                1,
+                vec![
+                    row("blocks", "group", 600),
+                    row("tasks", "first", 600),
+                    row("tasks", "second", 615),
+                ],
+            )
+            .unwrap();
+            assert_eq!(
+                commit(&mut other, revision, vec![row("tasks", "first", 610)]),
+                Err("stale".into())
+            );
+            assert!(commit(
+                &mut first,
+                2,
+                vec![row("blocks", "group", 1200), row("no-such-bucket", "a", 9)]
+            )
+            .is_err());
+        }
+        let mut restarted = open();
+        let stored = read_all(&mut restarted).unwrap();
+        assert_eq!((stored.revision, stored.rows.len()), (2, 6));
+        for (id, start) in [("group", 600), ("first", 600), ("second", 615)] {
+            assert_eq!(
+                stored.rows.iter().find(|r| r.id == id).unwrap().data["start"],
+                start
+            );
+        }
+        let mode: String = restarted
+            .pragma_query_value(None, "journal_mode", |r| r.get(0))
+            .unwrap();
+        assert_eq!(mode, "wal");
+    }
+
+    #[test]
+    fn refuses_a_newer_database_without_downgrading() {
+        let mut c = db();
+        commit(&mut c, 0, vec![task("keep")]).unwrap();
+        c.pragma_update(None, "user_version", 2).unwrap();
+        assert!(init(&c).is_err());
+        let version: i64 = c
+            .pragma_query_value(None, "user_version", |r| r.get(0))
+            .unwrap();
+        assert_eq!(version, 2);
+        assert_eq!(read_all(&mut c).unwrap().rows[0].id, "keep");
+    }
+    #[test]
+    fn migration_from_empty_storage_is_idempotent() {
+        let c = db();
+        init(&c).unwrap();
+        let version: i64 = c
+            .pragma_query_value(None, "user_version", |r| r.get(0))
+            .unwrap();
+        assert_eq!(version, 1);
+        assert_eq!(revision(&c).unwrap(), 0);
+    }
+    #[test]
+    fn record_identity_must_match() {
+        let mut c = db();
+        assert!(commit(
+            &mut c,
+            0,
+            vec![Row {
+                id: "b".into(),
+                ..task("a")
+            }]
+        )
+        .is_err());
+        assert_eq!(read_all(&mut c).unwrap().revision, 0);
+    }
+}

@@ -1,0 +1,91 @@
+name: Calendar
+on:
+  pull_request:
+    branches: [app]
+  push:
+    branches: [app]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: calendar-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  web:
+    name: Interface and interactions
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run quick
+      - run: npm run format:check
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:ui
+
+  desktop:
+    name: Desktop on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install system webview development files
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev librsvg2-dev libayatana-appindicator3-dev patchelf
+      - name: Select Rust
+        run: |
+          rustup default stable
+          rustup component add rustfmt
+          rustc --version
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            src-tauri/target/debug
+          key: calendar-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('src-tauri/Cargo.lock') }}
+          restore-keys: |
+            calendar-v1-${{ runner.os }}-${{ runner.arch }}-
+      - run: cargo fmt --manifest-path src-tauri/Cargo.toml --check
+      - run: npm ci
+      - run: npm run build
+      - run: npm run test:native
+      - name: Build a desktop executable with its web interface embedded
+        run: cargo build --locked --manifest-path src-tauri/Cargo.toml --features tauri/custom-protocol
+
+  verify:
+    name: verify
+    runs-on: ubuntu-24.04
+    needs: [web, desktop]
+    if: always()
+    timeout-minutes: 2
+    steps:
+      - name: Require every platform
+        env:
+          WEB: ${{ needs.web.result }}
+          DESKTOP: ${{ needs.desktop.result }}
+        run: test "$WEB" = success && test "$DESKTOP" = success

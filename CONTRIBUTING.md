@@ -4,6 +4,31 @@ Start a short branch from `app`. Pick a [tracked user outcome](https://github.co
 
 Run the frontend type check, tests and build, then run the native tests. Verify the affected path in a real window. Include narrow layouts, keyboard operation and the empty state when relevant. State which operating systems were checked. Keep unresolved acceptance criteria open.
 
+## Local setup
+
+Use Node.js 24 or 26, npm, stable Rust and the [Tauri 2 prerequisites](https://v2.tauri.app/start/prerequisites/) for your platform. `npm ci` installs the locked JS dependencies including the Tauri CLI. Choose one server at a time on port 1433.
+
+| What you need | Command |
+| --- | --- |
+| Edit the interface with [Vite](https://vite.dev/guide/features.html) | `npm run dev` |
+| Run a native window using a separate development database | `npm run desktop` |
+| Watch affected [Vitest](https://vitest.dev/guide/cli.html) tests | `npm run test:watch` |
+| Check one module | `npm test -- tests/model.test.ts` |
+| Check types and domain logic in parallel | `npm run quick` |
+| Check only Rust and SQLite | `npm run test:native` |
+| Check styles and formatting | `npm run format:check` and `cargo fmt --manifest-path src-tauri/Cargo.toml --check` |
+| Run browser scenarios with locally installed Chrome | `npm run test:ui` |
+| Verify logic, types, Rust and the production frontend | `npm run check` |
+| Build an optimized desktop bundle | `npm run bundle` or `npm run bundle -- --bundles app` on macOS |
+
+For Playwright Chromium, run `npx playwright install chromium` and set `MELLORIN_BROWSER=chromium`. For WebKit use `npx playwright install webkit` and `MELLORIN_BROWSER=webkit`. Browser tests start an isolated context and a local development server when needed. The browser preview is independent of both native databases. The example week exists only in memory. Do not select personal calendars for test fixtures.
+
+Edit React components and CSS with the development server running. Native builds are needed for Rust and Tauri configuration changes. Packaging creates binaries under `src-tauri/target/release/bundle`. The first dependency compilation can take longer. See [measurements](docs/performance.md), [platform paths](docs/architecture.md) and [the status checklist](docs/calendar-status.md).
+
+## Pull requests
+
+The calendar workflow runs UI checks alongside Rust tests and a desktop executable build on macOS, Windows and Linux. It uses lockfiles and separate platform caches. The required `verify` job aggregates all results. These builds do not sign installers or prove that a new user can navigate the application. Record manual checks separately.
+
 The plugin is frozen at [v0.5.0](https://github.com/Uzalov-Gamid/Mellorin/releases/tag/v0.5.0). Its behavior and tests inform the calendar. Work on the standalone edition must not modify a user's vault or start a synchronization process.
 
 This repository retains its [existing license](LICENSE).

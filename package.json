@@ -1,0 +1,44 @@
+{
+  "name": "mellorin-calendar",
+  "private": true,
+  "version": "1.0.0-alpha.1",
+  "description": "Independent, local calendar for Mellorin",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 1433 --strictPort",
+    "build": "tsc -p tsconfig.json && vite build",
+    "test": "vitest run",
+    "desktop": "tauri dev",
+    "bundle": "tauri build --ci",
+    "check": "npm run quick && npm run test:native && vite build",
+    "test:watch": "vitest",
+    "typecheck": "tsc --noEmit",
+    "quick": "node scripts/quick.mjs",
+    "test:native": "cargo test --locked --manifest-path src-tauri/Cargo.toml",
+    "test:ui": "playwright test",
+    "format": "prettier --write src tests e2e scripts *.ts index.html && cargo fmt --manifest-path src-tauri/Cargo.toml",
+    "format:check": "prettier --check src tests e2e scripts *.ts index.html"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2.0.0",
+    "@tauri-apps/plugin-notification": "^2.8.1",
+    "ical.js": "^2.2.1",
+    "lucide-react": "^0.577.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "rrule": "^2.8.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.56.1",
+    "@tauri-apps/cli": "^2.13.1",
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "prettier": "^3.10.3",
+    "typescript": "~5.9.3",
+    "vite": "^8.1.0",
+    "vitest": "^4.1.0"
+  }
+}
