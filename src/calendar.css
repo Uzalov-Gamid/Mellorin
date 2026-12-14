@@ -29,7 +29,20 @@
 .all-head,
 .timed-days {
   display: grid;
-  grid-template-columns: var(--ruler) var(--tracks, repeat(var(--count), minmax(0, 1fr)));
+  grid-template-columns: var(--ruler) minmax(0, 1fr);
+}
+.period-clip {
+  display: grid;
+  min-height: 0;
+  /* Keep the minimum hit area of a task starting just before midnight
+     reachable past the last grid line. Only clip horizontal motion. */
+  overflow-x: clip;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+.period-strip {
+  display: grid;
+  grid-template-columns: var(--tracks, repeat(var(--count), minmax(0, 1fr)));
 }
 .date-head {
   height: 62px;

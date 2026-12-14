@@ -18,6 +18,32 @@ const storedTask = async () => {
   const { rows } = await invoke('read_calendar')
   return rows.find((row) => row.bucket === 'tasks')?.data
 }
+// Exercise the actual embedded WebView with deterministic two-finger wheel
+// samples. Return to the test task before the ordinary restart check.
+async function swipeCalendar(title) {
+  const grid = await select('.grid-wrap')
+  const date = () => grid.querySelector('.day-cell')?.dataset.day
+  const start = date()
+  const step = grid.querySelectorAll('.day-cell').length
+  const target = new Date(start + 'T00:00:00Z')
+  target.setUTCDate(target.getUTCDate() + 3 * step)
+  function flick(deltaX) {
+    for (const timeStamp of [0, 95, 190]) {
+      const wheel = new WheelEvent('wheel', { deltaX, bubbles: true, cancelable: true })
+      Object.defineProperty(wheel, 'timeStamp', { value: timeStamp })
+      grid.dispatchEvent(wheel)
+      if (!wheel.defaultPrevented) throw new Error('Unconsumed calendar gesture')
+    }
+  }
+  flick(90)
+  await waitFor(() => date() === target.toISOString().slice(0, 10), 'three forward swipes')
+  flick(-90)
+  await waitFor(
+    () => date() === start && grid.querySelector('.all-item')?.title === title,
+    'three backward swipes',
+  )
+}
+
 async function run() {
   // Refuse to touch a normal profile, even if this script were copied to one.
   if ((await getIdentifier()) !== __CHECK_ID__ || !__CHECK_ID__.startsWith('dev.mellorin.check-')) {
@@ -38,6 +64,7 @@ async function run() {
   submit.click()
   await waitFor(() => document.querySelector('.all-item')?.title === title, 'calendar update')
   await waitFor(async () => (await storedTask())?.title === title, 'SQLite commit')
+  await swipeCalendar(title)
   await getCurrentWindow().destroy()
 }
 run().catch((error) => console.error(error))

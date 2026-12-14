@@ -481,7 +481,7 @@ dialog footer {
   height: 50px;
   border: 0;
 }
-.calendar-main .date-head > .day-label,
+.calendar-main .date-head .day-label,
 .calendar-main .date-head > .time-offset {
   display: flex;
   gap: 3px;
@@ -577,7 +577,7 @@ dialog footer {
 .grid-wrap .day-cell {
   border-left: 1px dashed #343436;
 }
-.grid-wrap .day-cell:nth-child(2) {
+.grid-wrap .day-cell:first-child {
   border-left-style: solid;
 }
 .now-line,
@@ -603,8 +603,8 @@ dialog footer {
   .calendar-main .grid-wrap[data-hour-format='12'] {
     --ruler: 64px;
   }
-  .calendar-main .date-head > .day-label,
-  .calendar-main .date-head > .day-label b {
+  .calendar-main .date-head .day-label,
+  .calendar-main .date-head .day-label b {
     font-size: 12px;
   }
   .hour-labels > span,
@@ -828,15 +828,15 @@ dialog footer {
 }
 
 /* Each date stays aligned with its timed and all-day tracks. */
-.calendar-main .date-head > .day-label {
+.calendar-main .date-head .day-label {
   min-width: 0;
 }
-.calendar-main .date-head > .day-label[data-tight] {
+.calendar-main .date-head .day-label[data-tight] {
   flex-direction: column;
   gap: 1px;
   font-size: 10px;
 }
-.calendar-main .date-head > .day-label[data-tight] b {
+.calendar-main .date-head .day-label[data-tight] b {
   font-size: 12px;
   min-width: 0;
   width: min(21px, 100%);
