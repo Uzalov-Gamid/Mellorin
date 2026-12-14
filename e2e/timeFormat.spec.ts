@@ -23,7 +23,7 @@ test('the 24-hour default ignores the system locale and incomplete times cannot 
   await start.fill('1735')
   await start.press('Tab')
   await expect(start).toHaveValue('17:35')
-  await expect(field(d, 'End')).toHaveValue('18:35')
+  await expect(field(d, 'End')).toHaveValue('17:50')
   await start.press('Shift+ArrowUp')
   await expect(start).toHaveValue('17:50')
   await start.fill('25:11')
@@ -35,7 +35,7 @@ test('the 24-hour default ignores the system locale and incomplete times cannot 
   await expect(start).toHaveValue('17:45')
   await button(d, 'Create').click()
   await expect(page.locator('.event-body').filter({ hasText: 'Evening' })).toHaveAccessibleName(
-    'Evening · 17:45–18:45',
+    'Evening · 17:45–18:00',
   )
 })
 
@@ -91,6 +91,6 @@ test('12-hour time is independent of language, fits the ruler and supports typin
   await field(d, 'Start').fill('07:05')
   await field(d, 'Start').press('Control+Enter')
   await expect(page.locator('.event-body').filter({ hasText: 'Morning' })).toHaveAccessibleName(
-    'Morning · 7:05 AM–8:05 AM',
+    'Morning · 7:05 AM–7:20 AM',
   )
 })
