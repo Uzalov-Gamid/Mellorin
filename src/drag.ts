@@ -12,7 +12,16 @@ import {
   validDay,
 } from './model'
 import { representative } from './lists'
-import { overlaps } from './layout'
+import { overlaps, quarter } from './layout'
+
+// Let a deliberate first pull reach the next grid line even at a large
+// zoom. Returning to the original edge preserves an off-grid minute.
+export function resizeMinute(original: number, delta: number, scale: number) {
+  if (Math.abs(delta * scale) < 3) return original
+  const nearest = quarter(original + delta)
+  if ((nearest - original) * delta > 0) return nearest
+  return (delta > 0 ? Math.floor(original / 15) + 1 : Math.ceil(original / 15) - 1) * 15
+}
 
 export type Ribbon = {
   date: Day

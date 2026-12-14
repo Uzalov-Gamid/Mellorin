@@ -1,0 +1,91 @@
+/* A horizontal pan belongs to the calendar. Vertical pans on empty lanes and
+   the all-day band remain native, including momentum and pinch gestures. */
+.grid-wrap,
+.calendar-main .month {
+  touch-action: pan-y pinch-zoom;
+  overscroll-behavior-x: contain;
+}
+.grid-wrap :is(.date-head, .all-head, .timed-days) {
+  overflow-x: clip;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .grid-wrap :is(.day-label, .all-cell, .day-cell),
+  .calendar-main .month {
+    translate: var(--period-offset, none);
+  }
+}
+
+/* Leave the tick's full hit area and a generous centre for move/open. */
+.handle {
+  position: absolute;
+  cursor: ns-resize;
+  z-index: 5;
+  touch-action: none;
+}
+.handle.upper {
+  top: -1px;
+}
+.handle.lower {
+  bottom: -1px;
+}
+.day-cell .event > .handle {
+  height: 8px;
+  right: 0;
+  left: 0;
+}
+.day-cell .event.tiny > .handle {
+  height: 7px;
+}
+.day-cell .event[data-kind='task'] > .handle.upper,
+.day-cell .event[data-kind='task']:where(.brief) > .handle.lower {
+  left: 31px;
+}
+.day-cell .event[data-nesting='host'] > .handle {
+  right: auto;
+  width: auto;
+  height: 7px;
+}
+.day-cell .event[data-nesting='host'] > .handle.upper {
+  left: var(--resize-start);
+  right: var(--reserve-start);
+}
+.day-cell .event[data-nesting='host'] > .handle.lower {
+  left: var(--resize-end);
+  right: var(--reserve-end);
+}
+@container (max-width: 60px) {
+  .day-cell .event[data-kind='task'] > .handle.upper,
+  .day-cell .event[data-kind='task']:where(.brief) > .handle.lower,
+  .day-cell .event[data-nesting='host'] > .handle:is(.upper, .lower) {
+    left: 0;
+  }
+}
+.day-cell .event:hover > .handle::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  margin: 0;
+  width: min(22px, 80%);
+  height: 2px;
+  background: currentColor;
+  border-radius: 2px;
+  opacity: 0.35;
+  pointer-events: none;
+}
+.day-cell .event:hover > .handle:hover::after {
+  opacity: 0.92;
+  height: 3px;
+}
+body.dragging.resizing-time * {
+  cursor: ns-resize !important;
+}
+
+:root[data-reduce-motion='true'] *,
+:root[data-reduce-motion='true'] *::before,
+:root[data-reduce-motion='true'] *::after {
+  transition: none !important;
+  animation: none !important;
+  scroll-behavior: auto !important;
+}

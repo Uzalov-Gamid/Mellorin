@@ -1,5 +1,7 @@
 import { useLayoutEffect, useRef, type RefObject } from 'react'
-import { clamp, HOUR_LEVELS } from './model'
+import { clamp, HOUR_LEVELS, type Day, type Mode, type Prefs } from './model'
+import { periodMotion } from './periodMotion'
+import './gridInteraction.css'
 
 export function nearestZoom(value: number) {
   return HOUR_LEVELS.reduce((a, b) => (Math.abs(a - value) <= Math.abs(b - value) ? a : b))
@@ -8,7 +10,7 @@ export const rulerStep = (hour: number) => (hour >= 96 ? 15 : hour >= 56 ? 30 : 
 
 // A trackpad can send a long tail of decreasing deltas after the fingers lift.
 // A direction change or a distinct second impulse starts a new swipe immediately.
-export function swipeTracker() {
+export function swipeTracker(preview?: (x: number) => void) {
   let distance = 0,
     last = 0,
     direction = 0,
@@ -17,8 +19,15 @@ export function swipeTracker() {
   return (delta: number, stamp: number) => {
     const sign = Math.sign(delta),
       size = Math.abs(delta)
-    if (!size || !Number.isFinite(size)) return 0
+    if (!Number.isFinite(size)) return 0
+    // A vertical report interrupts a partial swipe, but should not unlock
+    // an already committed turn in the middle of trackpad momentum.
+    if (!size) {
+      distance = 0
+      return 0
+    }
     const elapsed = stamp - last
+    if (turned && sign !== direction && size <= 3 && elapsed < 100) return 0
     if (
       sign !== direction ||
       elapsed > 170 ||
@@ -32,22 +41,42 @@ export function swipeTracker() {
     previous = size
     if (turned) return 0
     distance += size
-    if (distance < 55) return 0
+    if (distance < 55) {
+      preview?.(-direction * distance)
+      return 0
+    }
     turned = true
     return direction
   }
 }
 
-type Actions = { zoom: number; changeZoom: (value: number) => void; navigate: (step: number) => void }
+type Actions = {
+  days: Day[]
+  mode: Mode
+  zoom: number
+  changeZoom: (value: number) => void
+  navigate: (step: number) => void
+}
 type PinchEvent = Event & { scale?: number; clientY?: number }
 
 export function useGridGestures(
   wrap: RefObject<HTMLDivElement | null>,
   options: Actions,
-  month: boolean,
+  { swipeNavigation = true, reduceMotion = false }: Pick<Prefs, 'swipeNavigation' | 'reduceMotion'>,
 ) {
+  const month = options.mode === 'month'
   const current = useRef(options)
   const previous = useRef(options.zoom)
+  const motion = useRef<ReturnType<typeof periodMotion> | null>(null)
+  const startDay = options.days[0]
+  const lastPeriod = useRef({ day: startDay, mode: options.mode })
+  useLayoutEffect(() => {
+    const old = lastPeriod.current
+    lastPeriod.current = { day: startDay, mode: options.mode }
+    if (old.mode !== options.mode || old.day === startDay) return
+    const width = wrap.current?.querySelector('.day-cell')?.clientWidth || 120
+    motion.current?.settle(Math.min(32, width * 0.3) * (startDay > old.day ? 1 : -1))
+  }, [startDay, options.mode, wrap])
   const focus = useRef<{ hours: number; y: number } | null>(null)
   useLayoutEffect(() => {
     current.current = options
@@ -68,12 +97,91 @@ export function useGridGestures(
   useLayoutEffect(() => {
     const el = wrap.current
     if (!el) return
-    const swipe = swipeTracker()
+    const slide = periodMotion(el, reduceMotion)
+    motion.current = slide
+    const tracker = () => swipeTracker((x) => slide.follow(x, true))
+    let swipe = tracker()
+    let touch:
+      | {
+          id: number
+          x: number
+          y: number
+          time: number
+          startTop: number
+          pan: boolean
+          axis?: 'x' | 'y'
+        }
+      | undefined
+    let skipTap = false
     let pinch = 0
     let lastWheel = -Infinity,
       raw = 0
     const busy = () =>
-      !!el.querySelector('.ghost,.all-ghost') || !!document.querySelector('.multi-rect,dialog[open]')
+      document.body.classList.contains('dragging') ||
+      !!el.querySelector('.ghost,.all-ghost,.all-day-handle[data-resizing]') ||
+      !!document.querySelector('.multi-rect,dialog[open],.tools-menu')
+    function reset() {
+      touch = undefined
+      swipe = tracker()
+      slide.stop()
+    }
+    function down(e: PointerEvent) {
+      skipTap = false
+      if (e.pointerType !== 'touch' || !e.isPrimary || pinch || busy()) {
+        reset()
+        return
+      }
+      const node = e.target as Element
+      if (node.closest('.handle,.all-day-handle,.selecting')) return
+      slide.stop()
+      touch = {
+        id: e.pointerId,
+        x: e.clientX,
+        y: e.clientY,
+        time: e.timeStamp,
+        startTop: el!.scrollTop,
+        pan: !!node.closest('.event,.block-name'),
+      }
+    }
+    function move(e: PointerEvent) {
+      if (!touch || e.pointerId !== touch.id) return
+      const x = e.clientX - touch.x
+      const y = e.clientY - touch.y
+      if (!touch.axis) {
+        if (Math.hypot(x, y) < 6) return
+        // A held card belongs to the event drag handler.
+        if (e.timeStamp - touch.time >= 350 || busy()) {
+          reset()
+          return
+        }
+        touch.axis = Math.abs(x) > Math.abs(y) * 1.15 ? 'x' : 'y'
+      }
+      if (touch.axis === 'x') {
+        if (swipeNavigation) slide.follow(x)
+      }
+      // Cards suppress native pan to support long-press dragging.
+      else if (touch.pan) el!.scrollTop = touch.startTop - y
+    }
+    function up(e: PointerEvent) {
+      if (!touch || e.pointerId !== touch.id) return
+      const { x, axis } = touch
+      touch = undefined
+      if (!axis) return
+      skipTap = true
+      const distance = x - e.clientX
+      if (swipeNavigation && axis === 'x' && Math.abs(distance) >= 42 && !busy())
+        current.current.navigate(Math.sign(distance))
+      else slide.settle()
+    }
+    function preventTap(e: MouseEvent) {
+      if (!skipTap || !e.detail) return
+      skipTap = false
+      e.preventDefault()
+      e.stopImmediatePropagation()
+    }
+    function escape(e: KeyboardEvent) {
+      if (e.key === 'Escape') reset()
+    }
     function adjust(value: number, y?: number) {
       const size = nearestZoom(value)
       const opts = current.current
@@ -87,11 +195,17 @@ export function useGridGestures(
       opts.changeZoom(size)
     }
     function wheel(event: WheelEvent) {
-      if (!el || !el.clientHeight || busy()) return
+      if (!el || touch) return
+      if (!event.metaKey && !event.ctrlKey && Math.abs(event.deltaX) <= Math.abs(event.deltaY)) {
+        if (event.deltaY) swipe(0, event.timeStamp)
+        return
+      }
+      if (!el.clientHeight || busy()) return
       if (event.metaKey || event.ctrlKey) {
         if (month || !event.deltaY) return
         event.preventDefault()
         if (pinch) return
+        reset()
         const base = event.timeStamp - lastWheel < 180 ? raw : current.current.zoom
         const pixels =
           event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? el.clientHeight : 1)
@@ -104,12 +218,7 @@ export function useGridGestures(
         adjust(raw, event.clientY)
         return
       }
-      if (
-        pinch ||
-        el.scrollWidth > el.clientWidth + 3 ||
-        Math.abs(event.deltaX) <= Math.abs(event.deltaY)
-      )
-        return
+      if (!swipeNavigation || pinch || el.scrollWidth > el.clientWidth + 3) return
       event.preventDefault()
       const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? el.clientWidth : 1
       const direction = swipe(event.deltaX * unit, event.timeStamp)
@@ -118,6 +227,7 @@ export function useGridGestures(
     function start(event: Event) {
       if (month || busy()) return
       event.preventDefault()
+      reset()
       pinch = current.current.zoom
       lastWheel = -Infinity
     }
@@ -133,15 +243,31 @@ export function useGridGestures(
       pinch = 0
     }
     const passive = { passive: false }
+    el.addEventListener('pointerdown', down, true)
+    el.addEventListener('pointermove', move)
+    el.addEventListener('pointerup', up)
+    el.addEventListener('pointercancel', reset)
+    el.addEventListener('click', preventTap, true)
+    window.addEventListener('blur', reset)
+    window.addEventListener('keydown', escape)
     el.addEventListener('wheel', wheel, passive)
     el.addEventListener('gesturestart', start, passive)
     el.addEventListener('gesturechange', change, passive)
     el.addEventListener('gestureend', end, passive)
     return () => {
+      motion.current = null
+      slide.dispose()
+      el.removeEventListener('pointerdown', down, true)
+      el.removeEventListener('pointermove', move)
+      el.removeEventListener('pointerup', up)
+      el.removeEventListener('pointercancel', reset)
+      el.removeEventListener('click', preventTap, true)
+      window.removeEventListener('blur', reset)
+      window.removeEventListener('keydown', escape)
       el.removeEventListener('wheel', wheel)
       el.removeEventListener('gesturestart', start)
       el.removeEventListener('gesturechange', change)
       el.removeEventListener('gestureend', end)
     }
-  }, [wrap, month])
+  }, [wrap, month, swipeNavigation, reduceMotion])
 }

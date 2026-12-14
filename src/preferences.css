@@ -229,6 +229,31 @@ dialog:has(> .pref-shell) > .dialog-head .icon:hover {
 .pref-copy label {
   cursor: pointer;
 }
+.pref-dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  margin-right: 8px;
+  box-shadow: 0 0 0 1px #ffffff38;
+}
+.pref-sidebar-section .pref-group > p {
+  margin-bottom: 6px;
+}
+@media (min-width: 860px) {
+  .pref-sidebar-section .pref-group {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 36px;
+  }
+  .pref-sidebar-section .pref-group > :is(h4, p) {
+    grid-column: 1 / -1;
+  }
+  .pref-sidebar-section .pref-switch {
+    padding-block: 4px;
+    min-height: 39px;
+  }
+}
 .pref-control {
   display: flex;
   justify-content: flex-end;

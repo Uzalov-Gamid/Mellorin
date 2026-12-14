@@ -273,6 +273,7 @@ test('compact Russian settings fit without horizontal scrolling and preserve val
     'tasks',
     'planning',
     'reminders',
+    'sidebar',
     'lists',
     'data',
     'shortcuts',

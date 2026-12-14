@@ -653,10 +653,14 @@
 .card-meta .card-priority.p3 {
   color: var(--ink);
 }
+.list-card.finished:not(.marked),
+.time-row.finished:not(.marked),
+.time-unscheduled .finished {
+  opacity: var(--completed-opacity);
+}
 .list-card.finished .card-line,
 .time-row.finished .time-name,
 .time-unscheduled .finished {
-  color: var(--muted);
   text-decoration: line-through;
 }
 .list-scroll.board {

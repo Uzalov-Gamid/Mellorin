@@ -129,3 +129,82 @@ test('remaining time starts at eight or now, excludes expired days and counts ov
   await btn(p, 'Previous period').click()
   await expect(labels).toHaveText(['', '', '', '', '', '', ''])
 })
+
+test('a partial swipe previews the direction, cancels cleanly and respects reduced motion', async ({
+  page,
+}) => {
+  await btn(page, 'Hide hint').click()
+  const wrap = grid(page)
+  const pan = (deltaX: number, deltaY = 0) =>
+    wrap.evaluate(
+      (el, [x, y]) => {
+        const wheel = new WheelEvent('wheel', { deltaX: x, deltaY: y, bubbles: true, cancelable: true })
+        el.dispatchEvent(wheel)
+        return { consumed: wheel.defaultPrevented, offset: el.style.getPropertyValue('--period-offset') }
+      },
+      [deltaX, deltaY],
+    )
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  const start = await wrap.evaluate((el) => el.scrollTop)
+  const preview = await pan(24)
+  expect(preview.consumed).toBeTruthy()
+  expect(parseFloat(preview.offset)).toBeLessThan(0)
+  await page.keyboard.press('Escape')
+  expect(await wrap.evaluate((el) => el.style.getPropertyValue('--period-offset'))).toBe('')
+  expect((await pan(10, 48)).consumed).toBeFalsy()
+  await expect(day(page, 15)).toHaveCount(1)
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  expect((await pan(37)).offset).toBe('')
+  await pan(60)
+  await expect(day(page, 22)).toHaveCount(1)
+  expect(await day(page, 22).evaluate((el) => el.getAnimations().length)).toBe(0)
+  expect(await wrap.evaluate((el) => el.scrollTop)).toBe(start)
+})
+
+test('touch swipes over completed tasks preserve the task, vertical position and viewport', async ({
+  page,
+}) => {
+  await btn(page, 'Try an example week').click()
+  await page.keyboard.press('3')
+  const wrap = grid(page)
+  const card = page.locator('.event').filter({ hasText: 'Write project brief' })
+  await card.locator('.tick').click()
+  await expect(card).toHaveClass(/completed/)
+  const scroll = await wrap.evaluate((el) => el.scrollTop)
+  const swipe = (dx: number, action = 'pointerup') =>
+    card.locator('.event-body').evaluate(
+      (node, { dx, action }) => {
+        const rect = node.getBoundingClientRect()
+        for (const [type, x] of [
+          ['pointerdown', 0],
+          ['pointermove', dx],
+          [action, dx],
+        ] as const) {
+          node.dispatchEvent(
+            new PointerEvent(type, {
+              pointerType: 'touch',
+              pointerId: 6,
+              isPrimary: true,
+              button: 0,
+              clientX: rect.left + rect.width / 2 + x,
+              clientY: rect.top + rect.height / 2,
+              bubbles: true,
+              cancelable: true,
+            }),
+          )
+        }
+      },
+      { dx, action },
+    )
+  await swipe(-72, 'pointercancel')
+  await expect(wrap.locator('.day-cell').first()).toHaveAttribute('data-day', '2030-04-15')
+  await swipe(-72)
+  await expect(wrap.locator('.day-cell').first()).toHaveAttribute('data-day', '2030-04-16')
+  await swipe(72)
+  await expect(wrap.locator('.day-cell').first()).toHaveAttribute('data-day', '2030-04-15')
+  await expect(card).toHaveClass(/completed/)
+  await expect(card.locator('.event-body')).toHaveAccessibleName('Write project brief · 10:15–11:45')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.locator('.ghost')).toHaveCount(0)
+  expect(await wrap.evaluate((el) => el.scrollTop)).toBe(scroll)
+})

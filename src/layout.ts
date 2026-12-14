@@ -324,8 +324,11 @@ export function nestingStyle(nesting: Nesting | undefined, scale: number, inset:
     '--caption-width': width * 100 + '%',
     '--caption-padding': height >= 38 ? '6px' : Math.max(0, (height - 16) / 2) + 'px',
     '--caption-time': height >= 38 ? 'block' : 'none',
-    '--resize-start': top < 6 ? cardPitch + 2 + 'px' : '0px',
-    '--resize-end': full - top - height < 6 ? cardPitch + 2 + 'px' : '0px',
+    // A nested event owns the part of its host edge which it actually covers.
+    '--resize-start': top < 7 ? '31px' : '0px',
+    '--resize-end': top + 31 > full ? '31px' : '0px',
+    '--reserve-start': nesting.shared ? '48%' : top < 7 ? '0%' : '85%',
+    '--reserve-end': nesting.shared ? '48%' : full - top - height < 7 ? '0%' : '85%',
     '--host-height': full + 'px',
     '--host-width': 100 / width + '%',
   }

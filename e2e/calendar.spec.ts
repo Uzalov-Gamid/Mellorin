@@ -1,5 +1,5 @@
 import { test, expect, type Page, type Locator } from '@playwright/test'
-import { choose } from './choose'
+import { arrangeTasks, choose } from './choose'
 import { TIME_BLOCKS_ENABLED } from '../src/features'
 import { readFile } from 'node:fs/promises'
 
@@ -112,7 +112,7 @@ test('the example is editable, layered and isolated from real data', async ({ pa
   await expect(p.locator('.event')).toHaveCount(0)
 })
 test('a task without a date can be scheduled, completed and found again', async ({ page: p }) => {
-  await button(p, 'Toggle tasks').click()
+  await arrangeTasks(p)
   await field(p, 'Quick add').fill('Catch the train')
   await p.keyboard.press('Enter')
   await p.locator('.row-body').click()

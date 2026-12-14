@@ -32,8 +32,29 @@ export type ListOptions = {
 }
 export type Section = { id: string; title: string }
 export type Area = 'calendar' | 'lists' | 'countdowns' | 'focus' | 'planner'
-export type Smart =
-  'all' | 'today' | 'tomorrow' | 'week' | 'undated' | 'overdue' | 'completed' | 'abandoned'
+export const smartViews = [
+  'all',
+  'today',
+  'tomorrow',
+  'week',
+  'undated',
+  'overdue',
+  'completed',
+  'abandoned',
+] as const
+export type Smart = (typeof smartViews)[number]
+export const sidebarItems = [
+  ...smartViews,
+  'planner',
+  'countdowns',
+  'focus',
+  'sources',
+  'search',
+  'tags',
+  'counts',
+  'miniCalendar',
+] as const
+export type SidebarItem = (typeof sidebarItems)[number]
 export type List = {
   color?: string
   id: string
@@ -137,11 +158,16 @@ export type Prefs = {
   hourFormat?: '12' | '24'
   weekStartsOn?: 0 | 1 | 6
   showWeekends?: boolean
+  swipeNavigation?: boolean
+  reduceMotion?: boolean
+  dimCompleted?: boolean
   mode: Mode
   count: number
   zoom: number
   allDayHeight?: number
   sidebarWidth?: number
+  hiddenSidebarItems?: SidebarItem[]
+  hiddenSidebarLists?: string[]
   savedTags?: string[]
   savedFolders?: string[]
   selectedTag?: string

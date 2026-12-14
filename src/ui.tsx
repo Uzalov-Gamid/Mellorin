@@ -9,6 +9,7 @@ import {
 } from 'react'
 import { X, Check, CalendarDays, Clock3, FileText } from 'lucide-react'
 import { macWindow } from './windowChrome'
+import { dateLabel } from './dateLabels'
 import { listColor } from './colors'
 import {
   type Prefs,
@@ -17,7 +18,6 @@ import {
   type Occurrence,
   type Day,
   type List,
-  asDate,
   today,
   sumDays,
 } from './model'
@@ -29,8 +29,7 @@ export function useText() {
   const ru = useContext(Language)
   const t = (en: string, r: string) => (ru ? r : en)
   const lang = ru ? 'ru-RU' : 'en-GB'
-  const format = (day: Day, opts: Intl.DateTimeFormatOptions) =>
-    asDate(day).toLocaleDateString(lang, opts)
+  const format = (day: Day, opts: Intl.DateTimeFormatOptions) => dateLabel(day, lang, opts)
   const when = (date: Day | null) =>
     date === null
       ? t('Unscheduled', 'Без даты')

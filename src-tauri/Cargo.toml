@@ -1,6 +1,6 @@
 [package]
 name = "mellorin-calendar"
-version = "1.0.0-alpha.10"
+version = "1.0.0-alpha.11"
 description = "Mellorin local calendar"
 edition = "2021"
 license-file = "../LICENSE"

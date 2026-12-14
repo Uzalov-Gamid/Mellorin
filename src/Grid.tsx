@@ -54,6 +54,7 @@ import {
   previewSelection,
   ghostOf,
   conflictMinutes,
+  resizeMinute,
   type Ribbon as Ghost,
 } from './drag'
 import { CountdownLine } from './deskDates'
@@ -305,7 +306,7 @@ export default function Grid(props: Props) {
       }
     }
   }, [isMonth, goNow, visible])
-  useGridGestures(wrap, props, isMonth)
+  useGridGestures(wrap, props, prefs)
   // When a person saves an off-screen entry, make its day and start time
   // visible once. An ordinary edit or period change should keep the viewport.
   useLayoutEffect(() => {
@@ -361,7 +362,11 @@ export default function Grid(props: Props) {
       props.selection.size > 1 &&
       props.selection.has(s.occ.key)
     let ticker = 0
-    let armed = e.pointerType !== 'touch',
+    // Edges are dedicated resize targets, including on touch. Only a card
+    // body needs a long press to distinguish a drag from a scroll or swipe.
+    const handle = edge ? e.currentTarget : null
+    if (e.nativeEvent.isTrusted) handle?.setPointerCapture(e.pointerId)
+    let armed = !!edge || e.pointerType !== 'touch',
       moved = false,
       stopped = false
     const longPress = window.setTimeout(() => {
@@ -376,7 +381,8 @@ export default function Grid(props: Props) {
       document.removeEventListener('pointercancel', reset)
       window.removeEventListener('blur', reset)
       document.removeEventListener('keydown', escape, true)
-      document.body.classList.remove('dragging')
+      document.body.classList.remove('dragging', 'resizing-time')
+      if (handle?.hasPointerCapture(e.pointerId)) handle.releasePointerCapture(e.pointerId)
       setGhost(null)
     }
     function escape(ev: KeyboardEvent) {
@@ -388,14 +394,17 @@ export default function Grid(props: Props) {
     }
     function motion(ev: PointerEvent) {
       if (stopped || ev.pointerId !== e.pointerId) return
-      if (!moved && Math.hypot(ev.clientX - originX, ev.clientY - originY) < 5) return
+      if (!moved && Math.hypot(ev.clientX - originX, ev.clientY - originY) < (edge ? 3 : 5)) return
       if (!armed) {
         reset()
         return
       }
       if (ev.cancelable) ev.preventDefault()
-      moved = true
-      document.body.classList.add('dragging')
+      if (!moved) {
+        moved = true
+        document.body.classList.add('dragging')
+        if (edge) document.body.classList.add('resizing-time')
+      }
       cancelAnimationFrame(ticker)
       const allDay =
         s &&
@@ -403,6 +412,7 @@ export default function Grid(props: Props) {
         !group &&
         document.elementFromPoint(ev.clientX, ev.clientY)?.closest<HTMLElement>('.all-cell')?.dataset.day
       if (allDay) {
+        if (last.current?.allDay && allDay === last.current.date) return
         const result = { date: allDay, start: 0, end: length, title, mark: marker, key, allDay: true }
         last.current = result
         setGhost(result)
@@ -441,9 +451,9 @@ export default function Grid(props: Props) {
         a = Math.min(next, pick)
         b = Math.max(pick, next, a + 15)
       } else if (edge === 'end') {
-        b = clamp(quarter(start + length + delta), start + Math.min(15, length || 15), 1440)
+        b = clamp(resizeMinute(start + length, delta, scale), start + Math.min(15, length || 15), 1440)
       } else if (edge === 'start') {
-        a = clamp(quarter(start + delta), 0, Math.min(1425, b - Math.min(15, length)))
+        a = clamp(resizeMinute(start, delta, scale), 0, Math.min(1425, b - Math.min(15, length)))
       } else {
         const raw = start + delta
         const candidate =
@@ -455,6 +465,10 @@ export default function Grid(props: Props) {
         a = steady(raw, candidate, last.current?.allDay ? undefined : last.current?.start, scale)
         b = a + length
       }
+      // The pointer usually produces many reports within one snap interval.
+      // Keep autoscroll running but spare React identical projections.
+      const prior = last.current
+      if (prior && !prior.allDay && prior.date === target && prior.start === a && prior.end === b) return
       const result: Ghost = {
         date: target,
         start: a,
@@ -479,7 +493,7 @@ export default function Grid(props: Props) {
     function finish(ev: PointerEvent) {
       if (ev.pointerId !== e.pointerId || stopped) return
       // A quick release or auto-scroll can move the drop point since the last pointermove.
-      if (moved || Math.hypot(ev.clientX - originX, ev.clientY - originY) > 5) motion(ev)
+      if (moved || Math.hypot(ev.clientX - originX, ev.clientY - originY) >= (edge ? 3 : 5)) motion(ev)
       if (stopped) return
       reset()
       if (!moved || !last.current) {

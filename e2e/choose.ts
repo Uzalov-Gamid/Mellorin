@@ -1,4 +1,4 @@
-import { expect, type Locator } from '@playwright/test'
+import { expect, type Locator, type Page } from '@playwright/test'
 
 // The popup is in the top layer and may be outside the trigger's dialog.
 // Follow aria-controls rather than whichever listbox happens to be visible.
@@ -31,4 +31,9 @@ export async function inspectChoices(control: Locator, inspect: (popup: Locator)
   await control.page().keyboard.press('Escape')
   await expect(popup).toBeHidden()
   await expect(control).toHaveAttribute('aria-expanded', 'false')
+}
+
+export async function arrangeTasks(page: Page) {
+  await page.getByRole('button', { name: 'More options', exact: true }).click()
+  await page.locator('.pop.options').getByRole('button', { name: 'Arrange tasks', exact: true }).click()
 }

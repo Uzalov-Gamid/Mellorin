@@ -1,0 +1,14 @@
+.layer-picker .pop > button {
+  text-align: left;
+  gap: 7px;
+}
+.layer-picker .pop .ellipsis {
+  flex: 1;
+}
+.layer-picker .pop kbd {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+.layer-picker .pop .picked svg {
+  color: var(--accent);
+}

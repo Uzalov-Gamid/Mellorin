@@ -12,14 +12,24 @@ import {
   Keyboard,
   Layers,
   ListChecks,
+  PanelLeft,
   Search,
   Settings2,
   SquareCheck,
   X,
   type LucideIcon,
 } from 'lucide-react'
-import { clock, HOUR_LEVELS, type Arrangement, type List, type Prefs, type Snapshot } from './model'
-import { searchKey } from './lists'
+import {
+  clock,
+  HOUR_LEVELS,
+  type Arrangement,
+  type List,
+  type Prefs,
+  type SidebarItem,
+  type Snapshot,
+} from './model'
+import { searchKey, smartLabels, smartViews } from './lists'
+import { sidebarTools, updateHidden } from './sidebar'
 import { native } from './storage'
 import { IconButton, MarkSample, Sheet, useText } from './ui'
 import './preferences.css'
@@ -31,12 +41,21 @@ type Item = {
   title: Label
   help?: Label
   aliases?: string
+  color?: string
   kind?: 'switch' | 'action' | 'command' | 'value' | 'entry' | 'layer'
   control: ReactNode
 }
 type Group = { title: Label; items: Item[]; help?: Label }
 export type PreferenceSection =
-  'general' | 'calendar' | 'tasks' | 'planning' | 'reminders' | 'lists' | 'data' | 'shortcuts'
+  | 'general'
+  | 'calendar'
+  | 'tasks'
+  | 'planning'
+  | 'reminders'
+  | 'sidebar'
+  | 'lists'
+  | 'data'
+  | 'shortcuts'
 type Section = { id: PreferenceSection; title: Label; icon: LucideIcon; groups: Group[] }
 type Props = {
   data: Snapshot
@@ -100,7 +119,12 @@ function PreferenceRow({ item }: { item: Item }) {
         {kind === 'command' || kind === 'value' || kind === 'action' || kind === 'entry' ? (
           <span>{label}</span>
         ) : (
-          <label htmlFor={'setting-' + key}>{label}</label>
+          <label htmlFor={'setting-' + key}>
+            {item.color && (
+              <span className="pref-dot" style={{ backgroundColor: item.color }} aria-hidden="true" />
+            )}
+            {label}
+          </label>
         )}
         {help && <p id={'tip-' + key}>{t(...help)}</p>}
       </div>
@@ -230,6 +254,7 @@ export function Preferences({
     update: (value: boolean) => void,
     help?: Label,
     aliases?: string,
+    accessibleName = t(...title),
   ): Item {
     return {
       key,
@@ -240,7 +265,7 @@ export function Preferences({
       control: (
         <span className="pref-toggle">
           <input
-            {...inputProps(key, t(...title), help)}
+            {...inputProps(key, accessibleName, help)}
             role="switch"
             type="checkbox"
             checked={checked}
@@ -249,6 +274,32 @@ export function Preferences({
           <span aria-hidden="true" />
         </span>
       ),
+    }
+  }
+
+  const sidebarAliases = 'sidebar show hide visible боковая панель на панели показать скрыть видимость'
+  function sidebarToggle(id: SidebarItem, title: Label) {
+    return toggle(
+      'navigation-' + id,
+      title,
+      !prefs.hiddenSidebarItems?.includes(id),
+      (show) => change({ hiddenSidebarItems: updateHidden(prefs.hiddenSidebarItems, id, show) }),
+      undefined,
+      sidebarAliases,
+    )
+  }
+  function sidebarList(list: List): Item {
+    return {
+      ...toggle(
+        'navigation-list-' + list.id,
+        same(list.title),
+        !prefs.hiddenSidebarLists?.includes(list.id),
+        (show) => change({ hiddenSidebarLists: updateHidden(prefs.hiddenSidebarLists, list.id, show) }),
+        list.folder ? same(list.folder) : undefined,
+        sidebarAliases + ' list список списки',
+        t('Show list · ', 'Показывать список · ') + list.title,
+      ),
+      color: listColor(list),
     }
   }
 
@@ -518,6 +569,33 @@ export function Preferences({
           ],
         },
         {
+          title: ['Gestures and motion', 'Жесты и анимация'],
+          items: [
+            toggle(
+              'swipe-navigation',
+              ['Swipe to change dates', 'Перелистывать даты свайпом'],
+              prefs.swipeNavigation !== false,
+              (swipeNavigation) => change({ swipeNavigation }),
+              [
+                'Swipe left or right on the trackpad or touch screen.',
+                'Смахните влево или вправо на трекпаде или сенсорном экране.',
+              ],
+              'gestures touch trackpad scroll жесты прокрутка листать дни недели',
+            ),
+            toggle(
+              'reduce-motion',
+              ['Reduce motion', 'Уменьшить движение'],
+              !!prefs.reduceMotion,
+              (reduceMotion) => change({ reduceMotion }),
+              [
+                'Turn off animations throughout Mellorin. Otherwise follow the system setting.',
+                'Отключить анимацию во всём приложении. По умолчанию действует настройка системы.',
+              ],
+              'animations transitions эффекты плавность переходы',
+            ),
+          ],
+        },
+        {
           title: ['All-day events', 'События на весь день'],
           items: [
             toggle(
@@ -627,6 +705,22 @@ export function Preferences({
                 </div>
               ),
             },
+          ],
+        },
+        {
+          title: ['Completion', 'Выполнение'],
+          items: [
+            toggle(
+              'dim-completed',
+              ['Dim completed tasks', 'Приглушать выполненные задачи'],
+              prefs.dimCompleted !== false,
+              (dimCompleted) => change({ dimCompleted }),
+              [
+                'In the calendar and lists. The check and strikethrough stay visible.',
+                'В календаре и списках. Галочка и зачёркивание останутся видны.',
+              ],
+              'opacity transparency fade check прозрачность галочка завершение цвет',
+            ),
           ],
         },
         {
@@ -789,6 +883,45 @@ export function Preferences({
       ],
     },
     {
+      id: 'sidebar',
+      title: ['Sidebar', 'Боковая панель'],
+      icon: PanelLeft,
+      groups: [
+        {
+          title: ['Smart lists', 'Умные списки'],
+          help: [
+            'Choose which shortcuts to show in the sidebar and the icon bar.',
+            'Выберите разделы для боковой панели и меню слева.',
+          ],
+          items: smartViews.map((id) => sidebarToggle(id, smartLabels[id])),
+        },
+        {
+          title: ['Lists', 'Списки'],
+          help: [
+            'Hidden lists still appear in search and in the task editor. Calendar visibility stays the same.',
+            'Скрытые списки останутся в поиске и редакторе задач. Видимость в календаре не изменится.',
+          ],
+          items: active.map(sidebarList),
+        },
+        {
+          title: ['Tools', 'Инструменты'],
+          items: [
+            ...sidebarTools.map(({ id, title }) => sidebarToggle(id, title)),
+            sidebarToggle('sources', ['Connect a source', 'Подключить источник']),
+            sidebarToggle('search', ['Search everywhere', 'Поиск по приложению']),
+          ],
+        },
+        {
+          title: ['Display', 'Отображение'],
+          items: [
+            sidebarToggle('miniCalendar', ['Mini calendar', 'Мини-календарь']),
+            sidebarToggle('counts', ['Task counts', 'Счётчики задач']),
+            sidebarToggle('tags', ['Tags', 'Метки']),
+          ],
+        },
+      ],
+    },
+    {
       id: 'lists',
       title: ['Lists & layers', 'Списки и слои'],
       icon: Layers,
@@ -899,6 +1032,15 @@ export function Preferences({
             command('zoom-in', ['Zoom in', 'Увеличить масштаб'], [modifier, '+']),
             command('zoom-out', ['Zoom out', 'Уменьшить масштаб'], [modifier, '−']),
             command('reset', ['Reset zoom', 'Сбросить масштаб'], [modifier, '0']),
+          ],
+        },
+        {
+          title: ['Active calendar layer', 'Активный слой календаря'],
+          items: [
+            command('show-all-layers', ['All layers', 'Все слои'], ['Shift', '0']),
+            ...cleanNames.map((name, i) =>
+              command('show-layer-' + i, same(name || prefs.names[i]), ['Shift', String(i + 1)]),
+            ),
           ],
         },
       ],
@@ -1056,7 +1198,10 @@ export function Preferences({
             tabIndex={0}
           >
             {results.map(({ id, title, groups }) => (
-              <div key={id} className="pref-section">
+              <div
+                key={id}
+                className={id === 'sidebar' ? 'pref-section pref-sidebar-section' : 'pref-section'}
+              >
                 {text && (
                   <button className="pref-result-link" type="button" onClick={() => navigate(id)}>
                     {t(...title)}
@@ -1105,6 +1250,15 @@ export function Preferences({
               <button type="button" className="pref-secondary" onClick={applyNames}>
                 <Check aria-hidden="true" />
                 {t('Apply names', 'Сохранить названия')}
+              </button>
+            ) : selected === 'sidebar' && !text ? (
+              <button
+                type="button"
+                className="pref-secondary"
+                disabled={!prefs.hiddenSidebarItems?.length && !prefs.hiddenSidebarLists?.length}
+                onClick={() => change({ hiddenSidebarItems: undefined, hiddenSidebarLists: undefined })}
+              >
+                {t('Show all', 'Показать всё')}
               </button>
             ) : (
               <span className="pref-status">

@@ -6,15 +6,10 @@ import {
   PanelLeft,
   Search,
   SlidersHorizontal,
-  CirclePlus,
   Eye,
   EyeOff,
   ListTodo,
   ChevronDown,
-  PanelRight,
-  Timer,
-  CalendarHeart,
-  CalendarRange,
   ChevronLeft,
   ChevronRight,
   Ellipsis,
@@ -30,13 +25,15 @@ import {
   type Smart,
   type Area,
   type Prefs,
+  type SidebarItem,
   today,
   monthAt,
   weekStart,
   newTask,
   range,
 } from './model'
-import { groupedLists, navigationCounts, searchKey, smartLabels, smartViews } from './lists'
+import { navigationCounts, searchKey, smartLabels, smartViews } from './lists'
+import { sidebarFolders, sidebarTools } from './sidebar'
 
 import { IconButton, useText, capital } from './ui'
 import { useDateNavigation } from './dateNavigation'
@@ -59,7 +56,6 @@ export function Sidebar({
   editList,
   showList,
   navigate,
-  arrange,
   change,
   moveList,
   running,
@@ -77,7 +73,6 @@ export function Sidebar({
   editList: (l?: List) => void
   showList: (l: List) => void
   navigate: (area: Area, list?: string, smart?: Smart, folder?: string, tag?: string) => void
-  arrange: (l?: List) => void
   change: (p: Partial<Prefs>) => void
   moveList: (id: string, before: string) => void
   running: React.ReactNode
@@ -114,6 +109,9 @@ export function Sidebar({
     setMonth(monthAt(month, offset))
   }
   const prefs = data.settings[0]
+  const shown = (id: SidebarItem) => !prefs.hiddenSidebarItems?.includes(id)
+  const tools = sidebarTools.filter(({ id }) => shown(id))
+  const [toolsOpen, setToolsOpen] = useState(false)
   const current = prefs.area || 'calendar'
   const inLists = current === 'lists'
   const activeList = inLists ? prefs.selectedList : ''
@@ -136,10 +134,7 @@ export function Sidebar({
     () => (railOnly ? new Map<string, never[]>() : previewRows(data, day, expanded, query, undated)),
     [railOnly, data.tasks, data.lists, day, expanded, query, undated],
   )
-  const folders = groupedLists(
-    activeFilter ? data.lists.filter((l) => rows.has(l.id)) : data.lists,
-    activeFilter ? [] : prefs.savedFolders,
-  )
+  const folders = sidebarFolders(data.lists, prefs, activeFilter ? rows : undefined)
   useEffect(() => {
     if (filtering && !railOnly) filterInput.current?.focus()
   }, [filtering, railOnly])
@@ -184,13 +179,15 @@ export function Sidebar({
       >
         <SlidersHorizontal />
       </button>
-      <IconButton
-        tabIndex={0}
-        label={t('Create task from sidebar', 'Создать задачу из панели')}
-        onClick={() => actions.quickCreate()}
-      >
-        <Plus />
-      </IconButton>
+      {mobile && (
+        <IconButton
+          tabIndex={0}
+          label={t('Create task from sidebar', 'Создать задачу из панели')}
+          onClick={() => actions.quickCreate()}
+        >
+          <Plus />
+        </IconButton>
+      )}
     </div>
   )
   const folded = new Set(activeFilter ? filterFolders : prefs.collapsed || [])
@@ -218,6 +215,7 @@ export function Sidebar({
     setPreview(undefined)
   }
   function count(n?: number) {
+    if (!shown('counts')) return null
     return (
       <small className="list-count" aria-hidden>
         {n || 0}
@@ -225,6 +223,7 @@ export function Sidebar({
     )
   }
   function describe(n?: number) {
+    if (!shown('counts')) return undefined
     return t('Entries: ', 'Записей: ') + (n || 0)
   }
   function drawList(l: List) {
@@ -241,6 +240,11 @@ export function Sidebar({
           className={
             'cal-list' + (activeList === l.id ? ' selected' : '') + (l.hidden ? ' muted-list' : '')
           }
+          onContextMenu={(e) => {
+            e.preventDefault()
+            e.currentTarget.querySelector<HTMLButtonElement>('.sidebar-edit-list')?.focus()
+            editList(l)
+          }}
           onDragOver={(e) => {
             if (e.dataTransfer.types.includes('application/x-mellorin-list')) e.preventDefault()
           }}
@@ -297,7 +301,13 @@ export function Sidebar({
           >
             {l.hidden ? <EyeOff /> : <Eye />}
           </IconButton>
-          <IconButton tabIndex={0} label={t('Edit ', 'Изменить ') + l.title} onClick={() => editList(l)}>
+          <IconButton
+            className="sidebar-edit-list"
+            tabIndex={0}
+            label={t('Edit ', 'Изменить ') + l.title}
+            aria-haspopup="dialog"
+            onClick={() => editList(l)}
+          >
             <Ellipsis />
           </IconButton>
           <IconButton
@@ -337,7 +347,7 @@ export function Sidebar({
       </div>
     )
   }
-  const miniCalendar = !activeFilter && current === 'calendar' && (
+  const miniCalendar = shown('miniCalendar') && !activeFilter && current === 'calendar' && (
     <div className="mini-calendar">
       <div className="mini-caption">
         <IconButton
@@ -403,12 +413,7 @@ export function Sidebar({
       </div>
     </div>
   )
-  const addList = !activeFilter && (
-    <button type="button" tabIndex={0} className="side-btn add-sidebar-list" onClick={() => editList()}>
-      <CirclePlus />
-      {t('Add list', 'Добавить список')}
-    </button>
-  )
+  const addLabel = t('Add list', 'Добавить список')
   const taskDrag = {
     onDragEnter: (e: React.DragEvent) => {
       if (e.dataTransfer.types.includes('application/x-mellorin')) {
@@ -431,52 +436,31 @@ export function Sidebar({
         <CalendarDays />
         {t('Calendar', 'Календарь')}
       </button>
-      <button
-        tabIndex={0}
-        className={
-          'side-btn ' +
-          (inLists &&
-          !activeList &&
-          !activeFolder &&
-          !activeTag &&
-          (!prefs.smart || prefs.smart === 'all')
-            ? 'selected'
-            : '')
-        }
-        onClick={() => navigate('lists', '', 'all')}
-        aria-description={describe(counts.smart.all)}
-      >
-        <ListTodo />
-        <span className="ellipsis">{t('All tasks', 'Все задачи')}</span>
-        {count(counts.smart.all)}
-      </button>
-      {inLists &&
-        smartViews.slice(1).map((smart) => (
-          <button
-            tabIndex={0}
-            key={smart}
-            className={
-              'side-btn smart-link ' +
-              (!activeList && !activeFolder && !activeTag && prefs.smart === smart ? 'selected' : '')
-            }
-            onClick={() => navigate('lists', '', smart)}
-            aria-description={describe(counts.smart[smart])}
-            title={t(...smartLabels[smart])}
-          >
-            <span className="ellipsis">{t(...smartLabels[smart])}</span>
-            {count(counts.smart[smart])}
-          </button>
-        ))}
-      {!inLists && (
-        <button
-          tabIndex={0}
-          className={'side-btn ' + (current === 'calendar' && prefs.drawer ? 'selected' : '')}
-          onClick={() => arrange()}
-        >
-          <PanelRight />
-          {t('Arrange tasks', 'Разобрать задачи')}
-        </button>
-      )}
+      {smartViews
+        .filter(
+          (smart) => shown(smart) && (smart === 'all' || inLists || (!shown('all') && !folders.length)),
+        )
+        .map((smart) => {
+          const selected =
+            inLists && !activeList && !activeFolder && !activeTag && (prefs.smart || 'all') === smart
+          return (
+            <button
+              tabIndex={0}
+              key={smart}
+              className={
+                'side-btn' + (smart === 'all' ? '' : ' smart-link') + (selected ? ' selected' : '')
+              }
+              aria-current={selected ? 'page' : undefined}
+              onClick={() => navigate('lists', '', smart)}
+              aria-description={describe(counts.smart[smart])}
+              title={t(...smartLabels[smart])}
+            >
+              {smart === 'all' && <ListTodo />}
+              <span className="ellipsis">{t(...smartLabels[smart])}</span>
+              {count(counts.smart[smart])}
+            </button>
+          )
+        })}
     </nav>
   )
   const menu = (
@@ -500,61 +484,58 @@ export function Sidebar({
         >
           <CalendarDays />
         </IconButton>
-        <IconButton
-          tabIndex={0}
-          label={t('Open all tasks', 'Открыть все задачи')}
-          aria-current={inLists ? 'page' : undefined}
-          onClick={() => navigate('lists', '', 'all')}
-        >
-          <ListTodo />
-        </IconButton>
-        <IconButton
-          tabIndex={0}
-          label={t('Open day planner', 'Открыть план дня')}
-          aria-current={current === 'planner' ? 'page' : undefined}
-          onClick={() => navigate('planner')}
-        >
-          <CalendarRange />
-        </IconButton>
-        <IconButton
-          tabIndex={0}
-          label={t('Open countdowns', 'Открыть отсчёты')}
-          aria-current={current === 'countdowns' ? 'page' : undefined}
-          onClick={() => navigate('countdowns')}
-        >
-          <CalendarHeart />
-        </IconButton>
-        <IconButton
-          tabIndex={0}
-          label={t('Open focus timer', 'Открыть таймер фокуса')}
-          aria-current={current === 'focus' ? 'page' : undefined}
-          onClick={() => navigate('focus')}
-        >
-          <Timer />
-        </IconButton>
-        <span className="rail-divider" />
-        <IconButton
-          tabIndex={0}
-          label={t('Search everywhere', 'Поиск по приложению')}
-          onClick={actions.find}
-        >
-          <Search />
-        </IconButton>
+        {shown('all') && (
+          <IconButton
+            tabIndex={0}
+            label={t('Open all tasks', 'Открыть все задачи')}
+            aria-current={inLists ? 'page' : undefined}
+            onClick={() => navigate('lists', '', 'all')}
+          >
+            <ListTodo />
+          </IconButton>
+        )}
+        {tools.map(({ id, open, icon: Icon }) => (
+          <IconButton
+            key={id}
+            tabIndex={0}
+            label={t(...open)}
+            aria-current={current === id ? 'page' : undefined}
+            onClick={() => navigate(id)}
+          >
+            <Icon />
+          </IconButton>
+        ))}
+        {shown('search') && (
+          <>
+            <span className="rail-divider" />
+            <IconButton
+              tabIndex={0}
+              label={t('Search everywhere', 'Поиск по приложению')}
+              onClick={actions.find}
+            >
+              <Search />
+            </IconButton>
+          </>
+        )}
         <span className="spacer" data-tauri-drag-region={windowDragRegion} />
-        <IconButton
-          tabIndex={0}
-          label={t('Manage data sources', 'Управление источниками')}
-          onClick={connections}
-        >
-          <Link2 />
-        </IconButton>
-        <IconButton
-          tabIndex={0}
-          label={t('Application preferences', 'Настройки приложения')}
-          onClick={settings}
-        >
-          <Settings2 />
-        </IconButton>
+        {railOnly && shown('sources') && (
+          <IconButton
+            tabIndex={0}
+            label={t('Manage data sources', 'Управление источниками')}
+            onClick={connections}
+          >
+            <Link2 />
+          </IconButton>
+        )}
+        {railOnly && (
+          <IconButton
+            tabIndex={0}
+            label={t('Application preferences', 'Настройки приложения')}
+            onClick={settings}
+          >
+            <Settings2 />
+          </IconButton>
+        )}
       </div>
     </nav>
   )
@@ -630,9 +611,25 @@ export function Sidebar({
           <div className="side-scroll">
             {mobile && miniCalendar}
             {mobile && mainNavigation}
-            <div className="section-title">{t('Lists', 'Списки')}</div>
+            <div className="section-title sidebar-lists-heading">
+              <span>{t('Lists', 'Списки')}</span>
+              <button
+                type="button"
+                tabIndex={0}
+                className="add-sidebar-list"
+                title={addLabel}
+                aria-label={addLabel}
+                aria-haspopup="dialog"
+                onClick={() => {
+                  if (filtering) hideFilter()
+                  editList()
+                }}
+              >
+                <Plus aria-hidden />
+                <span>{t('Add', 'Добавить')}</span>
+              </button>
+            </div>
             <div className="sidebar-lists">
-              {mobile && addList}
               {activeFilter && !folders.length && (
                 <p role="status" className="sidebar-empty">
                   {t('No matching lists or tasks', 'Списков и задач не найдено')}
@@ -679,10 +676,9 @@ export function Sidebar({
                   </section>
                 ),
               )}
-              {!mobile && addList}
             </div>
             {!mobile && mainNavigation}
-            {!activeFilter && inLists && visibleTags.length > 0 && (
+            {shown('tags') && !activeFilter && inLists && visibleTags.length > 0 && (
               <nav className="tag-nav" aria-label={t('Tags', 'Метки')}>
                 <div className="section-title">{t('Tags', 'Метки')}</div>
                 {visibleTags.map(([key, tag]) => (
@@ -705,33 +701,34 @@ export function Sidebar({
                 )}
               </nav>
             )}
-            {!activeFilter && (
+            {!activeFilter && tools.length > 0 && (
               <div className="sidebar-tools">
-                <div className="section-title">{t('Tools', 'Инструменты')}</div>
-                <button
-                  tabIndex={0}
-                  className={'side-btn ' + (current === 'planner' ? 'selected' : '')}
-                  onClick={() => navigate('planner')}
-                >
-                  <CalendarRange />
-                  {t('Day planner', 'План дня')}
-                </button>
-                <button
-                  tabIndex={0}
-                  className={'side-btn ' + (current === 'countdowns' ? 'selected' : '')}
-                  onClick={() => navigate('countdowns')}
-                >
-                  <CalendarHeart />
-                  {t('Countdown', 'Отсчёты')}
-                </button>
-                <button
-                  tabIndex={0}
-                  className={'side-btn ' + (current === 'focus' ? 'selected' : '')}
-                  onClick={() => navigate('focus')}
-                >
-                  <Timer />
-                  {t('Focus', 'Фокус')}
-                </button>
+                {mobile ? (
+                  <div className="section-title">{t('Tools', 'Инструменты')}</div>
+                ) : (
+                  <button
+                    type="button"
+                    className="section-title tools-toggle"
+                    aria-expanded={toolsOpen}
+                    onClick={() => setToolsOpen(!toolsOpen)}
+                  >
+                    {t('Tools', 'Инструменты')}
+                    {toolsOpen ? <ChevronDown /> : <ChevronRight />}
+                  </button>
+                )}
+                {(mobile || toolsOpen) &&
+                  tools.map(({ id, title, icon: Icon }) => (
+                    <button
+                      key={id}
+                      tabIndex={0}
+                      className={'side-btn ' + (current === id ? 'selected' : '')}
+                      aria-current={current === id ? 'page' : undefined}
+                      onClick={() => navigate(id)}
+                    >
+                      <Icon />
+                      {t(...title)}
+                    </button>
+                  ))}
               </div>
             )}
             {!mobile && miniCalendar}
@@ -739,10 +736,12 @@ export function Sidebar({
           {mobile && <div className="mobile-actions">{headerActions}</div>}
           <div className="side-footer">
             {running}
-            <button tabIndex={0} className="connect-link" onClick={connections}>
-              <Link2 />
-              <span className="ellipsis">{t('Connect a source', 'Подключить источник')}</span>
-            </button>
+            {shown('sources') && (
+              <button tabIndex={0} className="connect-link" onClick={connections}>
+                <Link2 />
+                <span className="ellipsis">{t('Connect a source', 'Подключить источник')}</span>
+              </button>
+            )}
             <button tabIndex={0} className="side-btn" onClick={settings}>
               <Settings2 />
               <span className="ellipsis">{t('Settings', 'Настройки')}</span>

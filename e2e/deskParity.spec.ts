@@ -36,6 +36,8 @@ async function task(p: Page, repeating = true) {
 }
 
 async function visit(p: Page, area = 'Day planner') {
+  const tools = button(p.locator('.sidebar'), 'Tools')
+  if ((await tools.getAttribute('aria-expanded')) === 'false') await tools.click()
   await button(p.locator('.sidebar'), area).click()
   await expect(header(p).locator('h1')).toHaveText(area)
 }

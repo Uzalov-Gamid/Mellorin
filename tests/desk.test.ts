@@ -167,6 +167,17 @@ describe('countdowns and dated markers', () => {
       days: 1,
       age: null,
     })
+    for (const [year, lastDay] of [
+      [2000, '29'],
+      [2031, '28'],
+      [2100, '28'],
+    ] as const) {
+      expect(eventDate({ ...birthday, date: '02-29' }, year + '-02-27')).toEqual({
+        on: year + '-02-' + lastDay,
+        days: Number(lastDay) - 27,
+        age: null,
+      })
+    }
     expect(eventDate(birthday, '2007-12-31')).toMatchObject({ on: '2008-02-29', age: 0 })
     for (const date of ['', '0000-01-01', '2027-02-29', '04-31', '00-01', '2-29', '2030-01-01\n'])
       expect(countdownSchema.safeParse({ ...birthday, date }).success).toBe(false)

@@ -202,3 +202,60 @@ test('consecutive quarter hours have independent completion buttons and keep exa
   await expect(sheet.getByLabel('Start', { exact: true })).toHaveValue('09:30')
   await expect(sheet.getByLabel('End', { exact: true })).toHaveValue('09:45')
 })
+
+test('resizes short cards and hosts from the middle of the bottom edge', async ({ page }) => {
+  await load(page, [
+    ['Host', 540, 180],
+    ['Break', 540, 10],
+    ['Coffee', 750, 15],
+  ])
+  for (const [name, expected] of [
+    ['Host', 'Host · 09:00–12:30'],
+    ['Coffee', 'Coffee · 12:30–13:15'],
+  ]) {
+    const card = event(page, name)
+    const box = (await card.boundingBox())!
+    const x = box.x + box.width / 2
+    const y = box.y + box.height - 4
+    await page.mouse.move(x, y)
+    await expect(card.locator('.lower:hover')).toHaveCount(1)
+    await page.mouse.down()
+    await page.mouse.move(x, y + 32, { steps: 5 })
+    await expect(page.locator('.ghost')).toHaveCount(1)
+    await page.mouse.up()
+    await expect(card.locator('.event-body')).toHaveAccessibleName(expected)
+  }
+  await expect(event(page, 'Break').locator('.event-body')).toHaveAccessibleName('Break · 09:00–09:10')
+})
+
+test('touch resize works on first contact and cancellation leaves the old time intact', async ({
+  page,
+}) => {
+  await load(page, [['Break', 540, 15]])
+  const card = event(page, 'Break')
+  const pull = (action: 'pointercancel' | 'pointerup') =>
+    card.locator('.lower').evaluate((edge, action) => {
+      const box = edge.getBoundingClientRect()
+      const emit = (type: string, dy: number) =>
+        edge.dispatchEvent(
+          new PointerEvent(type, {
+            pointerType: 'touch',
+            pointerId: 8,
+            isPrimary: true,
+            button: 0,
+            clientX: box.left + box.width / 2,
+            clientY: box.top + 2 + dy,
+            bubbles: true,
+            cancelable: true,
+          }),
+        )
+      emit('pointerdown', 0)
+      emit('pointermove', 32)
+      emit(action, 32)
+    }, action)
+  await pull('pointercancel')
+  await expect(card.locator('.event-body')).toHaveAccessibleName('Break · 09:00–09:15')
+  await pull('pointerup')
+  await expect(card.locator('.event-body')).toHaveAccessibleName('Break · 09:00–09:45')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+})

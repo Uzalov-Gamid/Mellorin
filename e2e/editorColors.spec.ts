@@ -1,5 +1,5 @@
 import { test, expect, type Locator, type Page } from '@playwright/test'
-import { choose } from './choose'
+import { arrangeTasks, choose } from './choose'
 import { TIME_BLOCKS_ENABLED } from '../src/features'
 
 const button = (where: Page | Locator, name: string) => where.getByRole('button', { name, exact: true })
@@ -251,9 +251,7 @@ test('narrow Russian editor keeps the action row visible through long forms and 
   await saved(page)
 })
 
-test('opaque cards keep the list stripe, title before time and color after completion', async ({
-  page,
-}) => {
+test('completed cards soften without losing their list stripe or task color', async ({ page }) => {
   await page.evaluate(
     async ({ model, storage }) => {
       const { load, save, native } = await import(storage)
@@ -276,9 +274,9 @@ test('opaque cards keep the list stripe, title before time and color after compl
     pink = 'rgb(247, 191, 193)'
   const inbox = 'rgb(112, 165, 236)',
     work = 'rgb(250, 133, 135)'
-  async function check(item: Locator, fill: string, edge: string) {
+  async function check(item: Locator, fill: string, edge: string, completed = false) {
     await expect(item).toHaveCSS('background-color', fill)
-    await expect(item).toHaveCSS('opacity', '1')
+    await expect(item).toHaveCSS('opacity', completed ? '0.78' : '1')
     await expect(item).toHaveCSS('color', 'rgb(23, 24, 29)')
     expect(await item.evaluate((el) => getComputedStyle(el, '::before').backgroundColor)).toBe(edge)
   }
@@ -305,7 +303,7 @@ test('opaque cards keep the list stripe, title before time and color after compl
   await task.locator('.tick').click()
   await page.mouse.move(1, 1)
   await saved(page)
-  await check(task, blue, inbox)
+  await check(task, blue, inbox, true)
   await expect(task.locator('.event-title')).toHaveCSS('text-decoration-line', 'line-through')
   await button(page, 'Planner').click()
   const suggestion = page.locator('.event.proposal').filter({ hasText: 'Read chapter' })
@@ -315,12 +313,23 @@ test('opaque cards keep the list stripe, title before time and color after compl
   await page.keyboard.press('4')
   await check(travel, blue, work)
   const month = page.locator('.month .all-item').filter({ hasText: 'Book lesson' })
-  await check(month, blue, inbox)
+  await check(month, blue, inbox, true)
   await expect(month.locator('span').last()).toHaveCSS('text-decoration-line', 'line-through')
   await expect(month.locator('small')).toHaveText('09:00')
+  await button(page.locator('.sidebar'), 'Settings').click()
+  const preferences = page.getByRole('dialog')
+  await button(preferences, 'Tasks').click()
+  await preferences.getByRole('switch', { name: 'Dim completed tasks' }).click()
+  await button(preferences, 'Done').click()
+  await expect(month).toHaveCSS('opacity', '1')
+  await page.reload()
+  await page.keyboard.press('2')
+  await expect(task).toHaveCSS('opacity', '1')
+  await expect(task.locator('.event-title')).toHaveCSS('text-decoration-line', 'line-through')
+  await expect(task.locator('.tick')).toHaveAttribute('aria-pressed', 'true')
 })
 
-test('completion rings keep their contrast and keyboard actions across the grid, lists and board', async ({
+test('rounded checkboxes keep their contrast and keyboard actions across the grid, lists and board', async ({
   page,
 }) => {
   await page.evaluate(
@@ -343,7 +352,7 @@ test('completion rings keep their contrast and keyboard actions across the grid,
     { model: '/src/model.ts', storage: '/src/storage.ts' },
   )
   await page.reload()
-  async function ring(control: Locator) {
+  async function checkMark(control: Locator) {
     await expect(control).toBeVisible()
     const result = await control.evaluate((el) => {
       const style = getComputedStyle(el),
@@ -380,7 +389,7 @@ test('completion rings keep their contrast and keyboard actions across the grid,
           : 0,
       }
     })
-    expect(result.radius).toBe('50%')
+    expect(result.radius).toBe('4px')
     expect(result.contrast).toBeGreaterThanOrEqual(3)
     expect(result.size).toBeGreaterThanOrEqual(24)
     expect(result.alpha).toBeLessThan(128)
@@ -388,36 +397,41 @@ test('completion rings keep their contrast and keyboard actions across the grid,
   }
   for (const name of ['Contrast', 'Weekly review']) {
     const tick = card(page, name).locator('..').locator('.tick')
-    await ring(tick)
+    await checkMark(tick)
     await tick.press('Space')
     await expect(tick).toHaveAttribute('aria-pressed', 'true')
-    await expect(card(page, name).locator('.event-title')).toHaveCSS('opacity', '1')
+    await expect(tick.locator('..')).toHaveCSS('opacity', '0.78')
+    await expect(card(page, name).locator('.event-title')).toHaveCSS(
+      'text-decoration-line',
+      'line-through',
+    )
     await expect(tick.locator('svg')).toHaveCSS(
       'color',
       await tick.evaluate((el) => getComputedStyle(el).color),
     )
-    await ring(tick)
+    await checkMark(tick)
   }
-  await expect(page.locator('.all-item .marker.filled')).toHaveCSS('border-radius', '50%')
-  await button(page, 'Toggle tasks').click()
+  await expect(page.locator('.all-item .marker.filled')).toHaveCSS('border-radius', '4px')
+  await arrangeTasks(page)
   const arrange = page.locator('.tools-arrange')
   await choose(field(arrange, 'Choose list'), { label: 'Work' })
-  await ring(button(arrange, 'Complete Read chapter'))
-  await button(page, 'Toggle tasks').click()
+  await checkMark(button(arrange, 'Complete Read chapter'))
+  await button(arrange, 'Close tasks').click()
   const side = page.locator('.sidebar')
   await button(side, 'Expand tasks in Work').click()
   await expect(
     button(side, 'Complete in sidebar · Read chapter').locator('.sidebar-task-box'),
-  ).toHaveCSS('border-radius', '50%')
+  ).toHaveCSS('border-radius', '4px')
   await button(side, 'Study').click()
   const list = page.locator('.list-workspace')
   const complete = button(list, 'Complete Study notes')
-  await ring(complete)
+  await checkMark(complete)
   await complete.press('Enter')
   const reopen = button(list, 'Reopen Study notes')
-  await ring(reopen)
+  await checkMark(reopen)
+  await expect(reopen.locator('..')).toHaveCSS('opacity', '0.78')
   await button(page, 'Board').click()
-  await ring(reopen)
+  await checkMark(reopen)
   await reopen.press('Space')
   await expect(complete).toHaveAttribute('aria-pressed', 'false')
 })

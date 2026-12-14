@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### 1.0.0-alpha.11
+
+- Swipe through dates horizontally by touch or trackpad. Nearby periods are prepared in memory. Change swipe navigation and reduced motion in Calendar settings.
+- Drag a task’s top or bottom edge to adjust its time, including on short cards and tasks that contain smaller entries.
+- Use Shift+1, Shift+2 or Shift+3 to focus a layer. Shift+0 shows all layers. Find the shortcuts in the layer picker and Settings.
+- Add a list beside the Lists heading. Use its ellipsis or right-click to edit, archive or delete it. Confirm the destination for existing tasks before deleting a list. Undo restores the previous arrangement.
+- Customize sidebar items and individual lists without changing calendar visibility. Open Arrange tasks from More. Completed tasks get rounded square checks and optional dimming.
+- Resolve leap-day birthdays consistently in calendar views.
+
 ### 1.0.0-alpha.10
 
 - Keep the cursor in the field you choose when an event crosses midnight. Entering an end time immediately after the start no longer overwrites the end date.

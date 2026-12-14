@@ -63,6 +63,7 @@ import {
 } from './editorModel'
 import { changedBlock, previewBlock, zonesForDay } from './editorBlocks'
 import { sameRecord } from './storage'
+import { listContents, listDestinations } from './listRemoval'
 import './editor.css'
 
 type Basic = { data: Snapshot; close: () => void }
@@ -703,19 +704,123 @@ function MarkPicker({ value, choose }: { value: Mark; choose: (m: Mark) => void 
     </div>
   )
 }
+type RemoveListProps = Basic & { list: List; remove: (destination: string) => void }
+
+function ConfirmListRemoval({ data, list, close, remove }: RemoveListProps) {
+  const { t } = useText()
+  const targets = listDestinations(data, list.id)
+  const [destination, select] = useState(targets[0]?.id)
+  const target = targets.find((l) => l.id === destination)
+  const contents = useMemo(() => listContents(data, list.id), [data, list.id])
+  const [initial] = useState(contents)
+  const stale =
+    !target ||
+    !sameRecord(
+      list,
+      data.lists.find((l) => l.id === list.id),
+    ) ||
+    !sameRecord(contents, initial)
+  const transfer =
+    contents.count ||
+    contents.linked ||
+    list.sections?.length ||
+    data.settings[0].defaultListId === list.id
+  return (
+    <Sheet title={t('Delete list?', 'Удалить список?')} close={close} small>
+      <div className="editor-controls editor-list editor-sheet list-removal-sheet">
+        <div className="dialog-content list-removal">
+          <strong>{listLabel(list)}</strong>
+          {stale ? (
+            <p className="warning" role="alert">
+              {t(
+                'The lists changed in another window. Reopen this list.',
+                'Списки изменились в другом окне. Откройте список заново.',
+              )}
+            </p>
+          ) : transfer ? (
+            <>
+              <p>
+                {contents.count > 0 &&
+                  t(
+                    `Entries to move — ${contents.count}. `,
+                    `Записей для переноса — ${contents.count}. `,
+                  )}
+                {t(
+                  'Sections and all tasks will be kept, including completed ones.',
+                  'Секции и все задачи сохранятся, включая выполненные.',
+                )}
+              </p>
+              <label>
+                {t('Move to', 'Перенести в')}
+                <AppSelect
+                  aria-label={t('Move to', 'Перенести в')}
+                  value={destination}
+                  onValueChange={select}
+                >
+                  {targets.map((l) => (
+                    <option key={l.id} value={l.id} data-color={listColor(l)}>
+                      {listLabel(l)}
+                    </option>
+                  ))}
+                </AppSelect>
+              </label>
+              {contents.sources && (
+                <p className="hint">
+                  {t(
+                    'Linked sources will use the selected list.',
+                    'Связанные источники перейдут в выбранный список.',
+                  )}
+                </p>
+              )}
+              {data.settings[0].defaultListId === list.id && (
+                <p className="hint">
+                  {t(
+                    'The selected list will become the default.',
+                    'Выбранный список станет основным для новых задач.',
+                  )}
+                </p>
+              )}
+            </>
+          ) : (
+            <p>{t('This list is empty.', 'Этот список пуст.')}</p>
+          )}
+        </div>
+        <footer>
+          <button type="button" className="plain" data-focus onClick={close}>
+            {t('Cancel', 'Отмена')}
+          </button>
+          <button
+            type="button"
+            className="primary confirm-list-removal"
+            disabled={stale}
+            onClick={() => remove(destination)}
+          >
+            {t('Delete list', 'Удалить список')}
+          </button>
+        </footer>
+      </div>
+    </Sheet>
+  )
+}
+
 export function ListEditor({
   data,
   list,
   close,
   save,
-}: Basic & { list: List; save: (item: List) => void }) {
+  remove,
+}: RemoveListProps & { save: (item: List) => void }) {
   const { t } = useText()
   const [item, setItem] = useState(list)
+  const [confirm, setConfirm] = useState(false)
   const [editing] = useState(() => data.lists.some((l) => l.id === item.id))
   const current = data.lists.find((l) => l.id === item.id)
   const stale = editing && (!current || !sameRecord(list, current))
   const lastActive = !!item.archived && !data.lists.some((l) => !l.archived && l.id !== item.id)
   const canSave = !stale && !lastActive && !!item.title.trim()
+  const canRemove = editing && listDestinations(data, list.id).length > 0
+  if (confirm)
+    return <ConfirmListRemoval data={data} list={list} remove={remove} close={() => setConfirm(false)} />
   return (
     <Sheet
       title={editing ? t('List settings', 'Настройки списка') : t('New list', 'Новый список')}
@@ -832,6 +937,19 @@ export function ListEditor({
               )}
             </p>
           )}
+          {editing && !canRemove && !stale && (
+            <p className="hint">
+              {list.id === 'inbox'
+                ? t(
+                    'This built-in list can be renamed or hidden.',
+                    'Этот встроенный список можно переименовать или скрыть.',
+                  )
+                : t(
+                    'Add another active list before deleting this one.',
+                    'Чтобы удалить этот список, сначала добавьте другой.',
+                  )}
+            </p>
+          )}
           {lastActive && (
             <p className="warning" role="alert">
               {t('Keep at least one active list.', 'Оставьте хотя бы один открытый список.')}
@@ -839,6 +957,18 @@ export function ListEditor({
           )}
         </div>
         <footer>
+          {canRemove && (
+            <button
+              type="button"
+              className="plain remove-list"
+              aria-label={t('Delete list', 'Удалить список')}
+              disabled={stale}
+              onClick={() => setConfirm(true)}
+            >
+              <Trash2 aria-hidden />
+              {t('Delete', 'Удалить')}
+            </button>
+          )}
           <button className="plain" type="button" onClick={close}>
             {t('Cancel', 'Отмена')}
           </button>

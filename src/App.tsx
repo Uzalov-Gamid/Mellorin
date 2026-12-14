@@ -8,7 +8,6 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
-  Inbox,
   Layers3,
   Link2,
   Minus,
@@ -66,6 +65,7 @@ import { recordChanges, replay, type Change } from './history'
 import { Language, IconButton, useText, capital, Sheet } from './ui'
 import { TimerStatus } from './deskFocus'
 import './desk.css'
+import './layerPicker.css'
 import { applyBulk, BulkError, setSeriesAbandoned } from './toolsBulk'
 import { Sidebar } from './Panels'
 import { Preferences, type PreferenceSection } from './Preferences'
@@ -73,7 +73,7 @@ import { UiPreferences, PopupOrigin } from './ui'
 import { macWindow, windowDragRegion } from './windowChrome'
 import { plannerDefaults, plannerPreview, moveProposal, skipProposal } from './plannerPreview'
 import { PlannerPanel } from './PlannerPanel'
-import { Bell, Circle, CalendarRange, SquareTerminal } from 'lucide-react'
+import { Bell, Circle, SquareTerminal } from 'lucide-react'
 
 import {
   position,
@@ -85,11 +85,13 @@ import {
   changeFullscreen,
 } from './windows'
 import { occurrence } from './model'
-import { calendarItems, dueAlerts, findInCalendar } from './projections'
+import { dueAlerts, findInCalendar } from './projections'
+import { usePeriodItems } from './usePeriodItems'
 import { observeTaskLinks } from './links'
 import { applyEdits, closed, completion, normaliseTree, reorder, resolveRef } from './lists'
 import type { TaskActions } from './taskActions'
 import { TaskEditor, ScopeEditor, ListEditor, BlockEditor, type EditorState } from './Editors'
+import { removeList } from './listRemoval'
 import { backup, download } from './backup'
 import Grid from './Grid'
 
@@ -210,7 +212,9 @@ export default function App({ initial }: { initial: Store }) {
           setRefresh((n) => n + 1)
           setData((previous) => ({
             ...current.data,
-            settings: [{ ...current.data.settings[0], ...windowView(previous.settings[0]) }],
+            settings: [
+              { ...current.data.settings[0], ...windowView(previous.settings[0], current.data.lists) },
+            ],
           }))
         } catch {
           setError('failed')
@@ -248,10 +252,12 @@ export default function App({ initial }: { initial: Store }) {
       void listening.then((stop) => stop())
     }
   }, [])
-  const lang = (demo || data).settings[0].language
+  const { language: lang, reduceMotion, dimCompleted } = (demo || data).settings[0]
   useEffect(() => {
     document.documentElement.lang = lang
-  }, [lang])
+    document.documentElement.dataset.reduceMotion = String(!!reduceMotion)
+    document.documentElement.dataset.dimCompleted = String(dimCompleted !== false)
+  }, [lang, reduceMotion, dimCompleted])
   function persist(next: Snapshot) {
     if (demo) {
       setDemo(next)
@@ -267,7 +273,10 @@ export default function App({ initial }: { initial: Store }) {
           const prior = saved.current
           // The chosen date, sidebar and workspace in a popout cannot redirect its owner.
           const payload = position
-            ? { ...next, settings: [{ ...next.settings[0], ...windowView(prior.data.settings[0]) }] }
+            ? {
+                ...next,
+                settings: [{ ...next.settings[0], ...windowView(prior.data.settings[0], next.lists) }],
+              }
             : next
           const updated = await save(prior, mergeLocalChange(before, payload, prior.data))
           saved.current = updated
@@ -277,7 +286,12 @@ export default function App({ initial }: { initial: Store }) {
               active === next
                 ? {
                     ...updated.data,
-                    settings: [{ ...updated.data.settings[0], ...windowView(next.settings[0]) }],
+                    settings: [
+                      {
+                        ...updated.data.settings[0],
+                        ...windowView(next.settings[0], updated.data.lists),
+                      },
+                    ],
                   }
                 : active,
             )
@@ -386,6 +400,14 @@ function Calendar({
       data.tasks.find((v) => v.id === visibleSheet.item.id),
     )
   const sheet = staleMenu ? null : visibleSheet
+  const missingScopeList =
+    sheet &&
+    typeof sheet === 'object' &&
+    sheet.type === 'scope' &&
+    sheet.edit.patch?.list &&
+    !data.lists.some(
+      (l) => l.id === sheet.edit.patch?.list && (!l.archived || l.id === sheet.edit.occ.list),
+    )
   useEffect(() => {
     if (staleMenu) {
       setSheet(null)
@@ -488,10 +510,7 @@ function Calendar({
     }
     setPlannerOpen(!plannerOpen)
   }
-  const shown = useMemo(
-    () => calendarItems(data, days[0], days[days.length - 1]),
-    [data.tasks, data.lists, days, prefs.showDone],
-  )
+  const shown = usePeriodItems(data, days, mode, area === 'calendar')
   const selectable = useMemo(
     () => shown.filter((o) => !prefs.layer || o.layer === prefs.layer),
     [shown, prefs.layer],
@@ -572,7 +591,12 @@ function Calendar({
     if ('defaultDuration' in p) setSuggestions((d) => ({ ...d, defaultMinutes: undefined }))
     write({ ...data, settings: [{ ...prefs, ...p }] })
   }
-  function commit(next: Snapshot, info: string, source?: 'replace' | 'import') {
+  function commit(
+    next: Snapshot,
+    info: string,
+    source?: 'replace' | 'import',
+    listDestination?: string,
+  ) {
     if (error) return
     if (sheet && typeof sheet === 'object' && sheet.type === 'bulk') endSelection()
     if (sheet && typeof sheet === 'object' && sheet.type === 'task' && sheet.item.instance) {
@@ -590,7 +614,10 @@ function Calendar({
     }
     const normal = normaliseTree(next)
     const result = source ? normal : recordChanges(data, normal)
-    setHistory((h) => [...h.slice(-39), { before: data, after: result, restore: source === 'replace' }])
+    setHistory((h) => [
+      ...h.slice(-39),
+      { before: data, after: result, restore: source === 'replace', listDestination },
+    ])
     setFuture([])
     write(result)
     if (info) notify(info)
@@ -979,6 +1006,10 @@ function Calendar({
       document.removeEventListener('pointerdown', clicked)
     }
   }, [])
+  function chooseLayer(layer: LayerView) {
+    if (prefs.layer !== layer) setPrefs({ layer })
+    if (menu === 'layers') close()
+  }
   useEffect(() => {
     const keys = (e: KeyboardEvent) => {
       if (
@@ -1064,7 +1095,19 @@ function Calendar({
         }
         return
       }
-      if (e.shiftKey) return
+      if (e.shiftKey) {
+        // Shift changes the character (e.g. № on a Russian keyboard), not the digit key.
+        if (
+          area === 'calendar' &&
+          (!menu || menu === 'layers') &&
+          !(small && sideOpen) &&
+          /^Digit[0-3]$/.test(e.code)
+        ) {
+          e.preventDefault()
+          if (!e.repeat) chooseLayer(Number(e.code.slice(-1)) as LayerView)
+        }
+        return
+      }
       if (area !== 'calendar' && !['KeyF', 'KeyN'].includes(e.code)) return
       switch (e.code) {
         case 'KeyN':
@@ -1233,7 +1276,6 @@ function Calendar({
             settings={() => dialog('settings')}
             connections={() => dialog('sources')}
             navigate={navigate}
-            arrange={arrange}
             change={setPrefs}
             running={running}
             onTaskDrag={() => {
@@ -1427,13 +1469,14 @@ function Calendar({
                       tabIndex={0}
                       key={i}
                       className={prefs.layer === i ? 'picked' : ''}
-                      onClick={() => {
-                        setPrefs({ layer: i as LayerView })
-                        close()
-                      }}
+                      title={n}
+                      aria-pressed={prefs.layer === i}
+                      aria-keyshortcuts={`Shift+${i}`}
+                      onClick={() => chooseLayer(i as LayerView)}
                     >
-                      {n}
-                      {prefs.layer === i && <Check />}
+                      <span className="ellipsis">{n}</span>
+                      {prefs.layer === i && <Check aria-hidden />}
+                      <kbd aria-hidden="true">Shift+{i}</kbd>
                     </button>
                   ))}
                   <p>
@@ -1499,13 +1542,10 @@ function Calendar({
                     {t('Show countdowns in calendar', 'Отсчёты в календаре')}
                     {prefs.showCountdowns && <Check />}
                   </button>
-                  <button tabIndex={0} onClick={() => arrange()}>
+                  <button tabIndex={0} aria-pressed={!!prefs.drawer} onClick={() => arrange()}>
                     <PanelRight />
                     {t('Arrange tasks', 'Разобрать задачи')}
-                  </button>
-                  <button tabIndex={0} onClick={() => navigate('lists')}>
-                    <Inbox />
-                    {t('Task lists', 'Списки задач')}
+                    {prefs.drawer && <Check />}
                   </button>
                   {TIME_BLOCKS_ENABLED && (
                     <button tabIndex={0} onClick={() => block()}>
@@ -1513,11 +1553,7 @@ function Calendar({
                       {t('New time block', 'Новый блок')}
                     </button>
                   )}
-                  <button tabIndex={0} onClick={() => create(null, null)}>
-                    <Inbox />
-                    {t('Task without a date', 'Задача без даты')}
-                  </button>
-                  <button tabIndex={0} onClick={() => dialog('search')}>
+                  <button className="compact-search" tabIndex={0} onClick={() => dialog('search')}>
                     <Search />
                     {t('Search', 'Поиск')}
                     <kbd>F</kbd>
@@ -1585,14 +1621,18 @@ function Calendar({
                       {t('Open calendar in new window', 'Открыть календарь в новом окне')}
                     </button>
                   )}
-                  <button tabIndex={0} onClick={() => dialog('sources')}>
-                    <Link2 />
-                    {t('Sources and backups', 'Источники и копии')}
-                  </button>
-                  <button tabIndex={0} onClick={() => dialog('settings')}>
-                    <Settings2 />
-                    {t('Settings', 'Настройки')}
-                  </button>
+                  {small && (
+                    <>
+                      <button tabIndex={0} onClick={() => dialog('sources')}>
+                        <Link2 />
+                        {t('Sources and backups', 'Источники и копии')}
+                      </button>
+                      <button tabIndex={0} onClick={() => dialog('settings')}>
+                        <Settings2 />
+                        {t('Settings', 'Настройки')}
+                      </button>
+                    </>
+                  )}
                 </div>
               )}
             </div>
@@ -1605,14 +1645,6 @@ function Calendar({
               <Plus />
               <span>{t('Create', 'Создать')}</span>
             </button>
-            <IconButton
-              tabIndex={0}
-              className={'task-toggle ' + (prefs.drawer ? 'accent' : '')}
-              label={t('Toggle tasks', 'Панель задач')}
-              onClick={showTasks}
-            >
-              <CalendarRange />
-            </IconButton>
             <IconButton
               className="reminder-settings"
               label={t('Reminder settings', 'Настройки напоминаний')}
@@ -1857,7 +1889,8 @@ function Calendar({
         {sheet &&
           typeof sheet === 'object' &&
           sheet.type === 'scope' &&
-          (sameRecord(
+          (!missingScopeList &&
+          sameRecord(
             sheet.original,
             data.tasks.find((t) => t.id === sheet.original.id),
           ) ? (
@@ -1869,12 +1902,25 @@ function Calendar({
               apply={(scope) => apply(sheet.edit, scope)}
             />
           ) : (
-            <Sheet small title={t('Series changed', 'Серия изменилась')} close={close}>
+            <Sheet
+              small
+              title={
+                missingScopeList
+                  ? t('List unavailable', 'Список недоступен')
+                  : t('Series changed', 'Серия изменилась')
+              }
+              close={close}
+            >
               <div className="dialog-content" role="alert">
-                {t(
-                  'Another window changed this series. Your changes can be saved as a separate entry.',
-                  'В другом окне изменили серию. Можно сохранить правки отдельной записью.',
-                )}
+                {missingScopeList
+                  ? t(
+                      'The destination list was deleted or archived. You can save a copy in another list.',
+                      'Выбранный список удалили или перенесли в архив. Можно сохранить копию в другом списке.',
+                    )
+                  : t(
+                      'Another window changed this series. Your changes can be saved as a separate entry.',
+                      'В другом окне изменили серию. Можно сохранить правки отдельной записью.',
+                    )}
               </div>
               <footer>
                 <button className="plain" onClick={close}>
@@ -1898,6 +1944,7 @@ function Calendar({
                           task: {
                             ...task,
                             id: id(),
+                            section: missingScopeList ? undefined : task.section,
                             list: data.lists.some((l) => l.id === task.list && !l.archived)
                               ? task.list
                               : defaultList.id,
@@ -1916,6 +1963,17 @@ function Calendar({
           <ListEditor
             {...common}
             list={sheet.item}
+            remove={(destination) => {
+              const next = removeList(data, sheet.item.id, destination)
+              if (next === data) return
+              commit(
+                next,
+                t('List deleted. Entries kept.', 'Список удалён. Записи сохранены.'),
+                undefined,
+                destination,
+              )
+              close()
+            }}
             save={(list) => {
               commit(
                 {
