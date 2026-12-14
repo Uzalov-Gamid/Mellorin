@@ -57,7 +57,7 @@ test('a task without an end time can be moved to midnight, reloaded and extended
   await item.click()
   await expect(field(d, 'Start')).toHaveValue('00:00')
   await button(d, 'Add end time').click()
-  await expect(field(d, 'End')).toHaveValue('01:00')
+  await expect(field(d, 'End')).toHaveValue('00:15')
   await field(d, 'End').fill('00:11')
   await button(d, 'Save').click()
   await expect(item).toHaveAccessibleName('Check in · 00:00–00:11')
