@@ -295,7 +295,10 @@ test('swiping and reduced motion are independent calendar preferences and surviv
     grid.evaluate((el, x) => {
       const event = new WheelEvent('wheel', { deltaX: x, bubbles: true, cancelable: true })
       el.dispatchEvent(event)
-      return { consumed: event.defaultPrevented, preview: el.style.getPropertyValue('--period-offset') }
+      return {
+        consumed: event.defaultPrevented,
+        preview: el.querySelector<HTMLElement>('.timed-days .period-strip')!.style.translate,
+      }
     }, deltaX)
   const dates = toggle(d, 'Swipe to change dates')
   const motion = toggle(d, 'Reduce motion')
@@ -325,6 +328,6 @@ test('swiping and reduced motion are independent calendar preferences and surviv
     await grid
       .locator('.day-cell')
       .first()
-      .evaluate((el) => el.getAnimations().length),
+      .evaluate((el) => el.closest('.period-strip')!.getAnimations().length),
   ).toBe(0)
 })

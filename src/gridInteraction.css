@@ -5,15 +5,6 @@
   touch-action: pan-y pinch-zoom;
   overscroll-behavior-x: contain;
 }
-.grid-wrap :is(.date-head, .all-head, .timed-days) {
-  overflow-x: clip;
-}
-@media (prefers-reduced-motion: no-preference) {
-  .grid-wrap :is(.day-label, .all-cell, .day-cell),
-  .calendar-main .month {
-    translate: var(--period-offset, none);
-  }
-}
 
 /* Leave the tick's full hit area and a generous centre for move/open. */
 .handle {

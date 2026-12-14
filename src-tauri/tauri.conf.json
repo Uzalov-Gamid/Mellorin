@@ -1,6 +1,6 @@
 {
   "productName": "Mellorin",
-  "version": "1.0.0-alpha.11",
+  "version": "1.0.0-alpha.12",
   "identifier": "dev.mellorin.calendar",
   "build": {
     "beforeDevCommand": "npm run dev",

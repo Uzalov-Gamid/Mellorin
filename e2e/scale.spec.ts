@@ -140,7 +140,10 @@ test('a partial swipe previews the direction, cancels cleanly and respects reduc
       (el, [x, y]) => {
         const wheel = new WheelEvent('wheel', { deltaX: x, deltaY: y, bubbles: true, cancelable: true })
         el.dispatchEvent(wheel)
-        return { consumed: wheel.defaultPrevented, offset: el.style.getPropertyValue('--period-offset') }
+        return {
+          consumed: wheel.defaultPrevented,
+          offset: el.querySelector<HTMLElement>('.timed-days .period-strip')!.style.translate,
+        }
       },
       [deltaX, deltaY],
     )
@@ -148,16 +151,24 @@ test('a partial swipe previews the direction, cancels cleanly and respects reduc
   const start = await wrap.evaluate((el) => el.scrollTop)
   const preview = await pan(24)
   expect(preview.consumed).toBeTruthy()
-  expect(parseFloat(preview.offset)).toBeLessThan(0)
+  expect(preview.offset).toBe('-24px')
   await page.keyboard.press('Escape')
-  expect(await wrap.evaluate((el) => el.style.getPropertyValue('--period-offset'))).toBe('')
+  expect(
+    await wrap.evaluate(
+      (el) => el.querySelector<HTMLElement>('.timed-days .period-strip')!.style.translate,
+    ),
+  ).toBe('')
   expect((await pan(10, 48)).consumed).toBeFalsy()
   await expect(day(page, 15)).toHaveCount(1)
   await page.emulateMedia({ reducedMotion: 'reduce' })
-  expect((await pan(37)).offset).toBe('')
+  // WebKit dispatches the change on existing MediaQueryLists at the next frame.
+  await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())))
+  expect((await pan(24)).offset).toBe('')
   await pan(60)
   await expect(day(page, 22)).toHaveCount(1)
-  expect(await day(page, 22).evaluate((el) => el.getAnimations().length)).toBe(0)
+  expect(await day(page, 22).evaluate((el) => el.closest('.period-strip')!.getAnimations().length)).toBe(
+    0,
+  )
   expect(await wrap.evaluate((el) => el.scrollTop)).toBe(start)
 })
 
@@ -207,4 +218,40 @@ test('touch swipes over completed tasks preserve the task, vertical position and
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect(page.locator('.ghost')).toHaveCount(0)
   expect(await wrap.evaluate((el) => el.scrollTop)).toBe(scroll)
+})
+
+test('trackpad keeps the ruler fixed and accepts a new flick during the previous settling animation', async ({
+  page,
+}) => {
+  await btn(page, 'Hide hint').click()
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  const result = await grid(page).evaluate((el) => {
+    const rects = () =>
+      ['.day-label', '.all-cell', '.day-cell', '.hour-labels'].map(
+        (selector) => el.querySelector(selector)!.getBoundingClientRect().left,
+      )
+    const send = (deltaX: number, stamp: number) => {
+      const event = new WheelEvent('wheel', { deltaX, cancelable: true, bubbles: true })
+      Object.defineProperty(event, 'timeStamp', { value: stamp })
+      el.dispatchEvent(event)
+      return event.defaultPrevented
+    }
+    const before = rects()
+    send(8, 0)
+    const movement = rects().map((x, i) => Math.round(x - before[i]))
+    const consumed = [send(24, 10), send(90, 105), send(90, 200)]
+    for (const [i, dx] of [65, 40, 25, 12, 8, 2].entries()) send(dx, 210 + i * 10)
+    return { movement, consumed }
+  })
+  expect(result).toEqual({ movement: [-8, -8, -8, 0], consumed: [true, true, true] })
+  await expect(grid(page).locator('.day-cell').first()).toHaveAttribute('data-day', '2030-05-06')
+  await expect
+    .poll(() =>
+      grid(page).evaluate((el) =>
+        Array.from(el.querySelectorAll<HTMLElement>('.period-strip')).every(
+          (row) => !row.getAnimations().length && !row.style.translate,
+        ),
+      ),
+    )
+    .toBe(true)
 })

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### 1.0.0-alpha.12
+
+- Respond to small two-finger movements immediately and recognize separate quick swipes in the same direction. Keep the time ruler still while the dates and tasks move together.
+- Prepare nearby dates in the direction of travel. Save the last desktop position after a burst of gestures or when closing the window.
+
 ### 1.0.0-alpha.11
 
 - Swipe through dates horizontally by touch or trackpad. Nearby periods are prepared in memory. Change swipe navigation and reduced motion in Calendar settings.

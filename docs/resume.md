@@ -9,7 +9,7 @@ git status -sb
 git fetch origin
 git log -3 --oneline --decorate
 gh pr list --base app
-gh issue view 95
+gh issue view 104
 gh run list --limit 5
 ```
 
@@ -17,7 +17,9 @@ gh run list --limit 5
 
 ## Текущая задача
 
-В alpha.11 проверьте [жесты и изменение интервала](https://github.com/Uzalov-Gamid/Mellorin/issues/99) на физическом трекпаде, [управление списками](https://github.com/Uzalov-Gamid/Mellorin/issues/100) в двух окнах с синтетическими задачами, [статус выполнения](https://github.com/Uzalov-Gamid/Mellorin/issues/101) и [горячие клавиши слоёв](https://github.com/Uzalov-Gamid/Mellorin/issues/102). Примеры в `e2e/scale.spec.ts`, `e2e/listRemoval.spec.ts`, `e2e/sidebarSettings.spec.ts`, `e2e/editorColors.spec.ts` и `e2e/layerShortcuts.spec.ts`. При изменении настроек проверяйте схему резервной копии и восстановление прежних данных. Дальнейшие сценарии собраны в [обзоре настроек и навигации](interaction-reference.md).
+В alpha.12 [№104](https://github.com/Uzalov-Gamid/Mellorin/issues/104) проверьте серию коротких свайпов двумя пальцами в одну сторону и сразу обратно, медленное движение и диагональную прокрутку. Перейдите из недели в «Несколько дней», сравните ощущения на физическом трекпаде, закройте окно сразу после жеста и проверьте дату при запуске. Программные события проверяют распознавание, анимацию и сохранение позиции в `e2e/scale.spec.ts`, `e2e/viewportGestures.spec.ts` и `scripts/desktop-page.mjs`.
+
+Для функций alpha.11 проверьте [жесты и изменение интервала](https://github.com/Uzalov-Gamid/Mellorin/issues/99) на физическом трекпаде, [управление списками](https://github.com/Uzalov-Gamid/Mellorin/issues/100) в двух окнах с синтетическими задачами, [статус выполнения](https://github.com/Uzalov-Gamid/Mellorin/issues/101) и [горячие клавиши слоёв](https://github.com/Uzalov-Gamid/Mellorin/issues/102). Примеры в `e2e/scale.spec.ts`, `e2e/listRemoval.spec.ts`, `e2e/sidebarSettings.spec.ts`, `e2e/editorColors.spec.ts` и `e2e/layerShortcuts.spec.ts`. При изменении настроек проверяйте схему резервной копии и восстановление прежних данных. Дальнейшие сценарии собраны в [обзоре настроек и навигации](interaction-reference.md).
 
 ## Предыдущие изменения
 

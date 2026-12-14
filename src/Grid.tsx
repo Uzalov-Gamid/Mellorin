@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type ReactNode,
   type PointerEvent as ReactPointer,
 } from 'react'
 import { Check, ChevronDown, ChevronUp, Repeat2, Layers3, Plus, X } from 'lucide-react'
@@ -151,7 +152,7 @@ export default function Grid(props: Props) {
   )
   const zones = useMemo(
     () => new Map(days.map((d) => [d, visibleBlocks(data, d, byDay.get(d)!.timed)])),
-    [data, days, byDay],
+    [data.blocks, data.lists, data.settings[0].language, days, byDay],
   )
   // Request enough space for overlapping cards and nested block captions.
   const lanes = useMemo(
@@ -651,6 +652,13 @@ export default function Grid(props: Props) {
   function weekdayEnd(d: Day) {
     return [0, 6].includes(asDate(d).getDay())
   }
+  // Keep the ruler stationary. Each row moves as one composited strip,
+  // independent of the number of dates, tasks and completion controls.
+  const strip = (cell: (date: Day, index: number) => ReactNode) => (
+    <div className="period-clip">
+      <div className="period-strip">{days.map(cell)}</div>
+    </div>
+  )
   const preferred = days.map((d) => lanes.get(d)!.minWidth)
   const widths = fitDayWidths(preferred, daySpace)
   const sizes: Styles = {
@@ -761,14 +769,14 @@ export default function Grid(props: Props) {
                 {weekNumber(anchor)}
               </span>
             </div>
-            {days.map(header)}
+            {strip(header)}
           </div>
           <div className="all-head">
             <button className="all-label" onClick={() => setCompact(!compact)} aria-expanded={!compact}>
               {t('All day', 'Весь день')}
               {maxAll > 0 && (compact ? <ChevronDown size={12} /> : <ChevronUp size={12} />)}
             </button>
-            {days.map((d) => {
+            {strip((d) => {
               const all = byDay.get(d)!.allDay
               const count = all.length + countOnDay(data, d, dayIds.get(d))
               return (
@@ -857,7 +865,7 @@ export default function Grid(props: Props) {
             })}
             {days.includes(now.date) && <b style={{ top: now.time * scale }}>{time(now.time)}</b>}
           </div>
-          {days.map((date, index) => {
+          {strip((date, index) => {
             const compression = Math.min(1, widths[index] / Math.max(1, preferred[index]))
             const { front, back, blocks, groups, cards, bands, compactHeads, inherited, cardIndent } =
               lanes.get(date)!

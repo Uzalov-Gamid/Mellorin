@@ -17,10 +17,11 @@ export function useViewState(
   demo: boolean,
   selection: RefObject<string | undefined>,
   flush: RefObject<() => void>,
+  deferSwipe: boolean,
 ) {
   const disabled = !!position || demo
   const previous = useRef(day)
-  const moved = useRef(() => {})
+  const moved = useRef<(delay: number) => void>(() => {})
   const pending = useRef<number | undefined>(undefined)
   const next = useRef<CalendarPosition | undefined>(undefined)
   const current = useRef({ data, write, day })
@@ -39,7 +40,7 @@ export function useViewState(
       if (!mark || sameRecord(p.viewport, mark)) return
       write({ ...data, settings: [{ ...p, viewport: mark }] })
     }
-    function read() {
+    function read(delay = 165) {
       const { day, data } = current.current
       const el = document.querySelector<HTMLElement>('.grid-wrap')
       const previous = data.settings[0].viewport
@@ -53,7 +54,8 @@ export function useViewState(
       }
       next.current = mark
       window.clearTimeout(pending.current)
-      pending.current = window.setTimeout(save, 165)
+      if (delay) pending.current = window.setTimeout(save, delay)
+      else save()
     }
     let interactive = false
     const action = (ev: Event) => {
@@ -69,12 +71,15 @@ export function useViewState(
       )
         read()
     }
-    const anchor = () => {
-      read()
-      save()
+    flush.current = () => {
+      // A close request can arrive between painting the new day and the
+      // passive navigation effect below. Capture that day before shutdown.
+      if (previous.current !== current.current.day) {
+        previous.current = current.current.day
+        read(0)
+      } else save()
     }
-    flush.current = save
-    moved.current = anchor
+    moved.current = read
     document.addEventListener('pointerdown', action, true)
     document.addEventListener('keydown', action, true)
     document.addEventListener('wheel', action, { capture: true, passive: true })
@@ -94,7 +99,9 @@ export function useViewState(
   useEffect(() => {
     if (previous.current !== day) {
       previous.current = day
-      if (!disabled) moved.current()
+      // The desktop close handler flushes this pending mark before waiting
+      // for SQLite. Web reloads, buttons and keys keep immediate saves.
+      if (!disabled) moved.current(deferSwipe ? 320 : 0)
     }
-  }, [day, disabled])
+  }, [day, disabled, deferSwipe])
 }

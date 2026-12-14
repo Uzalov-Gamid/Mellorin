@@ -364,7 +364,16 @@ function Calendar({
 }) {
   const { t, format } = useText()
   const prefs = data.settings[0]
-  const [anchor, setAnchor] = useState(() => restorePosition(data)?.day || today())
+  const [{ day: anchor, swiped }, moveAnchor] = useState(() => ({
+    day: restorePosition(data)?.day || today(),
+    swiped: false,
+  }))
+  function setAnchor(next: React.SetStateAction<Day>, swiped = false) {
+    moveAnchor((previous) => {
+      const day = typeof next === 'function' ? next(previous.day) : next
+      return day === previous.day ? previous : { day, swiped }
+    })
+  }
   const [expanded, setExpanded] = useState(false)
   const openedTask = useRef(false)
   useEffect(() => {
@@ -427,7 +436,7 @@ function Calendar({
   const area = prefs.area || 'calendar'
   const [carrying, carry] = useState(false)
   const focused = useRef<string | undefined>(restorePosition(data)?.selected || undefined)
-  useViewState(data, write, anchor, demo, focused, flushView)
+  useViewState(data, write, anchor, demo, focused, flushView, native && swiped)
   useEffect(() => {
     const finish = () => carry(false)
     const track = (e: Event) => {
@@ -699,8 +708,11 @@ function Calendar({
     setAnchor(d)
     setSideOpen(false)
   }
-  function step(n: number) {
-    setAnchor((old) => (mode === 'month' ? monthAt(old, n) : sumDays(old, mode === 'week' ? 7 * n : n)))
+  function step(n: number, swipe = false) {
+    setAnchor(
+      (old) => (mode === 'month' ? monthAt(old, n) : sumDays(old, mode === 'week' ? 7 * n : n)),
+      swipe,
+    )
   }
   function scale(dir: number) {
     const index = HOUR_LEVELS.indexOf(prefs.zoom)
@@ -1732,7 +1744,7 @@ function Calendar({
               edit={edit}
               editBlock={block}
               moveBlock={moveBlock}
-              navigate={step}
+              navigate={(n) => step(n, true)}
               changeZoom={(zoom) => setPrefs({ zoom })}
               resizeAllDay={(allDayHeight) => setPrefs({ allDayHeight })}
               collapseAllDay={(compactAllDay) => setPrefs({ compactAllDay })}

@@ -28,11 +28,13 @@ export function swipeTracker(preview?: (x: number) => void) {
     }
     const elapsed = stamp - last
     if (turned && sign !== direction && size <= 3 && elapsed < 100) return 0
-    if (
-      sign !== direction ||
-      elapsed > 170 ||
-      (turned && size >= 15 && size > previous * 3 && (previous <= 3 || elapsed >= 30))
-    ) {
+    // Distinguish a new stroke from a continuous decaying momentum tail.
+    // Two quick flicks can start less than 100 ms apart on a Mac trackpad.
+    const impulse =
+      elapsed >= 72 ||
+      (size >= 6 && size >= previous * 2 && previous <= 4) ||
+      (elapsed >= 24 && size >= 15 && size >= previous * 2.5)
+    if (sign !== direction || elapsed > 85 || (turned && impulse)) {
       distance = 0
       turned = false
     }
@@ -41,7 +43,9 @@ export function swipeTracker(preview?: (x: number) => void) {
     previous = size
     if (turned) return 0
     distance += size
-    if (distance < 55) {
+    // A flick that already crosses the threshold goes straight to the
+    // incoming period. Do not shift the outgoing rows for a single frame.
+    if (distance < 32) {
       preview?.(-direction * distance)
       return 0
     }
@@ -74,8 +78,8 @@ export function useGridGestures(
     const old = lastPeriod.current
     lastPeriod.current = { day: startDay, mode: options.mode }
     if (old.mode !== options.mode || old.day === startDay) return
-    const width = wrap.current?.querySelector('.day-cell')?.clientWidth || 120
-    motion.current?.settle(Math.min(32, width * 0.3) * (startDay > old.day ? 1 : -1))
+    // A layout read here would synchronously lay out the newly mounted cards.
+    motion.current?.settle((startDay > old.day ? 1 : -1) * 22)
   }, [startDay, options.mode, wrap])
   const focus = useRef<{ hours: number; y: number } | null>(null)
   useLayoutEffect(() => {
@@ -200,8 +204,8 @@ export function useGridGestures(
         if (event.deltaY) swipe(0, event.timeStamp)
         return
       }
-      if (!el.clientHeight || busy()) return
       if (event.metaKey || event.ctrlKey) {
+        if (!el.clientHeight || busy()) return
         if (month || !event.deltaY) return
         event.preventDefault()
         if (pinch) return
@@ -218,7 +222,9 @@ export function useGridGestures(
         adjust(raw, event.clientY)
         return
       }
-      if (!swipeNavigation || pinch || el.scrollWidth > el.clientWidth + 3) return
+      // Week and multi-day always fit. Avoid forced layout on every pixel
+      // and reserve actual horizontal overflow for the scrollable month.
+      if (!swipeNavigation || pinch || busy() || (month && el.scrollWidth > el.clientWidth + 3)) return
       event.preventDefault()
       const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? el.clientWidth : 1
       const direction = swipe(event.deltaX * unit, event.timeStamp)
