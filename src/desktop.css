@@ -519,9 +519,6 @@ dialog footer {
 .calendar-main .date-head .day-label:is(:hover, :focus-visible) :is(span, b) {
   transform: translateY(-5px);
 }
-.grid-header {
-  box-shadow: 0 1px var(--line);
-}
 .all-head {
   border-top: 1px solid var(--line);
 }

@@ -21,9 +21,9 @@
   top: 0;
   background: var(--paper);
   z-index: 16;
-  box-shadow:
-    0 1px 0 var(--line),
-    0 4px 8px #00000003;
+  /* Keep the divider within the sticky layer. WKWebView can leave a
+     shadow at the previous edge after the all-day row collapses. */
+  border-bottom: 1px solid var(--line);
 }
 .date-head,
 .all-head,

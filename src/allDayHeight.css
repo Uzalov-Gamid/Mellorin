@@ -7,11 +7,11 @@
   padding-block: clamp(0px, calc((var(--cell-height) - 24px) / 2), 4px);
   justify-content: flex-start;
 }
-/* Keep the whole divider interactive, including the 1px header shadow. */
+/* Cover the border and the first pixel below it with the same hit area. */
 .all-day-handle {
   position: relative;
   height: 8px;
-  top: 1px;
+  top: 2px;
   cursor: row-resize;
   touch-action: none;
   user-select: none;

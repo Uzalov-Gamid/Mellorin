@@ -25,9 +25,9 @@ async function pull(p: Page, fraction: number, dy: number) {
   expect(await row.evaluate((el) => getComputedStyle(el, '::after').content)).toMatch(/^(none|normal)$/)
 }
 
-// Sample the actual painted pixels, not just computed backgrounds. A cropped
-// strip through the body of each task spans several hour and half-hour lines.
-async function checkPaint(p: Page) {
+// Compare rendered pixels down the middle of each card across several hour
+// lines, or either side of the previous header edge after collapsing.
+async function checkPaint(p: Page, oldEdge?: number) {
   const { clip, xs } = await p.locator('.grid-wrap').evaluate((grid) => {
     const rect = grid.getBoundingClientRect()
     const clip = {
@@ -44,6 +44,11 @@ async function checkPaint(p: Page) {
     })
     return { clip, xs }
   })
+  if (oldEdge !== undefined) {
+    // Include both the last inside pixel and the first outside pixel of the old edge.
+    clip.y = Math.floor(oldEdge) - 4
+    clip.height = 9
+  }
   const png = (await p.screenshot({ clip })).toString('base64')
   const changes = await p.evaluate(
     async ({ png, xs }) => {
@@ -66,34 +71,69 @@ async function checkPaint(p: Page) {
   )
   const [solid, faded, done, empty] = changes
   expect(Math.max(solid, faded, done)).toBeLessThanOrEqual(2)
-  expect(empty).toBeGreaterThan(8)
+  if (oldEdge === undefined) expect(empty).toBeGreaterThan(8)
+}
+
+async function seedWeek(p: Page, zoom: number, allDayHeight?: number) {
+  await p.evaluate(
+    async ({ storage, model, zoom, allDayHeight }) => {
+      const { native, load, save } = await import(storage)
+      if (native) throw new Error('Browser fixtures only')
+      const { newTask } = await import(model)
+      const store = await load(false)
+      const tasks = [
+        { ...newTask('work', '2030-04-17', 480, 'Solid'), duration: 420 },
+        { ...newTask('study', '2030-04-18', 480, 'Behind', 2), duration: 420 },
+        { ...newTask('work', '2030-04-19', 480, 'Closed'), duration: 420, done: true },
+        newTask('inbox', '2030-04-18', null, 'All-day'),
+      ]
+      const settings = [{ ...store.data.settings[0], layer: 1, zoom, allDayHeight, showDone: true }]
+      await save(store, { ...store.data, tasks, settings })
+    },
+    { storage: '/src/storage.ts', model: '/src/model.ts', zoom, allDayHeight },
+  )
+  await p.reload()
+  await expect(p.locator('.event.faded')).toHaveCount(1)
+  await expect(p.locator('.event.completed')).toHaveCount(1)
 }
 
 test.describe('all-day divider on a high-density screen', () => {
   test.use({ deviceScaleFactor: 2 })
+  test('collapsing a resized all-day row leaves no divider at its former edge over the scrolled week', async ({
+    page: p,
+  }) => {
+    const zoom = 96
+    await seedWeek(p, zoom, 132)
+    const grid = p.locator('.grid-wrap')
+    const header = grid.locator('.grid-header')
+    const toggle = header.getByRole('button', { name: 'All day', exact: true })
+    await expect(divider(p)).toHaveAttribute('aria-valuenow', '132')
+    await grid.evaluate((el, scroll) => (el.scrollTop = scroll), 13.5 * zoom)
+    for (const dy of [-30, 30]) {
+      await pull(p, 0.6, dy)
+      await p.mouse.up()
+    }
+    await expect(divider(p)).toHaveAttribute('aria-valuenow', '132')
+    const oldEdge = await header.evaluate((el) => el.getBoundingClientRect().bottom)
+    await toggle.click()
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    await expect(grid).toHaveJSProperty('scrollTop', 13.5 * zoom)
+    expect(await header.evaluate((el) => el.getBoundingClientRect().bottom)).toBeLessThan(oldEdge - 4)
+    const cards = grid.locator('.event')
+    await expect(cards).toHaveCount(3)
+    for (const card of await cards.all()) {
+      const box = (await card.boundingBox())!
+      expect(box.y).toBeLessThan(oldEdge - 4)
+      expect(box.y + box.height).toBeGreaterThan(oldEdge + 4)
+    }
+    await checkPaint(p, oldEdge)
+    await expect(header).toHaveCSS('border-bottom-width', '1px')
+    await expect(header).toHaveCSS('box-shadow', 'none')
+  })
   test('hour rules stay in empty space throughout a resize over solid, background and completed cards', async ({
     page: p,
   }) => {
-    await p.evaluate(
-      async ([storage, model]) => {
-        const { native, load, save } = await import(storage)
-        if (native) throw new Error('Browser fixtures only')
-        const { newTask } = await import(model)
-        const store = await load(false)
-        const tasks = [
-          { ...newTask('work', '2030-04-17', 480, 'Solid'), duration: 420 },
-          { ...newTask('study', '2030-04-18', 480, 'Behind', 2), duration: 420 },
-          { ...newTask('work', '2030-04-19', 480, 'Closed'), duration: 420, done: true },
-          newTask('inbox', '2030-04-18', null, 'All-day'),
-        ]
-        const settings = [{ ...store.data.settings[0], layer: 1, zoom: 64, showDone: true }]
-        await save(store, { ...store.data, tasks, settings })
-      },
-      ['/src/storage.ts', '/src/model.ts'],
-    )
-    await p.reload()
-    await expect(p.locator('.event.faded')).toHaveCount(1)
-    await expect(p.locator('.event.completed')).toHaveCount(1)
+    await seedWeek(p, 64)
     await p.locator('.grid-wrap').evaluate((el) => (el.scrollTop = 9 * 64 + 13))
     await pull(p, 0.02, 47)
     await checkPaint(p)

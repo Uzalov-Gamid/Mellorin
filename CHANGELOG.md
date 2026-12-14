@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### 1.0.0-alpha.18
+
+- Keep the all-day separator inside the calendar header. On macOS, collapsing a resized row could leave a line across timed tasks at the old divider position.
+
 ### 1.0.0-alpha.17
 
 - Use dark teal actions, selection backgrounds and focus accents across the calendar, lists, planner and settings. Existing list, card and priority colors are unchanged.
