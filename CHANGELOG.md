@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### 1.0.0-alpha.15
+
+- Resize a long task across the free part of either edge even when a short task appears inside it. Completed tasks keep the same hit area at the current-time line.
+
 ### 1.0.0-alpha.14
 
 - Move the dates and tasks together as you pan the multi-day calendar. See adjacent days before the gesture settles.

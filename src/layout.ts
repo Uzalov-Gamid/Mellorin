@@ -242,7 +242,15 @@ export function forLayer<T>(rows: T[], layer: LayerView, get: (v: T) => Layer) {
   }
 }
 type Placed<T> = { item: T; left: number; width: number; group?: Zone }
-type HostCaption = { type: 'host'; start: number; end: number; duration: number; shared: boolean }
+type HostCaption = {
+  type: 'host'
+  start: number
+  end: number
+  duration: number
+  shared: boolean
+  startGap: number
+  endGap: number
+}
 type Nesting = { type: 'inset'; parent: string } | HostCaption
 const sharedWidth = 0.5
 type Card = Placed<Segment> & { nesting?: Nesting }
@@ -309,12 +317,29 @@ function caption(
   }
   if ((end - start) * scale < 42) gap(host.end)
   const shared = (end - start) * scale < cardPitch
-  return { type: 'host', start: shared ? 0 : start, end: shared ? duration : end, duration, shared }
+  // The caption search stops at the first suitable gap. Only the actual
+  // inset footprints can tell us whether either resize edge is obstructed.
+  let startGap = duration,
+    endGap = duration
+  for (const entry of brief) {
+    startGap = Math.min(startGap, entry.start - host.start)
+    endGap = Math.min(endGap, host.end - Math.max(entry.end, entry.start + minMinutes))
+  }
+  return {
+    type: 'host',
+    start: shared ? 0 : start,
+    end: shared ? duration : end,
+    duration,
+    shared,
+    startGap,
+    endGap,
+  }
 }
 
 export function nestingStyle(nesting: Nesting | undefined, scale: number, inset: number) {
   if (nesting?.type !== 'host') return {}
   const width = nesting.shared ? sharedWidth : 1
+  const reserved = nesting.shared ? '48%' : '85%'
   const top = Math.max(0, nesting.start * scale - inset)
   const full = Math.max(cardHitSize, nesting.duration * scale - inset - 2)
   const height = Math.min(full - top, Math.max(cardHitSize, nesting.end * scale - inset - top - 2))
@@ -327,8 +352,8 @@ export function nestingStyle(nesting: Nesting | undefined, scale: number, inset:
     // A nested event owns the part of its host edge which it actually covers.
     '--resize-start': top < 7 ? '31px' : '0px',
     '--resize-end': top + 31 > full ? '31px' : '0px',
-    '--reserve-start': nesting.shared ? '48%' : top < 7 ? '0%' : '85%',
-    '--reserve-end': nesting.shared ? '48%' : full - top - height < 7 ? '0%' : '85%',
+    '--reserve-start': nesting.startGap * scale - inset < 7 ? reserved : '0%',
+    '--reserve-end': nesting.endGap * scale < 7 ? reserved : '0%',
     '--host-height': full + 'px',
     '--host-width': 100 / width + '%',
   }
