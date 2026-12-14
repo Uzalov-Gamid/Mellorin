@@ -8,16 +8,16 @@
 git status -sb
 git fetch origin
 git log -3 --oneline --decorate
-gh pr view 90 --json state,isDraft,baseRefName,headRefName,headRefOid,url
-gh issue view 88
-gh pr checks 90
+gh pr list --base app
+gh issue view 91
+gh run list --limit 5
 ```
 
-Если есть локальные изменения, сначала проверить `git diff` и `git diff --cached`. Сохранить свою работу до переключения ветки. Пока [PR 90](https://github.com/Uzalov-Gamid/Mellorin/pull/90) открыт, разработка идёт в `feat/desktop-planner`. Для чистой копии перейти туда командой `git switch feat/desktop-planner`, затем `git pull --ff-only`. Если PR уже объединён, обновить `app` и открыть новую ветку от неё.
+Если есть локальные изменения, сначала проверить `git diff` и `git diff --cached`. Сохранить свою работу до переключения ветки. Для открытого PR сверить хеш проверок с вершиной ветки и выполнить `gh pr checks`. После объединения обновить `app` через `git pull --ff-only` и открыть новую ветку от неё.
 
 ## Текущая задача
 
-Статус проверок и конкретный следующий шаг хранит [№88](https://github.com/Uzalov-Gamid/Mellorin/issues/88). На исходном коммите `73dc892` первый совместный прогон Chrome выявил девять падений. Для сравнения всегда сверять хеш последнего прогона с вершиной ветки. Исправления отправлять в этот же PR небольшими коммитами вместе с тестами. После каждого проверенного этапа обновлять №88.
+[Оболочка и планировщик](https://github.com/Uzalov-Gamid/Mellorin/pull/90) вошли в `app`. [№91](https://github.com/Uzalov-Gamid/Mellorin/issues/91) охватывает ширину дней и цвет карточек. Сценарии для повторной проверки находятся в `e2e/weekWidth.spec.ts` и `e2e/editorColors.spec.ts`. При изменении интерфейса обновить иллюстрации на демонстрационных данных.
 
 | Область | Где искать |
 | --- | --- |

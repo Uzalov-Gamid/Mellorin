@@ -10,14 +10,10 @@
   scrollbar-width: thin;
   overflow-anchor: none;
   --ruler: 66px;
-  --day-width: 103px;
-}
-.grid-wrap.dense {
-  --day-width: 88px;
 }
 .timegrid {
   width: 100%;
-  min-width: var(--min-tracks, calc(var(--ruler) + var(--count) * var(--day-width)));
+  min-width: 0;
   position: relative;
 }
 .grid-header {
@@ -619,9 +615,6 @@
   .drawer {
     width: 272px;
   }
-  .grid-wrap {
-    --day-width: 94px;
-  }
 }
 @media (max-width: 1150px) {
   .drawer {
@@ -666,7 +659,6 @@
     gap: 2px;
   }
   .grid-wrap {
-    --day-width: 86px;
     --ruler: 55px;
   }
   .event-title {
@@ -758,7 +750,6 @@
     height: 27px;
   }
   .grid-wrap {
-    --day-width: 84px;
     --ruler: 52px;
   }
   .hour-labels > span {

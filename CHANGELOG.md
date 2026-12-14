@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### 1.0.0-alpha.7
+
+- Week and multi-day views fit the available width, even when entries overlap or side panels are open.
+- Events and tasks have a colored background and a stripe on the left in their list’s color. Titles appear above the time.
+
 ### 1.0.0-alpha.6
 
 - Browse lists from a dark desktop sidebar, jump between views from the navigation rail and use native macOS window controls.

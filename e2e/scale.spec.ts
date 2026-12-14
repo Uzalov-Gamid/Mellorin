@@ -85,7 +85,7 @@ test('a WebKit pinch and control-wheel zoom keep the time under the pointer fixe
   expect(Math.abs((await instant(p)) - start)).toBeLessThan(1.2)
   await ready(p)
 })
-test('changes a whole week once on horizontal momentum and respects an overflowing grid', async ({
+test('changes one week per horizontal gesture and fits the week after narrowing the window', async ({
   page: p,
 }) => {
   const move = () =>
@@ -99,9 +99,12 @@ test('changes a whole week once on horizontal momentum and respects an overflowi
   expect((await move()).every(Boolean)).toBeTruthy()
   await expect(day(p, 22)).toHaveCount(1)
   await p.setViewportSize({ width: 413, height: 770 })
-  await expect.poll(() => grid(p).evaluate((el) => el.scrollWidth > el.clientWidth)).toBeTruthy()
-  expect((await move()).some(Boolean)).toBeFalsy()
-  await expect(day(p, 22)).toHaveCount(1)
+  await expect
+    .poll(() => grid(p).evaluate((el) => el.scrollWidth - el.clientWidth))
+    .toBeLessThanOrEqual(1)
+  await expect(day(p, 28)).toBeInViewport()
+  expect((await move()).every(Boolean)).toBeTruthy()
+  await expect(day(p, 29)).toHaveCount(1)
 })
 test('remaining time starts at eight or now, excludes expired days and counts overlapping time once', async ({
   page: p,
