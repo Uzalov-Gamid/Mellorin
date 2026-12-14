@@ -1,9 +1,9 @@
 import { test, expect, type Page, type Locator } from '@playwright/test'
-import { choose } from './choose'
+import { arrangeTasks, choose } from './choose'
 import { TIME_BLOCKS_ENABLED } from '../src/features'
 const button = (s: Page | Locator, name: string) => s.getByRole('button', { name, exact: true })
 const field = (s: Page | Locator, name: string) => s.getByLabel(name, { exact: true })
-const open = (p: Page) => button(p, 'Toggle tasks').click()
+const open = arrangeTasks
 const panel = (p: Page) => p.locator('.tools-arrange')
 const dialog = (p: Page) => p.getByRole('dialog')
 const menu = (p: Page, name: string) => p.getByRole('menuitem', { name, exact: true })
@@ -224,7 +224,7 @@ test('Narrow Russian panel and context menu fit a compact screen', async ({ page
   await button(p, 'Settings').click()
   await choose(field(dialog(p), 'Language'), 'ru')
   await button(dialog(p), 'Готово').click()
-  await button(p, 'Боковая панель').click()
+  await button(p, 'Ещё').click()
   await button(p, 'Разобрать задачи').click()
   const drawer = panel(p)
   await field(drawer, 'Быстрая задача').fill(

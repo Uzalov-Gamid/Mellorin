@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { nearestZoom, rulerStep, swipeTracker } from '../src/gridGestures'
+import { resizeMinute } from '../src/drag'
 import { HOUR_LEVELS } from '../src/model'
 
 describe('hour scale and trackpad swipes', () => {
@@ -30,4 +31,33 @@ describe('hour scale and trackpad swipes', () => {
     expect(track(21, 250)).toBe(0)
     expect(track(3, 255)).toBe(1)
   })
+})
+
+it('previews partial movement immediately and suppresses inertial feedback after a turn', () => {
+  const hints: number[] = []
+  const track = swipeTracker((delta) => hints.push(delta))
+  expect(track(-7, 0)).toEqual(0)
+  expect(track(-30, 8)).toEqual(0)
+  expect(track(-24, 16)).toEqual(-1)
+  expect(track(-12, 24)).toEqual(0)
+  expect(track(20, 32)).toEqual(0)
+  expect(hints).toEqual([7, 37, -20])
+})
+
+it('keeps minute precision at rest and never snaps a short pull in the opposite direction', () => {
+  for (const zoom of HOUR_LEVELS) {
+    const scale = zoom / 60
+    for (const end of [0, 1, 15, 58, 60, 63, 74, 1439]) {
+      expect(resizeMinute(end, 2 / scale, scale)).toBe(end)
+      expect(resizeMinute(end, 5 / scale, scale)).toBeGreaterThan(end)
+      expect(resizeMinute(end, -5 / scale, scale)).toBeLessThan(end)
+    }
+  }
+})
+
+it('ignores a noisy vertical or reversed sample in the inertial tail', () => {
+  const swipe = swipeTracker()
+  const samples = [31, 31, 0, 29, -1, 21, 17, 15, 7, 5]
+  expect(samples.map((dx, i) => swipe(dx, 10 * i)).filter(Boolean)).toEqual([1])
+  expect(swipe(-65, 110)).toBe(-1)
 })

@@ -1,5 +1,5 @@
 import { test, expect, type Page, type Locator } from '@playwright/test'
-import { choose, inspectChoices } from './choose'
+import { arrangeTasks, choose, inspectChoices } from './choose'
 const button = (area: Page | Locator, name: string) => area.getByRole('button', { name, exact: true })
 const field = (area: Page | Locator, name: string) => area.getByLabel(name, { exact: true })
 const dialog = (p: Page) => p.getByRole('dialog').last()
@@ -247,7 +247,7 @@ test('imports empty directory names and makes an unused tag available in search,
   await field(d, 'Search tasks').fill('unused')
   await expect(d.getByRole('group', { name: 'Tags' }).getByRole('option')).toContainText('#unused')
   await p.keyboard.press('Escape')
-  await button(p, 'Toggle tasks').click()
+  await arrangeTasks(p)
   const drawer = p.locator('.tools-arrange')
   await field(drawer, 'Quick add').fill('Write notes')
   await button(drawer, 'Add task').click()

@@ -284,3 +284,47 @@ test('an event template opened in a fresh draft uses the current defaults instea
   await expect(field(d, 'Start')).toHaveValue('10:30')
   await expect(field(d, 'End')).toHaveValue('12:00')
 })
+
+test('swiping and reduced motion are independent calendar preferences and survive a restart', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  const d = await preferences(page)
+  const grid = page.locator('.grid-wrap')
+  const swipe = (deltaX: number) =>
+    grid.evaluate((el, x) => {
+      const event = new WheelEvent('wheel', { deltaX: x, bubbles: true, cancelable: true })
+      el.dispatchEvent(event)
+      return { consumed: event.defaultPrevented, preview: el.style.getPropertyValue('--period-offset') }
+    }, deltaX)
+  const dates = toggle(d, 'Swipe to change dates')
+  const motion = toggle(d, 'Reduce motion')
+  await button(d, 'Calendar').click()
+  await expect(dates).toBeChecked()
+  await expect(motion).not.toBeChecked()
+  await dates.uncheck()
+  await motion.check()
+  await done(page)
+  await page.reload()
+  await expect(page.locator('html')).toHaveAttribute('data-reduce-motion', 'true')
+  await expect(grid).toBeVisible()
+  expect(await swipe(90)).toEqual({ consumed: false, preview: '' })
+  await week(page, [15, 16, 17, 18, 19, 20, 21])
+  await button(page, 'Next period').click()
+  await week(page, [22, 23, 24, 25, 26, 27, 28])
+  await preferences(page)
+  await button(d, 'Calendar').click()
+  await expect(dates).not.toBeChecked()
+  await expect(motion).toBeChecked()
+  await dates.check()
+  await done(page)
+  expect(await swipe(-23)).toEqual({ consumed: true, preview: '' })
+  await swipe(-72)
+  await week(page, [15, 16, 17, 18, 19, 20, 21])
+  expect(
+    await grid
+      .locator('.day-cell')
+      .first()
+      .evaluate((el) => el.getAnimations().length),
+  ).toBe(0)
+})

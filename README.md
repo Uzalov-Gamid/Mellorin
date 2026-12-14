@@ -8,6 +8,8 @@ A personal calendar that works offline. Capture an idea, give it time on your ca
 
 ![Mellorin with an example week](docs/calendar-en.png)
 
+[Customize the sidebar](docs/preferences-en.png) · [Task and list interactions](docs/interaction-reference.md)
+
 ## Try the development version
 
 Use Node.js 24 or 26 and npm. The desktop build also needs Rust and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/).

@@ -17,6 +17,10 @@ gh run list --limit 5
 
 ## Текущая задача
 
+В alpha.11 проверьте [жесты и изменение интервала](https://github.com/Uzalov-Gamid/Mellorin/issues/99) на физическом трекпаде, [управление списками](https://github.com/Uzalov-Gamid/Mellorin/issues/100) в двух окнах с синтетическими задачами, [статус выполнения](https://github.com/Uzalov-Gamid/Mellorin/issues/101) и [горячие клавиши слоёв](https://github.com/Uzalov-Gamid/Mellorin/issues/102). Примеры в `e2e/scale.spec.ts`, `e2e/listRemoval.spec.ts`, `e2e/sidebarSettings.spec.ts`, `e2e/editorColors.spec.ts` и `e2e/layerShortcuts.spec.ts`. При изменении настроек проверяйте схему резервной копии и восстановление прежних данных. Дальнейшие сценарии собраны в [обзоре настроек и навигации](interaction-reference.md).
+
+## Предыдущие изменения
+
 [Оболочка и планировщик](https://github.com/Uzalov-Gamid/Mellorin/pull/90) вошли в `app`. [№91](https://github.com/Uzalov-Gamid/Mellorin/issues/91) охватывает ширину дней и цвет карточек. Сценарии для повторной проверки находятся в `e2e/weekWidth.spec.ts` и `e2e/editorColors.spec.ts`. При изменении интерфейса обновить иллюстрации на демонстрационных данных.
 
 [№93](https://github.com/Uzalov-Gamid/Mellorin/issues/93) охватывает часы, отметку выполнения и отключение рамок. В alpha.8 флаг `TIME_BLOCKS_ENABLED` в `src/features.ts` выключен. Для проверки взять старую синтетическую копию с рамками. В сетке должны остаться задачи, в перерыве должно быть можно назначить дело. В полной копии после экспорта должны сохраниться исходные рамки.

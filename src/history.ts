@@ -1,7 +1,8 @@
 import type { Snapshot, Task, Prefs, List } from './model'
 import { sameRecord } from './storage'
+import { redirectListLinks } from './listRemoval'
 
-export type Change = { before: Snapshot; after: Snapshot; restore?: boolean }
+export type Change = { before: Snapshot; after: Snapshot; restore?: boolean; listDestination?: string }
 
 // A navigation change, a timer tick or a template saved inside the editor is
 // independent of the last calendar edit. Undo only what that edit changed.
@@ -40,14 +41,16 @@ export function replay(current: Snapshot, change: Change, redo = false): Snapsho
   const from = redo ? before : after,
     to = redo ? after : before
   const prefs: Prefs = { ...current.settings[0] }
-  if (restore) {
+  // A deleted list also redirects the default destination, the timer and
+  // sidebar preferences. Restore only values untouched since that action.
+  const listRemoval = before.lists.length > after.lists.length
+  if (restore || listRemoval) {
     const a = from.settings[0],
       b = to.settings[0]
     for (const key of new Set([...Object.keys(a), ...Object.keys(b)]) as Set<keyof Prefs>) {
       if (sameRecord(prefs[key], a[key]) && !sameRecord(a[key], b[key])) Reflect.set(prefs, key, b[key])
     }
-  }
-  if (!restore) {
+  } else {
     // Merged files may contribute folders or tags without adding a task. They
     // are part of the undoable import, unlike the current view and scroll.
     for (const key of ['savedTags', 'savedFolders'] as const) {
@@ -67,13 +70,25 @@ export function replay(current: Snapshot, change: Change, redo = false): Snapsho
     prefs.selectedFolder = ''
   if (prefs.arrange?.list && !lists.some((l) => l.id === prefs.arrange?.list && !l.archived))
     prefs.arrange = { ...prefs.arrange, list: '' }
-  return {
-    ...to,
-    lists,
+  let links = {
     settings: [prefs],
     sessions: priorRows(current.sessions, from.sessions, to.sessions),
     templates: priorRows(current.templates, from.templates, to.templates),
   }
+  // A template, timer or preference saved after undo can point to the
+  // restored list. Redo must redirect those references without discarding
+  // independent edits. Undoing list creation has no explicit destination.
+  if (from.lists !== to.lists) {
+    const kept = new Set(lists.map((l) => l.id))
+    const target =
+      lists.find((l) => l.id === change.listDestination && !l.archived) ||
+      lists.find((l) => l.id === 'inbox' && !l.archived) ||
+      lists.find((l) => !l.archived)
+    if (target)
+      for (const list of from.lists)
+        if (!kept.has(list.id)) links = redirectListLinks(links, list.id, target.id)
+  }
+  return { ...to, lists, ...links }
 }
 
 export function recordChanges(before: Snapshot, after: Snapshot, now = Date.now()): Snapshot {

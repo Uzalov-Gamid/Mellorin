@@ -43,7 +43,8 @@ test('the first task starts without a date and stays reachable by keyboard in Ar
 test('Escape exits the current drawer field without discarding a quick-add draft', async ({
   page: p,
 }) => {
-  await button(p, 'Toggle tasks').press('Enter')
+  await button(p, 'More options').press('Enter')
+  await button(p.locator('.pop.options'), 'Arrange tasks').press('Enter')
   const drawer = p.locator('.drawer')
   const quick = field(drawer, 'Quick add')
   await quick.fill('A new task')
@@ -65,7 +66,7 @@ test('Escape exits the current drawer field without discarding a quick-add draft
 })
 
 test('planner Escape leaves the time field first and the workspace second', async ({ page: p }) => {
-  await button(sidebar(p), 'Day planner').press('Enter')
+  await button(p, 'Open day planner').press('Enter')
   const from = field(p, 'Look for time from')
   const bar = p.locator('.desk-bar')
   await expect(button(bar, 'Undo')).toBeDisabled()
@@ -80,7 +81,7 @@ test('planner Escape leaves the time field first and the workspace second', asyn
 })
 
 test('countdown Undo and Redo follow available history', async ({ page: p }) => {
-  await button(sidebar(p), 'Countdown').press('Enter')
+  await button(p, 'Open countdowns').press('Enter')
   const bar = p.locator('.desk-bar')
   const undo = button(bar, 'Undo'),
     redo = button(bar, 'Redo')
@@ -108,6 +109,7 @@ test('countdown Undo and Redo follow available history', async ({ page: p }) => 
 
 test('dialogs opened from More return keyboard focus to the menu button', async ({ page: p }) => {
   const more = button(p, 'More options')
+  await p.setViewportSize({ width: 410, height: 760 })
   const actions = ['Settings', 'Sources and backups']
   if (TIME_BLOCKS_ENABLED) actions.push('New time block')
   for (const action of actions) {
@@ -170,7 +172,7 @@ test('Tab reaches the sidebar actions and leaves the overlay at both edges', asy
   await tabTo('Next month')
   await p.keyboard.press('Tab')
   await expect(side.locator('.mini-days button[aria-pressed=true]')).toBeFocused()
-  for (const name of ['Calendar', 'All tasks', 'Arrange tasks', 'Add list']) await tabTo(name)
+  for (const name of ['Calendar', 'All tasks', 'Add list']) await tabTo(name)
   await p.keyboard.press('Enter')
   await expect(dialog(p)).toBeVisible()
   await p.keyboard.press('Escape')
@@ -190,4 +192,21 @@ test('Tab reaches the sidebar actions and leaves the overlay at both edges', asy
   await tabTo('Inbox')
   await p.keyboard.press('Escape')
   await returned()
+})
+
+test('the expanded sidebar and desktop menu each expose only their own actions', async ({ page }) => {
+  const side = sidebar(page)
+  await expect(button(side, 'Settings')).toBeVisible()
+  await expect(button(side, 'Arrange tasks')).toHaveCount(0)
+  await expect(button(side, 'Create task from sidebar')).toHaveCount(0)
+  await expect(button(page, 'Application preferences')).toHaveCount(0)
+  await button(page, 'More options').click()
+  const menu = page.locator('.pop.options')
+  for (const name of ['Task without a date', 'Task lists', 'Search', 'Settings', 'Sources and backups'])
+    await expect(button(menu, name)).toHaveCount(0)
+  await expect(button(menu, 'Arrange tasks')).toBeVisible()
+  await button(menu, 'Arrange tasks').click()
+  await expect(page.locator('.tools-arrange')).toBeVisible()
+  await button(page, 'Close tasks').click()
+  await expect(page.locator('.tools-arrange')).toHaveCount(0)
 })

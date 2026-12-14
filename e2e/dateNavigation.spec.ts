@@ -23,7 +23,7 @@ async function map(p: Page, days: string[]) {
   })
   await button(d, 'Import ' + days.length).click()
   await expect(p.locator('.sr[aria-live]')).toBeEmpty()
-  await button(p.locator('.sidebar'), 'Day planner').click()
+  await button(p, 'Open day planner').click()
   await expect(active(p).getByRole('button')).toHaveCount(days.length)
   const filter = p.getByLabel('Activity list', { exact: true })
   await filter.press('Tab')
@@ -188,7 +188,7 @@ test.describe('Russian date navigation', () => {
       buffer: Buffer.from('- [x] Конспект @due(2030-09-15)\n- [x] Практика @due(2030-09-15)'),
     })
     await button(d, 'Добавить 2').click()
-    await button(p.locator('.sidebar'), 'План дня').click()
+    await button(p, 'Открыть план дня').click()
     const days = p.getByRole('group', { name: 'Активные дни' })
     await expect(days).toHaveAccessibleDescription(/по активным дням/)
     await expect(tabStop(days)).toHaveAccessibleName(/15 сентября 2030.*Сегодня.*Записей 2/)

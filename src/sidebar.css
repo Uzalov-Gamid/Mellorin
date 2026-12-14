@@ -177,6 +177,19 @@
   font-size: 12px;
   font-weight: 520;
 }
+.task-sidebar .side-scroll .tools-toggle {
+  justify-content: space-between;
+  padding-inline: 0;
+  border-radius: 0;
+  width: calc(100% - 16px);
+}
+.task-sidebar .side-scroll .tools-toggle:hover {
+  color: var(--ink);
+}
+.tools-toggle svg {
+  width: 15px;
+  height: 15px;
+}
 .task-sidebar .side-scroll .list-count {
   min-width: 14px;
   flex: none;
@@ -193,14 +206,29 @@
   display: flex;
   flex-direction: column;
 }
+.task-sidebar .side-scroll .sidebar-lists-heading {
+  justify-content: space-between;
+  align-items: center;
+  min-height: 28px;
+  margin-right: 2px;
+}
 .task-sidebar .side-scroll .add-sidebar-list {
-  order: 1;
-  margin-top: 2px;
-  min-height: 36px;
-  color: var(--muted);
-  font-size: 12.5px;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  min-height: 26px;
+  padding: 3px 6px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--accent);
+  background: transparent;
+}
+.task-sidebar .side-scroll .add-sidebar-list svg {
+  width: 15px;
+  height: 15px;
 }
 .task-sidebar .side-scroll .add-sidebar-list:hover {
+  background: var(--hover);
   color: var(--ink);
 }
 .task-sidebar .side-scroll .folder-link .side-btn {
@@ -281,6 +309,7 @@
 .task-sidebar .sidebar-task .sidebar-actions {
   opacity: 0;
 }
+.task-sidebar .sidebar-list .cal-list .sidebar-edit-list,
 .task-sidebar .sidebar-list .cal-list .sidebar-fold-list,
 .task-sidebar .sidebar-list .cal-list.muted-list .list-eye,
 .task-sidebar .sidebar-list .cal-list:is(:hover, :focus-within) .icon,
@@ -389,7 +418,7 @@
   width: 14px;
   height: 14px;
   border: 1.3px solid currentColor;
-  border-radius: 50%;
+  border-radius: var(--task-check-radius);
 }
 .task-sidebar .sidebar-task-box svg {
   opacity: 0;

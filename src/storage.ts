@@ -153,7 +153,7 @@ async function writeRevision(store: Store, next: Snapshot) {
 }
 
 // Navigation can differ between a task popout and the main calendar.
-export function windowView(p: Snapshot['settings'][number]) {
+export function windowView(p: Snapshot['settings'][number], lists?: Snapshot['lists']) {
   const {
     area,
     selectedList,
@@ -175,9 +175,10 @@ export function windowView(p: Snapshot['settings'][number]) {
     showDone,
     minGap,
   } = p
+  const missing = (id?: string) => id && lists && !lists.some((l) => l.id === id && !l.archived)
   return {
     area,
-    selectedList,
+    selectedList: missing(selectedList) ? '' : selectedList,
     selectedFolder,
     selectedTag,
     sidebarWidth,
@@ -185,7 +186,7 @@ export function windowView(p: Snapshot['settings'][number]) {
     smart,
     sidebar,
     drawer,
-    arrange,
+    arrange: arrange && missing(arrange.list) ? { ...arrange, list: '' } : arrange,
     collapsed,
     layer,
     zoom,
@@ -212,10 +213,66 @@ export function sameRecord(a: unknown, b: unknown): boolean {
   for (const key of keys) if (!sameRecord(Reflect.get(a, key), Reflect.get(b, key))) return false
   return true
 }
+// A dialog may outlive its destination list even if the latest snapshot
+// has already arrived. Reject newly orphaned links, but permit edits to
+// legacy rows retaining the same unresolved link in the same field.
+function checkDestinations(stored: Snapshot, next: Snapshot, before = stored) {
+  const buckets = ['tasks', 'templates', 'blocks', 'sources'] as const
+  if (
+    before.lists === next.lists &&
+    stored.lists === next.lists &&
+    buckets.every((k) => stored[k] === next[k])
+  )
+    return next
+  const known = new Set(next.lists.map((l) => l.id))
+  // A concurrent preference or timer update can be the other half of a
+  // deletion race. Historical links already missing in the base are allowed.
+  if (before !== stored && before.lists !== next.lists) {
+    const lost = new Set(before.lists.filter((l) => !known.has(l.id)).map((l) => l.id))
+    if (lost.size) {
+      const p = next.settings[0]
+      const missing = (id?: string) => id && lost.has(id)
+      if (
+        missing(p.selectedList) ||
+        missing(p.arrange?.list) ||
+        missing(p.defaultListId) ||
+        p.hiddenSidebarLists?.some(missing) ||
+        missing(p.timer?.task?.list) ||
+        missing(p.timer?.active?.task?.list) ||
+        next.sessions.some((s) => missing(s.task?.list))
+      )
+        throw Error('stale')
+    }
+  }
+  const removed = stored.lists !== next.lists && stored.lists.some((l) => !known.has(l.id))
+  for (const key of buckets) {
+    const previous = stored[key]
+    if (!removed && previous === next[key]) continue
+    type Entry = Snapshot[typeof key][number]
+    let originals: Map<string, Entry> | undefined
+    function check(id: string, list: string, day?: string) {
+      if (known.has(list)) return
+      if (removed && stored.lists.some((l) => l.id === list)) throw Error('stale')
+      originals ??= new Map(previous.map((r) => [r.id, r]))
+      const old = originals.get(id)
+      const prior = day && old && 'skip' in old ? old.skip[day]?.list : old?.list
+      if (prior !== list) throw Error('stale')
+    }
+    next[key].forEach((row, i) => {
+      if (!removed && row === previous[i]) return
+      check(row.id, row.list)
+      if ('skip' in row) {
+        for (const [day, patch] of Object.entries(row.skip))
+          if (patch?.list) check(row.id, patch.list, day)
+      }
+    })
+  }
+  return next
+}
 // A sibling window may have refreshed while this change was already queued.
 // Replay only the user's delta. Never overwrite another editor's changed row.
 export function mergeLocalChange(before: Snapshot, desired: Snapshot, stored: Snapshot): Snapshot {
-  if (before === stored) return desired
+  if (before === stored) return checkDestinations(stored, desired)
   const next = { ...stored }
   for (const collection of collections) {
     if (before[collection] === desired[collection]) continue
@@ -256,5 +313,5 @@ export function mergeLocalChange(before: Snapshot, desired: Snapshot, stored: Sn
     }
     if (changed) Object.assign(next, { [collection]: [...current.values()] })
   }
-  return next
+  return checkDestinations(stored, next, before)
 }

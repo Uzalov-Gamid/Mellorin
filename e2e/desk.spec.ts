@@ -31,6 +31,8 @@ async function capture(p: Page, title: string) {
 }
 async function visit(p: Page, name: string) {
   if (!(await p.locator('.sidebar').isVisible())) await button(p, 'Toggle sidebar').click()
+  const tools = button(p.locator('.sidebar'), 'Tools')
+  if ((await tools.getAttribute('aria-expanded')) === 'false') await tools.click()
   await button(p.locator('.sidebar'), name).click()
   await expect(p.locator('.desk-bar h1')).toHaveText(name)
 }
@@ -77,6 +79,7 @@ test('countdowns and annual birthdays are isolated, pinned, editable from all-da
   )
   await button(d, 'Import').click()
   await expect(p.locator('.desk-date')).toHaveCount(3)
+  await expect(p.locator('.desk-date').filter({ hasText: 'Leap Day' })).toContainText('28 February 2031')
   await button(p, 'Import dates').click()
   await field(d, 'JSON file').setInputFiles(
     json('cards', { local: [{ id: 'one', kind: 'birthday', date: '02-29', title: 'Leap Day' }] }),
@@ -85,6 +88,22 @@ test('countdowns and annual birthdays are isolated, pinned, editable from all-da
   await p.keyboard.press('Escape')
   await expect(d).toHaveCount(0)
   await expect(p.locator('.desk-bar h1')).toHaveText('Countdown')
+})
+
+test('a yearless leap-day birthday shows the next valid date in Russian', async ({ page }) => {
+  await load(page)
+  await page.evaluate(async (storage) => {
+    const { load, save, native } = await import(storage)
+    if (native) throw new Error('Browser fixtures only')
+    const store = await load(false)
+    await save(store, {
+      ...store.data,
+      settings: [{ ...store.data.settings[0], language: 'ru', area: 'countdowns' }],
+      countdowns: [{ id: 'one', kind: 'birthday', date: '02-29', title: 'День рождения' }],
+    })
+  }, '/src/storage.ts')
+  await page.reload()
+  await expect(page.locator('.desk-date')).toContainText('28 февраля 2031')
 })
 
 test('timer persists paused work, settles a deadline off-screen and logs a second stopwatch session', async ({

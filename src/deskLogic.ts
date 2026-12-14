@@ -8,7 +8,9 @@ import { distance, id, mins, pad, sumDays, type Day, type Snapshot } from './mod
 export function anniversary(date: string, year: number) {
   const part = date.slice(-5)
   const prefix = String(year).padStart(4, '0') + '-'
-  return prefix + (part === '02-29' && new Date(prefix + '02-29').getUTCMonth() === 2 ? '02-28' : part)
+  // WebKit rejects an invalid ISO February 29 while other engines normalize it to March.
+  const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0)
+  return prefix + (part === '02-29' && !leap ? '02-28' : part)
 }
 export function eventDate(record: Countdown, from: Day) {
   let on = record.date

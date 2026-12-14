@@ -7,6 +7,8 @@
   --menu-active: #464064;
   --menu-selected: #e0ddff;
   --menu-radius: 9px;
+  --task-check-radius: 4px;
+  --completed-opacity: 0.78;
   --soft: #1a1a1a;
   --faint: #262628;
   --hover: #343437;

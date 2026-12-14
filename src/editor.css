@@ -864,6 +864,37 @@ dialog .editor-form .editor-schedule .editor-reminder.field-pair > span {
 .editor-sheet .mark-sample {
   --tone: var(--ink);
 }
+dialog:has(> .editor-list) footer .remove-list {
+  color: var(--urgent);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-right: auto;
+  padding-inline: 5px;
+}
+dialog .list-removal-sheet {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+dialog .editor-list .list-removal {
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+dialog .list-removal p {
+  margin: 0;
+}
+dialog .editor-list .list-removal .app-select {
+  width: 100%;
+  border-color: var(--border);
+}
+dialog .editor-list .confirm-list-removal {
+  background: var(--urgent);
+  color: #1b1113;
+}
+dialog .editor-list .confirm-list-removal:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--urgent), white 12%);
+}
 .editor-list details,
 .editor-block details {
   padding: 9px 5px 3px;
@@ -1006,6 +1037,9 @@ dialog:has(> :is(.editor-form, .editor-block)) footer .remove {
   }
 }
 @media (max-width: 355px) {
+  dialog:has(> .editor-list) footer :is(.plain, .primary) {
+    padding-inline: 5px;
+  }
   dialog:has(> .editor-form) > .dialog-head {
     right: 3px;
   }

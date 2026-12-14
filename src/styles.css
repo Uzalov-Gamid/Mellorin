@@ -453,7 +453,7 @@ main {
   border: none;
   width: 24px;
   height: 24px;
-  /* Only the visible ring is round. The full square remains clickable. */
+  /* Keep the hit area larger than the visible mark. */
   border-radius: 0;
 }
 .tick::before {
@@ -465,7 +465,7 @@ main {
   width: 14px;
   height: 14px;
   border: 1.3px solid currentColor;
-  border-radius: 50%;
+  border-radius: var(--task-check-radius);
 }
 .tick:is(.done, :hover, :focus-visible)::before {
   background: color-mix(in srgb, currentColor 11%, transparent);

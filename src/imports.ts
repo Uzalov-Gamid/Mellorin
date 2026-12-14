@@ -20,6 +20,8 @@ import {
   distance,
   MARKS,
   HOUR_LEVELS,
+  smartViews,
+  sidebarItems,
   sumDays,
   inDeviceTime,
   deviceToZone,
@@ -171,11 +173,16 @@ const schema = z.object({
           hourFormat: z.enum(['12', '24']).optional(),
           weekStartsOn: z.union([z.literal(0), z.literal(1), z.literal(6)]).optional(),
           showWeekends: z.boolean().optional(),
+          swipeNavigation: z.boolean().optional(),
+          reduceMotion: z.boolean().optional(),
+          dimCompleted: z.boolean().optional(),
           mode: z.enum(['day', 'multi', 'month', 'week']),
           count: z.number().int().min(1).max(14),
           compactAllDay: z.boolean().optional(),
           allDayHeight: z.number().int().min(24).max(65535).optional(),
           sidebarWidth: z.number().int().min(176).max(360).optional(),
+          hiddenSidebarItems: z.array(z.enum(sidebarItems)).optional(),
+          hiddenSidebarLists: z.array(key).optional(),
           selectedTag: z.string().max(120).optional(),
           savedTags: z.array(z.string().trim().min(1).max(120)).optional(),
           savedFolders: z.array(z.string().trim().min(1).max(120)).optional(),
@@ -218,9 +225,7 @@ const schema = z.object({
           selectedFolder: z.string().max(120).optional(),
           listViews: z.record(z.string().regex(/^(folder:|smart:|tag:).+/), view).optional(),
           area: z.enum(['calendar', 'lists', 'countdowns', 'focus', 'planner']).optional(),
-          smart: z
-            .enum(['all', 'today', 'tomorrow', 'week', 'undated', 'overdue', 'completed', 'abandoned'])
-            .optional(),
+          smart: z.enum(smartViews).optional(),
           collapsed: z.array(z.string()).optional(),
           minGap: z.number().int().min(0).max(1440).optional(),
           showCountdowns: z.boolean().optional(),
@@ -236,10 +241,14 @@ export function restore(text: string): Snapshot {
   const { version, data } = JSON.parse(text)
   if (version !== 1 && version !== 2) throw Error('version')
   const s = schema.parse(data)
-  if (!s.lists.some((l) => !l.archived)) throw Error('missing list')
+  const active = s.lists.find((l) => !l.archived)
+  if (!active) throw Error('missing list')
   for (const rows of Object.values(s))
     if (new Set(rows.map((r) => r.id)).size !== rows.length) throw Error('duplicate key')
   const known = new Set(s.lists.map((l) => l.id))
+  // Older exports allowed a content-only template to keep a removed list.
+  // Applying a template always uses the draft's list, so its content is safe.
+  for (const template of s.templates) if (!known.has(template.list)) template.list = active.id
   const sources = new Set(s.sources.map((x) => x.id))
   for (const list of s.lists)
     if (list.sections && new Set(list.sections.map((v) => v.id)).size !== list.sections.length)

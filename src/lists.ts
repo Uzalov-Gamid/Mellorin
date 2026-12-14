@@ -5,6 +5,7 @@ import {
   type List,
   type ListOptions,
   type Smart,
+  smartViews,
   type Patch,
   type Occurrence,
   type Section,
@@ -26,16 +27,7 @@ import {
   validDay,
 } from './model'
 
-export const smartViews: Smart[] = [
-  'all',
-  'today',
-  'tomorrow',
-  'week',
-  'undated',
-  'overdue',
-  'completed',
-  'abandoned',
-]
+export { smartViews }
 export const smartLabels: Record<Smart, [string, string]> = {
   all: ['All tasks', 'Все задачи'],
   today: ['Today', 'Сегодня'],
