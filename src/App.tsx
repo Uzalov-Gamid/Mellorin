@@ -442,6 +442,7 @@ function Calendar({
     return () => window.clearTimeout(timer)
   }, [message])
   const [plannerOpen, setPlannerOpen] = useState(false)
+  const [plannerSidebar, setPlannerSidebar] = useState(false)
   const [suggestions, setSuggestions] = useState(plannerDefaults)
   const [minute, setMinute] = useState(0)
   const [settingsSection, setSettingsSection] = useState<PreferenceSection>('general')
@@ -477,7 +478,10 @@ function Calendar({
   }
   function togglePlanner() {
     dismissPanels()
-    if (!plannerOpen) setSuggestions(plannerDefaults())
+    if (!plannerOpen) {
+      setSuggestions(plannerDefaults())
+      setPlannerSidebar(prefs.sidebar && window.innerWidth >= 1480)
+    }
     setPlannerOpen(!plannerOpen)
   }
   const shown = useMemo(
@@ -1096,6 +1100,7 @@ function Calendar({
     undo,
     redo,
     toggleSide: (e?: React.MouseEvent<HTMLButtonElement>) => {
+      if (!small && plan) return setPlannerSidebar((v) => !v)
       if (!small) return setPrefs({ sidebar: !prefs.sidebar })
       if (sideOpen) return dismissPanels()
       sidebarTrigger.current = e?.currentTarget ?? null
@@ -1136,7 +1141,7 @@ function Calendar({
     !position && prefs.timer?.active ? (
       <TimerStatus data={data} actions={taskActions} show={() => navigate('focus')} />
     ) : null
-  const showSide = small ? sideOpen : prefs.sidebar
+  const showSide = small ? sideOpen : plan ? plannerSidebar : prefs.sidebar
   const isEmpty = !data.tasks.length && !data.blocks.length
   const focusMode = prefs.layer !== 0
   return (

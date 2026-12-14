@@ -151,8 +151,10 @@ dialog footer {
   .mac-window:not([data-demo='true']) .workspace {
     padding-top: 50px;
   }
-  .mac-window:not([data-demo='true']) .workspace > .sidebar {
+  .mac-window:not([data-demo='true']) .workspace > :is(.sidebar, .drawer, .planner-panel, .scrim) {
     top: 50px;
+    bottom: 0;
+    height: auto;
   }
   .mac-window .workspace .mac-drag-cap {
     position: absolute;
@@ -160,6 +162,11 @@ dialog footer {
     height: 50px;
     background: var(--paper);
   }
+}
+/* Leave native window controls clear even in short, non-resizable dialogs. */
+.mac-window dialog[open] {
+  top: 44px;
+  max-height: calc(100dvh - 60px);
 }
 /* Calendar title bar */
 .calendar-main {
@@ -349,12 +356,21 @@ dialog footer {
   .calendar-main > .toolbar > h1 {
     font-size: 20px;
   }
-  .calendar-main > .toolbar > .extras,
   .calendar-main > .toolbar > .reminder-settings {
     display: none;
   }
   .calendar-main > .toolbar .mobile-options {
     display: block;
+  }
+}
+@container calendar (min-width:610px) {
+  .calendar-main > .toolbar > .extras {
+    display: flex;
+  }
+}
+@container calendar (max-width:609.99px) {
+  .calendar-main > .toolbar > .extras {
+    display: none;
   }
 }
 @container calendar (max-width:710px) {
@@ -678,21 +694,21 @@ dialog footer {
     0 4px 12px color-mix(in srgb, var(--tone) 44%, transparent);
 }
 .event.proposal .event-body {
-  padding-right: 21px;
+  padding-right: 24px;
 }
 .proposal .proposal-skip {
   position: absolute;
   right: 1px;
   top: 1px;
-  width: 21px;
-  height: 21px;
+  width: 24px;
+  height: 24px;
 }
 .proposal .proposal-skip svg {
   width: 13px;
   height: 13px;
 }
 .planning .day-cell .event:not(.proposal) {
-  opacity: 0.52;
+  opacity: 0.68;
 }
 .planning .calendar-pane .welcome {
   display: none;

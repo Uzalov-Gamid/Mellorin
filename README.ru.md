@@ -6,7 +6,7 @@
 
 [План разработки](docs/roadmap.md) · [Принципы интерфейса](docs/design.md) · [Задачи](https://github.com/Uzalov-Gamid/Mellorin/issues) · [English](README.md)
 
-![Пример недели в чёрно-белом календаре Mellorin](docs/calendar-ru.png)
+![Пример недели в тёмном календаре Mellorin](docs/calendar-ru.png)
 
 ## Первый запуск
 

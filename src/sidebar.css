@@ -241,6 +241,7 @@
   height: 10px;
   border-radius: 50%;
   border: 2px solid currentColor;
+  outline: 1px solid #ffffff36;
   background: transparent;
   margin: 0 2px 0 1px;
   opacity: 1;
@@ -570,9 +571,6 @@
   }
   .task-sidebar .mini-caption {
     padding-left: 6px;
-  }
-  .workspace > .task-sidebar.native-sidebar .brand {
-    padding-left: 85px;
   }
 }
 @media (hover: none), (max-width: 979px) {

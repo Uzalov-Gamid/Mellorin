@@ -92,6 +92,8 @@ test('countdown Undo and Redo follow available history', async ({ page: p }) => 
   await expect(redo).toBeDisabled()
   await button(sidebar(p), 'Settings').focus()
   await p.keyboard.press('Tab')
+  await expect(sidebar(p).getByRole('separator', { name: 'Sidebar width' })).toBeFocused()
+  await p.keyboard.press('Tab')
   await expect(undo).toBeFocused()
   await p.keyboard.press('Enter')
   await expect(p.locator('.desk-date')).toHaveCount(0)

@@ -155,7 +155,7 @@ export function applyTemplate(fields: Fields, template: Task): Fields {
     checks: copyChecks(template.checks),
   }
 }
-export function timedFields(fields: Fields, prefs: Prefs, template?: Task) {
+export function timedFields(fields: Fields, prefs: Partial<Prefs>, template?: Task) {
   // Content-only templates and undated tasks store newTask's placeholder of 60 minutes.
   const saved =
     template && (template.start != null || template.duration !== 60) ? template.duration : undefined

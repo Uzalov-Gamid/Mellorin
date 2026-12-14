@@ -8,6 +8,7 @@ import {
   type ButtonHTMLAttributes,
 } from 'react'
 import { X, Check, CalendarDays, Clock3, FileText } from 'lucide-react'
+import { macWindow } from './windowChrome'
 import {
   type Prefs,
   displayTime,
@@ -92,7 +93,7 @@ export function Sheet({
       const { width: w, height: h } = dialog.getBoundingClientRect()
       if (!w || !h) return
       const x = origin.x + w + 28 < innerWidth ? origin.x + 14 : origin.x - w - 14
-      const top = Math.max(12, Math.min(innerHeight - h - 12, origin.y - 58))
+      const top = Math.max(macWindow ? 44 : 12, Math.min(innerHeight - h - 12, origin.y - 58))
       Object.assign(dialog.style, {
         margin: '0',
         left: Math.max(12, Math.min(x, innerWidth - w - 12)) + 'px',

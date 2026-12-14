@@ -262,7 +262,7 @@ export function displayTime(minute: number, format: Prefs['hourFormat'] = '24', 
       ? hours + suffix
       : raw
 }
-export function newReminder(p: Prefs) {
+export function newReminder(p: Partial<Prefs>) {
   return p.remindersEnabled !== false && p.defaultReminder !== undefined
     ? { reminder: true, remindBefore: p.defaultReminder }
     : {}
