@@ -592,37 +592,28 @@ dialog footer {
     font-size: 10px;
   }
 }
-/* Tasks stay outlined. Events use the list hue or an individual override. */
-.event:not(.faded),
+/* The fill follows the entry. Its stripe always identifies the owning list. */
+.grid-wrap .event,
 .grid-wrap .all-item,
 .month .all-item {
-  --card: #212121;
-  --card-hover: #292929;
-  --card-border: color-mix(in srgb, var(--tone) 84%, #eee);
-  --stripe: color-mix(in srgb, var(--tone) 85%, #eee);
+  --card: var(--card-fill);
+  --card-hover: color-mix(in srgb, var(--card-fill) 88%, white);
+  --card-border: #17181d18;
+  --stripe: var(--list-edge);
+  color: #17181d;
+  background: var(--card);
   box-shadow: inset 0 0 0 1px var(--card-border);
   border-radius: 5px;
 }
-.event[data-kind='event']:not(.faded),
-.all-item[data-kind='event'] {
-  --card: color-mix(in srgb, var(--tone) 43%, #f6f5f8);
-  --card-hover: color-mix(in srgb, var(--tone) 42%, #fff);
-  --stripe: var(--list-edge);
-  --card-border: #00000010;
-  color: #16161a;
-  background: var(--card);
-}
-.event[data-kind='note']:not(.faded) {
-  --card: color-mix(in srgb, var(--tone) 14%, #222);
-  --card-border: #ffffff0b;
-}
 .event:not(.faded)::before,
-.grid-wrap .all-item::before {
-  left: 4px;
-  top: 5px;
-  bottom: 5px;
+.grid-wrap .all-item::before,
+.month .all-item::before {
+  left: 3px;
+  top: 4px;
+  bottom: 4px;
   border-radius: 2px;
   width: 3px;
+  box-shadow: 0 0 0 1px #17181d18;
 }
 .event:not(.faded) .event-body {
   padding: 4px 6px 2px 11px;
@@ -632,47 +623,87 @@ dialog footer {
   padding-block: 0;
 }
 .event .event-time {
-  order: -1;
-  color: inherit;
+  order: 1;
+  opacity: 1;
+  color: #232429;
   font-weight: 480;
   font-size: 11.5px;
   letter-spacing: -0.17px;
 }
 .event .event-title {
-  font-weight: 535;
+  font-weight: 590;
   font-size: 12.5px;
   line-height: 1.24;
-}
-.event:not(.brief) > .tick {
-  top: 15px;
-  left: 6px;
-}
-.event:not(.brief) > .tick::before {
-  inset: 5px;
-  border-color: #848487;
-  border-radius: 4px;
-}
-.event.brief > .tick {
-  left: 6px;
-}
-.event > .tick.done::before {
-  background: var(--action);
 }
 .event .event-title i {
   width: 18px;
 }
-.event[data-kind='event'] .event-body {
-  padding-left: 10px;
+.event:not(.brief) > .tick {
+  top: 0;
 }
-.event[data-kind='event'] .event-title {
-  font-weight: 560;
+.event > .tick {
+  left: 6px;
 }
-.event[data-kind='event'] .event-time {
-  font-weight: 480;
+.event > .tick::before {
+  inset: 5px;
+  border-color: #363741;
+  border-radius: 4px;
 }
-.grid-wrap .all-item {
-  padding-left: 11px;
+.event > .tick:hover::before {
+  background: #ffffff52;
+}
+.event > .tick.done {
+  background: transparent;
+}
+.event > .tick.done::before,
+.all-item .marker.filled {
+  border-color: #26272e;
+  background: #26272e;
+}
+.event.completed:not(.moving, .faded) {
+  opacity: 1;
+}
+.event.completed .event-title,
+.all-item .marker.filled ~ span {
+  text-decoration: line-through;
+  text-decoration-thickness: 1px;
+}
+.grid-wrap .all-item,
+.month .all-item {
+  gap: 4px;
+  padding-inline: 10px 5px;
   font-size: 11.5px;
+  font-weight: 550;
+}
+.all-item:not(.faded):hover {
+  background: var(--card-hover);
+}
+.all-item .marker {
+  border-color: #363741;
+}
+.all-item .marker.filled::after {
+  content: '';
+  border: solid white;
+  border-width: 0 1.5px 1.5px 0;
+  width: 4px;
+  height: 7px;
+  transform: translateY(-0.5px) rotate(45deg);
+}
+.month .all-item {
+  container: month-card / inline-size;
+}
+.month .all-item small {
+  order: 1;
+  margin-left: auto;
+  color: #232429;
+  font-size: 10.5px;
+  font-weight: 460;
+}
+@container month-card (max-width:85px) {
+  .all-item small {
+    position: absolute;
+    clip-path: inset(50%);
+  }
 }
 .block,
 .band {
@@ -697,6 +728,7 @@ dialog footer {
   padding-right: 24px;
 }
 .proposal .proposal-skip {
+  color: #17181d;
   position: absolute;
   right: 1px;
   top: 1px;
@@ -707,8 +739,9 @@ dialog footer {
   width: 13px;
   height: 13px;
 }
-.planning .day-cell .event:not(.proposal) {
-  opacity: 0.68;
+.proposal .proposal-skip:not(:disabled):hover {
+  color: #17181d;
+  background: #ffffff52;
 }
 .planning .calendar-pane .welcome {
   display: none;
@@ -742,5 +775,72 @@ dialog footer {
       opacity: 1;
       translate: 0;
     }
+  }
+}
+
+/* Each date stays aligned with its timed and all-day tracks. */
+.calendar-main .date-head > .day-label {
+  min-width: 0;
+}
+.calendar-main .date-head > .day-label[data-tight] {
+  flex-direction: column;
+  gap: 1px;
+  font-size: 10px;
+}
+.calendar-main .date-head > .day-label[data-tight] b {
+  font-size: 12px;
+  min-width: 0;
+  width: min(21px, 100%);
+  height: 21px;
+  line-height: 21px;
+}
+.day-label[data-tight] > span {
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.day-label[data-tight] .day-free {
+  display: none;
+}
+.calendar-main .date-head .day-free {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.all-head .all-cell {
+  min-width: 0;
+  container: all-day / inline-size;
+}
+@container all-day (max-width:65px) {
+  .grid-wrap .all-item {
+    gap: 1px;
+    min-width: 0;
+    padding-inline: 8px 1px;
+    font-size: 10px;
+  }
+  .all-item .marker {
+    display: none;
+  }
+}
+@container (max-width:60px) {
+  .event:not(.faded) .event-body {
+    padding-inline: 8px 1px;
+  }
+  .event:not(.faded) > .tick,
+  .event .event-title i {
+    display: none;
+  }
+  .event:not([data-nesting='host']) .handle {
+    left: 45%;
+  }
+  .event .event-time {
+    font-size: 10px;
+  }
+}
+@container (max-width:32px) {
+  .event:not(.faded) .event-body {
+    padding-inline: 5px 0;
+  }
+  .event .event-title {
+    text-overflow: clip;
   }
 }

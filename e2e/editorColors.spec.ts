@@ -192,3 +192,72 @@ test('narrow Russian editor keeps the action row visible through long forms and 
   await button(d, 'Создать').click()
   await saved(page)
 })
+
+test('opaque cards keep the list stripe, title before time and color after completion', async ({
+  page,
+}) => {
+  await page.evaluate(
+    async ({ model, storage }) => {
+      const { load, save, native } = await import(storage)
+      if (native) throw new Error('Browser fixtures only')
+      const { newTask } = await import(model)
+      const s = await load(false)
+      const tasks = [
+        newTask('inbox', '2030-04-15', 540, 'Book lesson with the instructor'),
+        newTask('work', '2030-04-16', 630, 'Workshop', 1, 'event'),
+        { ...newTask('work', '2030-04-17', 690, 'Field notes', 1, 'note'), color: '#000000' },
+        { ...newTask('work', '2030-04-18', null, 'Travel'), color: '#70a5ec' },
+        newTask('inbox', null, null, 'Read chapter'),
+      ]
+      await save(s, { ...s.data, tasks })
+    },
+    { model: '/src/model.ts', storage: '/src/storage.ts' },
+  )
+  await page.reload()
+  const blue = 'rgb(174, 203, 235)',
+    pink = 'rgb(247, 191, 193)'
+  const inbox = 'rgb(112, 165, 236)',
+    work = 'rgb(250, 133, 135)'
+  async function check(item: Locator, fill: string, edge: string) {
+    await expect(item).toHaveCSS('background-color', fill)
+    await expect(item).toHaveCSS('opacity', '1')
+    await expect(item).toHaveCSS('color', 'rgb(23, 24, 29)')
+    expect(await item.evaluate((el) => getComputedStyle(el, '::before').backgroundColor)).toBe(edge)
+  }
+  async function titleFirst(item: Locator) {
+    const title = item.locator('.event-title')
+    const time = item.locator('.event-time')
+    await expect(time).toHaveCSS('color', 'rgb(35, 36, 41)')
+    const a = (await title.boundingBox())!,
+      b = (await time.boundingBox())!,
+      box = (await item.boundingBox())!
+    expect(a.y + a.height).toBeLessThanOrEqual(b.y)
+    expect(b.y + b.height).toBeLessThanOrEqual(box.y + box.height + 1)
+  }
+  const task = card(page, 'Book lesson').locator('..')
+  await check(task, blue, inbox)
+  await titleFirst(task)
+  const tick = (await task.locator('.tick').boundingBox())!
+  const title = (await task.locator('.event-title').boundingBox())!
+  expect(Math.abs(tick.y + tick.height / 2 - title.y - 8)).toBeLessThan(3)
+  await check(card(page, 'Workshop').locator('..'), pink, work)
+  await check(card(page, 'Field notes').locator('..'), 'rgb(145, 145, 145)', work)
+  const travel = page.locator('.all-item').filter({ hasText: 'Travel' })
+  await check(travel, blue, work)
+  await task.locator('.tick').click()
+  await page.mouse.move(1, 1)
+  await saved(page)
+  await check(task, blue, inbox)
+  await expect(task.locator('.event-title')).toHaveCSS('text-decoration-line', 'line-through')
+  await button(page, 'Planner').click()
+  const suggestion = page.locator('.event.proposal').filter({ hasText: 'Read chapter' })
+  await check(suggestion, blue, inbox)
+  await titleFirst(suggestion)
+  await button(page, 'Close planner').click()
+  await page.keyboard.press('4')
+  await check(travel, blue, work)
+  const month = page.locator('.month .all-item').filter({ hasText: 'Book lesson' })
+  await check(month, blue, inbox)
+  await expect(month.locator('span').last()).toHaveCSS('text-decoration-line', 'line-through')
+  await expect(month.locator('small')).toHaveText('09:00')
+})

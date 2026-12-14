@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { colorCode } from '../src/ColorPicker'
-import { listColor } from '../src/colors'
+import { calendarFill, eventColors, listColor } from '../src/colors'
 import {
   applyTemplate,
   createTemplate,
@@ -47,6 +47,34 @@ function recolor(
   return restore(backup(editTasks(state, [{ occ, patch }], scope)))
 }
 describe('editor colors', () => {
+  it('keeps the stripe on the source list while the card follows its own color', () => {
+    const [inbox, work] = empty().lists
+    expect(eventColors(inbox)).toMatchObject({ '--card-fill': '#AECBEB', '--list-edge': '#70A5EC' })
+    expect(eventColors(work, '')).toMatchObject({ '--card-fill': '#F7BFC1', '--list-edge': '#FA8587' })
+    expect(eventColors(work, '#70a5ec')).toMatchObject({
+      '--card-fill': '#AECBEB',
+      '--list-edge': '#FA8587',
+    })
+  })
+  it('keeps the secondary time and title readable even on black or highly saturated fills', () => {
+    function luminance(hex: string) {
+      const linear = (offset: number) => {
+        const c = parseInt(hex.slice(offset, offset + 2), 16) / 255
+        return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
+      }
+      return 0.2126 * linear(1) + 0.7152 * linear(3) + 0.0722 * linear(5)
+    }
+    const channels = ['00', '15', '33', '66', '88', 'aa', 'cc', 'ff']
+    const ink = Math.max(luminance('#17181d'), luminance('#232429'))
+    for (const r of channels)
+      for (const g of channels)
+        for (const b of channels) {
+          const color = '#' + r + g + b
+          const fill = calendarFill(color)
+          expect(fill).toMatch(/^#[0-9A-F]{6}$/)
+          expect((luminance(fill) + 0.05) / (ink + 0.05), color).toBeGreaterThanOrEqual(4.5)
+        }
+  })
   it('accepts six HEX digits, adds the prefix and stores a canonical code', () => {
     for (const text of ['afD013', '#AFD013', ' #afd013 ']) expect(colorCode(text)).toBe('#AFD013')
     for (const text of [

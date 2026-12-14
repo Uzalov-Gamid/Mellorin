@@ -42,6 +42,7 @@ import {
   backdropBands,
 } from './layout'
 import './nesting.css'
+import { fitDayWidths } from './dayWidths'
 import { restorePosition } from './viewState'
 import { asDuration } from './deskShared'
 import { useGridGestures, rulerStep } from './gridGestures'
@@ -101,6 +102,7 @@ type Styles = CSSProperties & {
   '--now-pos'?: string
   '--count'?: number
   '--hour'?: string
+  '--tracks'?: string
   '--depth'?: number
 }
 const dayNow = () => ({ date: today(), time: nowMins() })
@@ -148,8 +150,7 @@ export default function Grid(props: Props) {
     () => new Map(days.map((d) => [d, buildBlocks(data, d, byDay.get(d)!.timed)])),
     [data, days, byDay],
   )
-  // Lay out short back-to-back appointments in parallel hit areas. Only a
-  // crowded day grows wider. The other columns keep their normal width.
+  // Request enough space for overlapping cards and nested block captions.
   const lanes = useMemo(
     () =>
       new Map(
@@ -202,6 +203,21 @@ export default function Grid(props: Props) {
   const mark = (key: string) => lists.get(key)?.mark || 'solid'
   const isMonth = mode === 'month'
   const [monthSlots, setMonthSlots] = useState(2)
+  const [daySpace, setDaySpace] = useState(0)
+  useLayoutEffect(() => {
+    const grid = wrap.current
+    const ruler = grid?.querySelector<HTMLElement>('.hour-labels')
+    if (!grid || isMonth || !ruler) return
+    const measure = () => {
+      const room = grid.clientWidth - ruler.offsetWidth
+      if (room > 0) setDaySpace(room)
+    }
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(grid)
+    observer.observe(ruler)
+    return () => observer.disconnect()
+  }, [isMonth])
   // Reserve the last visible row for the overflow link instead of clipping it
   // on a short laptop screen. All six weeks share the same cell height.
   useLayoutEffect(() => {
@@ -590,7 +606,7 @@ export default function Grid(props: Props) {
       ),
     [byDay, zones, days, now.date, now.time],
   )
-  const header = (d: Day) => {
+  const header = (d: Day, index: number) => {
     const capacity = d >= now.date ? asDuration(gapsFor.get(d)!.minutes, ru) : ''
     const description = capacity
       ? t(
@@ -604,6 +620,7 @@ export default function Grid(props: Props) {
       <button
         key={d}
         className={'day-label ' + (d === now.date ? 'today ' : '') + (weekdayEnd(d) ? 'weekend' : '')}
+        data-tight={widths[index] < 66 ? 'true' : undefined}
         onClick={() => select(d)}
         aria-label={format(d, { dateStyle: 'full' })}
         aria-description={description}
@@ -618,25 +635,14 @@ export default function Grid(props: Props) {
   function weekdayEnd(d: Day) {
     return [0, 6].includes(asDate(d).getDay())
   }
-  const trackWidths = days.map((d) => lanes.get(d)!.minWidth)
+  const preferred = days.map((d) => lanes.get(d)!.minWidth)
+  const widths = fitDayWidths(preferred, daySpace)
   const sizes: Styles = {
     '--count': days.length,
     '--now-visibility': days.includes(now.date) ? 'block' : 'none',
     '--now-pos': now.time * scale + 'px',
     '--hour': zoom + 'px',
-    ...(!isMonth && trackWidths.some(Boolean)
-      ? {
-          '--tracks': trackWidths
-            .map((w) => 'minmax(' + (w ? w + 'px' : 'var(--day-width)') + ',1fr)')
-            .join(' '),
-          '--min-tracks':
-            'calc(var(--ruler) + ' +
-            trackWidths.filter((w) => !w).length +
-            ' * var(--day-width) + ' +
-            trackWidths.reduce((a, b) => a + b, 0) +
-            'px)',
-        }
-      : {}),
+    '--tracks': widths.map((w) => 'minmax(0,' + w + 'fr)').join(' '),
   }
   if (isMonth)
     return (
@@ -722,7 +728,7 @@ export default function Grid(props: Props) {
     <div
       ref={wrap}
       data-step={step}
-      className={'grid-wrap' + (days.length > 8 ? ' dense' : '') + (props.editMode ? ' selecting' : '')}
+      className={'grid-wrap' + (props.editMode ? ' selecting' : '')}
       style={sizes}
       onDragLeave={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget as Node)) setDrop(null)
@@ -834,7 +840,8 @@ export default function Grid(props: Props) {
             })}
             {days.includes(now.date) && <b style={{ top: now.time * scale }}>{time(now.time)}</b>}
           </div>
-          {days.map((date) => {
+          {days.map((date, index) => {
+            const compression = Math.min(1, widths[index] / Math.max(1, preferred[index]))
             const { front, back, blocks, groups, cards, bands, compactHeads, inherited, cardIndent } =
               lanes.get(date)!
             const parts = visibleParts(previews, date)
@@ -964,7 +971,7 @@ export default function Grid(props: Props) {
                 ))}
                 {groups.map(({ item: b, left, width }) => {
                   const compact = compactHeads.has(b.id)
-                  const side = inherited.get(b.id) || 0
+                  const side = (inherited.get(b.id) || 0) * compression
                   return (
                     <div
                       key={b.id}
@@ -978,6 +985,7 @@ export default function Grid(props: Props) {
                       style={{
                         ...colors(b),
                         top: b.start * scale,
+                        ...(compact ? { '--block-caption': cardHitSize * compression + 'px' } : {}),
                         height: Math.max(cardPitch, (b.end - b.start) * scale),
                         left: 'calc(' + left * 100 + '% + ' + (2 + side) + 'px)',
                         width: 'calc(' + width * 100 + '% - ' + (4 + side) + 'px)',
@@ -1014,7 +1022,7 @@ export default function Grid(props: Props) {
                     ' · ' +
                     time(o.start!) +
                     (o.duration ? '–' + time(o.start! + o.duration) : '')
-                  const indent = cardIndent(group)
+                  const indent = cardIndent(group) * compression
                   return (
                     <div
                       key={o.key}
