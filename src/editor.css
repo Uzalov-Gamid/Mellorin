@@ -106,7 +106,7 @@
 .editor-weekdays button[aria-pressed='true'],
 .editor-tags button[aria-pressed='true'],
 .editor-days button[aria-pressed='true'] {
-  background: var(--accent);
+  background: var(--action);
   color: var(--accent-label);
 }
 .editor-checks,
@@ -911,6 +911,23 @@ dialog .editor-list .confirm-list-removal:hover:not(:disabled) {
 }
 dialog .editor-scope {
   gap: 4px;
+}
+.editor-scope .scope-times {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 3px 10px;
+  margin: 0;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.editor-scope .scope-times dd {
+  margin: 0;
+}
+.editor-scope .scope-times dd:last-child {
+  color: var(--ink);
+}
+.editor-scope .scope-times span {
+  white-space: nowrap;
 }
 dialog .editor-scope .secondary {
   justify-content: flex-start;

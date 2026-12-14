@@ -46,7 +46,7 @@ export type BulkAction =
   | { kind: 'date'; date: Day; evening?: boolean; keepGaps?: boolean }
   | { kind: 'schedule'; changes: BulkSchedule }
   | { kind: 'shift'; minutes: number }
-  | ({ kind: 'drag' } & BulkDrag)
+  | ({ kind: 'drag'; fields?: Omit<Patch, 'date' | 'start' | 'rule'> } & BulkDrag)
   | { kind: 'priority'; value: number }
   | { kind: 'list'; list: string; section?: string }
   | { kind: 'tags'; add: string[]; remove: string[] }
@@ -280,7 +280,8 @@ export function bulkPatch(o: Occurrence, action: BulkAction, first: Day, day = t
     case 'shift':
     case 'drag': {
       const minutes = action.kind === 'drag' && o.start === null ? action.days * 1440 : action.minutes
-      return !minutes ? {} : shiftTime(o, minutes)
+      const slot = minutes ? shiftTime(o, minutes) : {}
+      return action.kind === 'drag' && action.fields ? { ...action.fields, ...slot } : slot
     }
     case 'priority':
       requireTrue([0, 1, 2, 3].includes(action.value), 'Check the priority.', 'Проверьте приоритет.')
@@ -360,7 +361,9 @@ function restoreOffsets(
   scope: Scope,
   action: Extract<BulkAction, { kind: 'drag' | 'shift' }>,
 ): Task {
-  const skip: Task['skip'] = {}
+  // editTasks already applied the non-time fields and froze completed items.
+  // Only restore the local time offsets of moved, open exceptions.
+  const skip = { ...updated.skip }
   const first =
     scope === 'following' && before.extra?.includes(at) && before.date
       ? parseRule(before.date, before.rule).after(new Date(at), true)
@@ -371,25 +374,16 @@ function restoreOffsets(
   )
   for (const [date, value] of Object.entries(before.skip)) {
     if (scope === 'following' && date < at) continue
+    if (!value || (!('date' in value) && !('start' in value))) continue
+    if ((value.done || value.abandoned) && date !== at) continue
     const next = dateOK(sumDays(date, delta))
-    if ((value?.done || value?.abandoned) && date !== at) {
-      skip[next] = updated.skip[next] ?? value
-      continue
-    }
-    if (value === null || (!('date' in value) && !('start' in value))) {
-      skip[next] = value
-      continue
-    }
     const o = localOccurrence(before, date)
-    if (!o.date) {
-      skip[next] = value
-      continue
-    }
+    if (!o.date) continue
     const shifted = shiftTime(
       o,
       action.kind === 'drag' && o.start === null ? action.days * 1440 : action.minutes,
     )
-    skip[next] = { ...value, ...shifted }
+    skip[next] = { ...skip[next], ...shifted }
   }
   return { ...updated, skip }
 }
@@ -427,6 +421,34 @@ function assertSelection(s: Snapshot, selection: Occurrence[], tasks: Map<string
       'Запись изменилась. Выберите заново.',
     )
   }
+}
+
+// The patch for a drag describes the drop target in local time. If the
+// user grabbed an exception, its date and length do not describe the master.
+// Pass the movement between the two displayed slots through the same path
+// as a group drag so previously moved occurrences keep their own offsets.
+export function applyScopedEdit(data: Snapshot, edit: Edit, scope: Scope) {
+  const { occ, patch } = edit
+  if (
+    scope !== 'one' &&
+    occ.recurring &&
+    occ.date &&
+    patch &&
+    (patch.date !== undefined || patch.start !== undefined) &&
+    patch.date !== null &&
+    patch.rule === undefined &&
+    patch.done === undefined &&
+    patch.abandoned === undefined &&
+    (patch.start === undefined || (patch.start === null) === (occ.start === null))
+  ) {
+    const { date, start, ...fields } = patch
+    // Grid drags also send the original length. A resize changes it explicitly.
+    if (fields.duration === occ.duration) delete fields.duration
+    const days = distance(occ.date, date ?? occ.date)
+    const minutes = days * 1440 + (start ?? occ.start ?? 0) - (occ.start ?? 0)
+    return applyBulk(data, [occ], { kind: 'drag', minutes, days, fields }, { [occ.id]: scope })
+  }
+  return applyEdits(data, [edit], scope)
 }
 
 // Work exclusively on immutable snapshots until every part is valid. The caller

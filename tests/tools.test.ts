@@ -12,7 +12,14 @@ import {
 } from '../src/model'
 import { arrangeGroups, arrangementTask, findEntries, foldedRows } from '../src/toolsFind'
 import { taskRef } from '../src/lists'
-import { applyBulk, timing, permittedScopes, selectionGroups, scheduleValues } from '../src/toolsBulk'
+import {
+  applyBulk,
+  applyScopedEdit,
+  timing,
+  permittedScopes,
+  selectionGroups,
+  scheduleValues,
+} from '../src/toolsBulk'
 import { backup, restore } from '../src/imports'
 
 const day = '2030-04-15'
@@ -202,6 +209,64 @@ describe('bulk repetition scope and history', () => {
     expect(result.tasks[0].skip['2030-04-18']).toBeNull()
     expect(restore(backup(result))).toEqual(result)
   })
+  it('resizes a moved occurrence without copying its start or overriding frozen reminders', () => {
+    const source: Task = { ...series(), duration: 60, reminder: true, remindBefore: 10 }
+    source.skip[day] = { done: true }
+    source.skip[next] = { date: '2030-04-17', start: 780, duration: 90, title: 'Special' }
+    const occ = occurrence(source, next)
+    const result = applyScopedEdit(
+      agenda(source),
+      {
+        occ,
+        patch: { date: occ.date, start: occ.start, duration: 105 },
+      },
+      'all',
+    )
+    const [saved] = restore(backup(result)).tasks
+    expect(occurrence(saved, day)).toMatchObject({ start: 540, duration: 60, done: true })
+    expect(occurrence(saved, next)).toMatchObject({
+      date: '2030-04-17',
+      start: 780,
+      duration: 105,
+      title: 'Special',
+    })
+    expect(occurrence(saved, '2030-04-17')).toMatchObject({
+      start: 540,
+      duration: 105,
+      reminder: true,
+      remindBefore: 10,
+    })
+  })
+
+  it('applies companion fields once when shifting the tail of a series', () => {
+    const source: Task = series()
+    source.skip[next] = { date: day, start: 480, title: 'Old' }
+    source.skip['2030-04-17'] = { title: 'Exception', start: 720 }
+    const result = applyScopedEdit(
+      agenda(source),
+      {
+        occ: occurrence(source, next),
+        patch: { title: 'Revised', date: next, priority: 2 },
+      },
+      'following',
+    )
+    const [head, tail] = restore(backup(result)).tasks
+    expect(occurrence(head, day)).toMatchObject({ date: day, title: 'Run', start: 540 })
+    expect(occurrence(tail, '2030-04-17')).toMatchObject({
+      date: next,
+      start: 480,
+      title: 'Revised',
+      priority: 2,
+    })
+    expect(occurrence(tail, '2030-04-18')).toMatchObject({
+      date: '2030-04-18',
+      start: 720,
+      title: 'Revised',
+      priority: 2,
+    })
+    expect(expand(result.tasks, day, '2030-04-21')).toHaveLength(5)
+  })
+
   it('can separately unschedule, copy, complete, reopen or delete only the selected instances', () => {
     const source = series(),
       s = agenda(source),

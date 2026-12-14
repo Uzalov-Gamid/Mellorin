@@ -4,7 +4,7 @@ import { listLabel } from './editorModel'
 import { priorityLabels } from './lists'
 import { UnsupportedShift, type Occurrence, type Scope, type Snapshot } from './model'
 import type { TaskActions } from './taskActions'
-import { applyBulk, BulkError, permittedScopes, type BulkAction } from './toolsBulk'
+import { applyBulk, applyScopedEdit, BulkError, permittedScopes, type BulkAction } from './toolsBulk'
 import { useText } from './ui'
 
 // Destructive operations and actions that still need input stay in the full editor.
@@ -25,7 +25,10 @@ export function MenuScope({ data, item, action, actions, close }: Props) {
   const choices = permittedScopes(data, item, action)
   function apply(scope: Scope) {
     try {
-      const next = applyBulk(data, [item], action, { [item.id]: scope })
+      const next =
+        action.kind === 'date' && !action.evening
+          ? applyScopedEdit(data, { occ: item, patch: { date: action.date } }, scope)
+          : applyBulk(data, [item], action, { [item.id]: scope })
       if (next !== data)
         actions.commit(
           next,

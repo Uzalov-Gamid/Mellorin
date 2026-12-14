@@ -67,7 +67,7 @@ import { Language, IconButton, useText, capital, Sheet } from './ui'
 import { TimerStatus } from './deskFocus'
 import './desk.css'
 import './layerPicker.css'
-import { applyBulk, BulkError, setSeriesAbandoned } from './toolsBulk'
+import { applyBulk, applyScopedEdit, BulkError, setSeriesAbandoned } from './toolsBulk'
 import { Sidebar } from './Panels'
 import { Preferences, type PreferenceSection } from './Preferences'
 import { UiPreferences, PopupOrigin, type PopupPoint } from './ui'
@@ -88,7 +88,7 @@ import { occurrence } from './model'
 import { dueAlerts, findInCalendar } from './projections'
 import { usePeriodItems } from './usePeriodItems'
 import { observeTaskLinks } from './links'
-import { applyEdits, closed, completion, normaliseTree, reorder, resolveRef } from './lists'
+import { closed, completion, normaliseTree, reorder, resolveRef } from './lists'
 import type { TaskActions } from './taskActions'
 import {
   TaskEditor,
@@ -918,8 +918,12 @@ function Calendar({
       const base = master
         ? { ...data, tasks: data.tasks.map((t) => (t === master ? setSeriesAbandoned(t, null) : t)) }
         : data
-      result = applyEdits(base, [edit], scope)
+      result = applyScopedEdit(base, edit, scope)
     } catch (e) {
+      if (e instanceof BulkError) {
+        warnScope(t(e.en, e.ru))
+        return
+      }
       if (!(e instanceof UnsupportedShift)) throw e
       warnScope(
         t(

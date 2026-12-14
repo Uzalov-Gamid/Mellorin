@@ -35,6 +35,7 @@ import {
   difference,
   distance,
   sumDays,
+  today,
   iso,
   validDay,
   parseRule,
@@ -607,6 +608,49 @@ export function TaskEditor({
 type ScopeRequest =
   { edit: Edit; first: boolean } | { item: Occurrence; choices: Scope[]; title: string; detail?: string }
 
+function ScopeTimes({ occ, patch }: Edit) {
+  const { t, format, time, when } = useText()
+  const next = patch && { ...occ, ...patch }
+  if (!next || (occ.date === next.date && occ.start === next.start && occ.duration === next.duration))
+    return <TaskTime item={occ} />
+
+  const year = today().slice(0, 4)
+  const date = (day: string) =>
+    format(day, {
+      day: 'numeric',
+      month: 'short',
+      ...(day.slice(0, 4) !== year ? { year: 'numeric' } : {}),
+    })
+  function interval(fields: Fields) {
+    const { date: day, start, duration } = fields
+    if (!day) return when(null)
+    const last = endDate(fields)!
+    if (start === null)
+      return date(day) + (day === last ? '' : ' – ' + date(last)) + ' · ' + t('All day', 'Весь день')
+    const from = date(day) + ' · ' + time(start)
+    if (!duration) return from
+    const to = time(start + duration)
+    return day === last ? (
+      from + '–' + to
+    ) : (
+      <>
+        <span>{from}</span> –{' '}
+        <span>
+          {date(last)} · {to}
+        </span>
+      </>
+    )
+  }
+  return (
+    <dl className="scope-times">
+      <dt>{t('Before', 'Было')}</dt>
+      <dd>{interval(occ)}</dd>
+      <dt>{t('After', 'Стало')}</dt>
+      <dd>{interval(next)}</dd>
+    </dl>
+  )
+}
+
 export function ScopeEditor({
   warning,
   apply,
@@ -640,7 +684,7 @@ export function ScopeEditor({
     >
       <div className="dialog-content editor-scope editor-sheet">
         <b className="editor-wrap">{item.title}</b>
-        <TaskTime item={item} absoluteDate={quick} />
+        {quick ? <TaskTime item={item} absoluteDate /> : <ScopeTimes {...request.edit} />}
         {quick && request.detail && <span className="editor-wrap">{request.detail}</span>}
         {warning && (
           <p role="alert" className="warning">
