@@ -188,7 +188,6 @@ export function SidebarTasks({
               type="button"
               tabIndex={0}
               className="sidebar-task-name"
-              title={item.title}
               aria-label={
                 (item.kind === 'event'
                   ? t('Open event · ', 'Открыть событие · ')

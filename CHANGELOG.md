@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### 1.0.0-alpha.20
+
+- Keep slow horizontal gestures under the pointer in Day, Week and Multi-day. A short pause or reversal no longer triggers a turn from the previous animation. Remove system title bubbles over task cards and preserve their accessible names.
+
 ### 1.0.0-alpha.19
 
 - Switch actions, selected dates, menus, focus rings and settings to light blue. Use dark labels on filled controls and keep the preview distinct on the daily planner strip. List colors, task colors and priority flags stay unchanged.

@@ -119,6 +119,11 @@ export function useGridGestures(
       | undefined
     let skipTap = false
     let pinch = 0
+    // At low speeds a trackpad can go several frames between single pixels.
+    // Keep that gesture continuous while leaving deliberate flicks immediate.
+    const precisePause = 180
+    let precise = false
+    let horizontal = -Infinity
     let lastWheel = -Infinity,
       raw = 0
     const busy = () =>
@@ -127,6 +132,8 @@ export function useGridGestures(
       !!document.querySelector('.multi-rect,dialog[open],.tools-menu')
     function reset() {
       touch = undefined
+      horizontal = -Infinity
+      precise = false
       swipe = tracker()
       slide.stop()
     }
@@ -201,7 +208,12 @@ export function useGridGestures(
     }
     function wheel(event: WheelEvent) {
       if (!el || touch) return
-      if (!event.metaKey && !event.ctrlKey && Math.abs(event.deltaX) <= Math.abs(event.deltaY)) {
+      const gap = event.timeStamp - horizontal
+      const x = Math.abs(event.deltaX)
+      const y = Math.abs(event.deltaY)
+      // A one-pixel diagonal is common after a horizontal gesture has begun.
+      const jitter = event.deltaMode === 0 && x === y && x > 0 && x <= 2 && gap < precisePause
+      if (!event.metaKey && !event.ctrlKey && x <= y && !jitter) {
         if (event.deltaY) swipe(0, event.timeStamp)
         return
       }
@@ -230,7 +242,13 @@ export function useGridGestures(
       const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? el.clientWidth : 1
       const dx = event.deltaX * unit
       const { mode, navigate } = current.current
-      if (mode === 'multi' && slide.pan(dx, lastPeriod.current.widths, navigate)) return
+      if (gap >= (precise ? precisePause : 85)) precise = Math.abs(dx) < 8
+      horizontal = event.timeStamp
+      if (mode === 'multi' || (mode !== 'month' && precise)) {
+        const { widths } = lastPeriod.current
+        const stops = mode === 'multi' ? widths : [widths.reduce((sum, w) => sum + w, 0)]
+        if (slide.pan(dx, stops, navigate, precise ? precisePause : 85)) return
+      }
       const direction = swipe(dx, event.timeStamp)
       if (direction) slide.turn(direction, navigate)
     }
