@@ -1,4 +1,5 @@
 import { test, expect, type Locator, type Page } from '@playwright/test'
+import { TIME_BLOCKS_ENABLED } from '../src/features'
 
 const button = (where: Page | Locator, name: string) => where.getByRole('button', { name, exact: true })
 const field = (where: Page | Locator, name: string) => where.getByLabel(name, { exact: true })
@@ -135,32 +136,88 @@ test('resetting one occurrence keeps its siblings colored after restart', async 
   }
 })
 
-test('blocks have their own override and revert to the selected list', async ({ page }) => {
-  const d = editor(page)
-  await button(page, 'More options').click()
-  await button(page, 'New time block').click()
-  await field(d, 'Block name').fill('Morning')
-  await field(d, 'Block start').fill('10:00')
-  await field(d, 'Block end').fill('12:00')
-  await field(d, 'List').selectOption({ label: 'Work' })
-  const color = button(d, 'Block color')
-  const original = await color.getAttribute('aria-description')
-  await color.click()
-  await button(d, 'Purple').click()
-  await button(d, 'Save block').click()
-  await saved(page)
-  await page.reload()
-  const block = page.locator('.block-name').filter({ hasText: 'Morning' })
-  await block.click()
-  await expect(color).toHaveAccessibleDescription('#AC52EE')
-  await color.click()
-  await button(d, 'Reset color').click()
-  await button(d, 'Save block').click()
-  await saved(page)
-  await page.reload()
-  await block.click()
-  await expect(color).toHaveAccessibleDescription(original!)
-})
+if (TIME_BLOCKS_ENABLED) {
+  test('blocks have their own override and revert to the selected list', async ({ page }) => {
+    const d = editor(page)
+    await button(page, 'More options').click()
+    await button(page, 'New time block').click()
+    await field(d, 'Block name').fill('Morning')
+    await field(d, 'Block start').fill('10:00')
+    await field(d, 'Block end').fill('12:00')
+    await field(d, 'List').selectOption({ label: 'Work' })
+    const color = button(d, 'Block color')
+    const original = await color.getAttribute('aria-description')
+    await color.click()
+    await button(d, 'Purple').click()
+    await button(d, 'Save block').click()
+    await saved(page)
+    await page.reload()
+    const block = page.locator('.block-name').filter({ hasText: 'Morning' })
+    await block.click()
+    await expect(color).toHaveAccessibleDescription('#AC52EE')
+    await color.click()
+    await button(d, 'Reset color').click()
+    await button(d, 'Save block').click()
+    await saved(page)
+    await page.reload()
+    await block.click()
+    await expect(color).toHaveAccessibleDescription(original!)
+  })
+} else {
+  test('a saved frame color stays separate when a task reverts to its list color', async ({ page }) => {
+    await page.evaluate(
+      async ({ model, storage }) => {
+        const { load, save, native } = await import(storage)
+        if (native) throw new Error('Browser fixtures only')
+        const { newTask } = await import(model)
+        const s = await load(false)
+        const date = '2030-04-15'
+        await save(s, {
+          ...s.data,
+          lists: s.data.lists.map((list: { id: string }) =>
+            list.id === 'work' ? { ...list, color: '#B273F0' } : list,
+          ),
+          tasks: [{ ...newTask('work', date, 600, 'Review'), color: '#1144AA' }],
+          blocks: [
+            {
+              id: 'morning',
+              title: 'Morning',
+              list: 'work',
+              date,
+              start: 540,
+              end: 720,
+              layer: 1,
+              members: null,
+              color: '#AC52EE',
+            },
+          ],
+        })
+      },
+      { model: '/src/model.ts', storage: '/src/storage.ts' },
+    )
+    await page.reload()
+    const review = card(page, 'Review')
+    const d = editor(page)
+    const color = button(d, 'Task color')
+    await review.click()
+    await expect(color).toHaveAccessibleDescription('#1144AA')
+    await color.click()
+    await button(d, 'Reset color').click()
+    await expect(color).toHaveAccessibleDescription('#B273F0')
+    await button(d, 'Save').click()
+    await saved(page)
+    await page.reload()
+    await review.click()
+    await expect(color).toHaveAccessibleDescription('#B273F0')
+    await expect(page.locator('.block, .band')).toHaveCount(0)
+    const frames = await page.evaluate(async (storage) => {
+      const { load, native } = await import(storage)
+      if (native) throw new Error('Browser fixtures only')
+      return (await load(false)).data.blocks
+    }, '/src/storage.ts')
+    expect(frames).toMatchObject([{ id: 'morning', color: '#AC52EE' }])
+  })
+}
 
 test('narrow Russian editor keeps the action row visible through long forms and color validation', async ({
   page,
@@ -260,4 +317,106 @@ test('opaque cards keep the list stripe, title before time and color after compl
   await check(month, blue, inbox)
   await expect(month.locator('span').last()).toHaveCSS('text-decoration-line', 'line-through')
   await expect(month.locator('small')).toHaveText('09:00')
+})
+
+test('completion rings keep their contrast and keyboard actions across the grid, lists and board', async ({
+  page,
+}) => {
+  await page.evaluate(
+    async ({ model, storage }) => {
+      const { load, save, native } = await import(storage)
+      if (native) throw new Error('Browser fixtures only')
+      const { newTask } = await import(model)
+      const s = await load(false)
+      s.data.lists[0].color = '#FFFFFF'
+      s.data.lists[2].color = '#000000'
+      const tasks = [
+        { ...newTask('inbox', '2030-04-15', 540, 'Contrast'), color: '#000000' },
+        newTask('work', '2030-04-16', 540, 'Weekly review'),
+        { ...newTask('work', '2030-04-16', null, 'Travel'), done: true, completedOn: '2030-04-16' },
+        newTask('work', null, null, 'Read chapter'),
+        newTask('study', null, null, 'Study notes'),
+      ]
+      await save(s, { ...s.data, tasks })
+    },
+    { model: '/src/model.ts', storage: '/src/storage.ts' },
+  )
+  await page.reload()
+  async function ring(control: Locator) {
+    await expect(control).toBeVisible()
+    const result = await control.evaluate((el) => {
+      const style = getComputedStyle(el),
+        circle = getComputedStyle(el, '::before')
+      const canvas = document.createElement('canvas').getContext('2d')!
+      function luminance(color: string) {
+        canvas.fillStyle = color
+        canvas.fillRect(0, 0, 1, 1)
+        const [r, g, b] = Array.from(canvas.getImageData(0, 0, 1, 1).data).map((n) => {
+          const x = n / 255
+          return x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4
+        })
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b
+      }
+      const ink = luminance(style.color),
+        bg = luminance(
+          el.closest('.event') ? getComputedStyle(el.parentElement!).backgroundColor : '#343437',
+        )
+      canvas.clearRect(0, 0, 1, 1)
+      canvas.fillStyle = circle.backgroundColor
+      canvas.fillRect(0, 0, 1, 1)
+      const box = el.getBoundingClientRect(),
+        icon = el.querySelector('svg')?.getBoundingClientRect()
+      return {
+        radius: circle.borderRadius,
+        contrast: (Math.max(ink, bg) + 0.05) / (Math.min(ink, bg) + 0.05),
+        size: Math.min(box.width, box.height),
+        alpha: canvas.getImageData(0, 0, 1, 1).data[3],
+        offset: icon
+          ? Math.hypot(
+              box.x + box.width / 2 - icon.x - icon.width / 2,
+              box.y + box.height / 2 - icon.y - icon.height / 2,
+            )
+          : 0,
+      }
+    })
+    expect(result.radius).toBe('50%')
+    expect(result.contrast).toBeGreaterThanOrEqual(3)
+    expect(result.size).toBeGreaterThanOrEqual(24)
+    expect(result.alpha).toBeLessThan(128)
+    expect(result.offset).toBeLessThan(1)
+  }
+  for (const name of ['Contrast', 'Weekly review']) {
+    const tick = card(page, name).locator('..').locator('.tick')
+    await ring(tick)
+    await tick.press('Space')
+    await expect(tick).toHaveAttribute('aria-pressed', 'true')
+    await expect(card(page, name).locator('.event-title')).toHaveCSS('opacity', '1')
+    await expect(tick.locator('svg')).toHaveCSS(
+      'color',
+      await tick.evaluate((el) => getComputedStyle(el).color),
+    )
+    await ring(tick)
+  }
+  await expect(page.locator('.all-item .marker.filled')).toHaveCSS('border-radius', '50%')
+  await button(page, 'Toggle tasks').click()
+  const arrange = page.locator('.tools-arrange')
+  await field(arrange, 'Choose list').selectOption({ label: 'Work' })
+  await ring(button(arrange, 'Complete Read chapter'))
+  await button(page, 'Toggle tasks').click()
+  const side = page.locator('.sidebar')
+  await button(side, 'Expand tasks in Work').click()
+  await expect(
+    button(side, 'Complete in sidebar · Read chapter').locator('.sidebar-task-box'),
+  ).toHaveCSS('border-radius', '50%')
+  await button(side, 'Study').click()
+  const list = page.locator('.list-workspace')
+  const complete = button(list, 'Complete Study notes')
+  await ring(complete)
+  await complete.press('Enter')
+  const reopen = button(list, 'Reopen Study notes')
+  await ring(reopen)
+  await button(page, 'Board').click()
+  await ring(reopen)
+  await reopen.press('Space')
+  await expect(complete).toHaveAttribute('aria-pressed', 'false')
 })

@@ -66,12 +66,14 @@ input[type='checkbox'] {
   accent-color: var(--action);
 }
 input[type='date'],
-input[type='time'] {
+input[type='time'],
+input.time-input {
   font-variant-numeric: tabular-nums;
   padding-inline: 7px;
   min-width: 0;
 }
-input[type='time'] {
+input[type='time'],
+input.time-input {
   width: 99px;
 }
 input[type='date'] {
@@ -426,9 +428,7 @@ main {
 .list-toggle[aria-pressed='false'] {
   color: var(--quiet);
 }
-.list-check,
-.tick,
-.marker {
+.list-check {
   display: inline-flex;
   justify-content: center;
   align-items: center;
@@ -440,22 +440,55 @@ main {
   color: var(--accent-label);
   border: 1px solid var(--tone);
 }
-.list-check.hidden,
-.tick,
-.marker {
+.list-check.hidden {
   background: transparent;
   color: var(--tone);
 }
+.tick,
+.marker,
+.task-sidebar .sidebar-task-box {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  flex: none;
+  background: transparent;
+  color: color-mix(in srgb, var(--list-color, var(--tone)) 44%, #f9f8ff);
+}
+.tick {
+  position: relative;
+  border: none;
+  width: 24px;
+  height: 24px;
+  /* Only the visible ring is round. The full square remains clickable. */
+  border-radius: 0;
+}
+.tick::before {
+  content: '';
+  position: absolute;
+  box-sizing: border-box;
+  inset: 0;
+  margin: auto;
+  width: 14px;
+  height: 14px;
+  border: 1.3px solid currentColor;
+  border-radius: 50%;
+}
+.tick:is(.done, :hover, :focus-visible)::before {
+  background: color-mix(in srgb, currentColor 11%, transparent);
+}
+.tick:focus-visible {
+  outline: none;
+}
+.tick:focus-visible::before {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
 .list-check svg,
 .tick svg {
+  position: relative;
   width: 12px;
   height: 12px;
   stroke-width: 2.5;
-}
-.tick.done,
-.marker.filled {
-  background: var(--tone);
-  color: var(--accent-label);
 }
 .connect-link {
   margin-top: 4px;
@@ -859,7 +892,7 @@ kbd {
   align-items: flex-start;
 }
 .task-line .tick {
-  margin-top: 2px;
+  margin: -2px -4px 0;
 }
 .task-line[draggable='true'],
 .task-line[draggable='true'] .row-body {

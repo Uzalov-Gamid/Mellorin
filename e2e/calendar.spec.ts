@@ -1,4 +1,5 @@
 import { test, expect, type Page, type Locator } from '@playwright/test'
+import { TIME_BLOCKS_ENABLED } from '../src/features'
 import { readFile } from 'node:fs/promises'
 
 const button = (p: Page | Locator, name: string) => p.getByRole('button', { name, exact: true })
@@ -89,11 +90,15 @@ test('clicking the grid opens the editor with the right time and escape cancels 
   await expect(card.locator('.event-time')).toHaveText('11:15 → 12:45')
   await drag(p, card.locator('..').locator('.upper'), 0, -16)
   await expect(card).toHaveAccessibleName('Rehearse · 11:00–12:45')
-  await expect(card.locator('.event-time')).toHaveText('11 → 12:45')
+  await expect(card.locator('.event-time')).toHaveText('11:00 → 12:45')
 })
 test('the example is editable, layered and isolated from real data', async ({ page: p }) => {
   await example(p)
-  await expect(p.locator('.block-name')).toContainText('Gym')
+  if (TIME_BLOCKS_ENABLED) await expect(p.locator('.block-name')).toContainText('Gym')
+  else {
+    await expect(cards(p, 'Gym')).toHaveAccessibleName('Gym · 15:00–16:30')
+    await expect(p.locator('.block, .band')).toHaveCount(0)
+  }
   await button(p, 'Calendar layers').click()
   await button(p, 'Layer 2').click()
   await expect(p.locator('.event.faded').first()).toHaveCSS('pointer-events', 'none')
@@ -215,31 +220,54 @@ test.describe('narrow window', () => {
   })
 })
 
-test('block header stays selectable beside an overlapping lecture and moves only its members', async ({
-  page: p,
-}) => {
-  await example(p)
-  const gym = p.locator('.block-name').first(),
-    lecture = cards(p, 'Online workshop')
-  const a = (await gym.boundingBox())!,
-    b = (await lecture.boundingBox())!
-  expect(a.x + a.width).toBeLessThanOrEqual(b.x)
-  await gym.click()
-  const d = dialog(p)
-  await field(d, 'Block start').fill('15:00')
-  await field(d, 'Block end').fill('17:30')
-  await expect(d).toContainText('Outside these hours')
-  await d.getByText('Block marker', { exact: true }).click()
-  await button(d, 'Double').click()
-  await d.getByRole('checkbox', { name: 'Move the included entries with the block' }).check()
-  await expect(d).not.toContainText('Outside these hours')
-  await button(d, 'Save block').click()
-  await expect(cards(p, 'Gym')).toHaveAccessibleName('Gym · 15:30–17:00')
-  await expect(lecture).toHaveAccessibleName('Online workshop · 14:30–16:00')
-  await expect(gym.locator('..')).toHaveAttribute('data-mark', 'double')
-  await button(p.locator('.toolbar'), 'Undo').click()
-  await expect(cards(p, 'Gym')).toHaveAccessibleName('Gym · 15:00–16:30')
-})
+if (TIME_BLOCKS_ENABLED) {
+  test('block header stays selectable beside an overlapping lecture and moves only its members', async ({
+    page: p,
+  }) => {
+    await example(p)
+    const gym = p.locator('.block-name').first(),
+      lecture = cards(p, 'Online workshop')
+    const a = (await gym.boundingBox())!,
+      b = (await lecture.boundingBox())!
+    expect(a.x + a.width).toBeLessThanOrEqual(b.x)
+    await gym.click()
+    const d = dialog(p)
+    await field(d, 'Block start').fill('15:00')
+    await field(d, 'Block end').fill('17:30')
+    await expect(d).toContainText('Outside these hours')
+    await d.getByText('Block marker', { exact: true }).click()
+    await button(d, 'Double').click()
+    await d.getByRole('checkbox', { name: 'Move the included entries with the block' }).check()
+    await expect(d).not.toContainText('Outside these hours')
+    await button(d, 'Save block').click()
+    await expect(cards(p, 'Gym')).toHaveAccessibleName('Gym · 15:30–17:00')
+    await expect(lecture).toHaveAccessibleName('Online workshop · 14:30–16:00')
+    await expect(gym.locator('..')).toHaveAttribute('data-mark', 'double')
+    await button(p.locator('.toolbar'), 'Undo').click()
+    await expect(cards(p, 'Gym')).toHaveAccessibleName('Gym · 15:00–16:30')
+  })
+} else {
+  test('moving an example workout leaves both commutes and the other layer in place', async ({
+    page: p,
+  }) => {
+    await example(p)
+    const gym = cards(p, 'Gym')
+    const commute = cards(p, 'Commute')
+    const lecture = cards(p, 'Online workshop')
+    await expect(commute).toHaveCount(2)
+    await expect(p.locator('.block, .band')).toHaveCount(0)
+    await gym.scrollIntoViewIfNeeded()
+    const day = (await lane(p, 17).boundingBox())!
+    await drag(p, gym, 0, day.height / 48)
+    await expect(gym).toHaveAccessibleName('Gym · 15:30–17:00')
+    await expect(lecture).toHaveAccessibleName('Online workshop · 14:30–16:00')
+    await expect(commute.first()).toHaveAccessibleName('Commute · 14:30–15:00')
+    await expect(commute.last()).toHaveAccessibleName('Commute · 16:30–17:00')
+    await button(p.locator('.toolbar'), 'Undo').click()
+    await expect(gym).toHaveAccessibleName('Gym · 15:00–16:30')
+    await expect(p.locator('.block, .band')).toHaveCount(0)
+  })
+}
 
 test('a short task keeps its irregular duration and precise end after a move', async ({ page: p }) => {
   const d = await draft(p, 'Short', '10:10', '10:30')

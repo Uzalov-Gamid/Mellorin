@@ -171,6 +171,7 @@ export function defaults(ru = false): Prefs {
   return {
     id: 'ui',
     language: ru ? 'ru' : 'en',
+    hourFormat: '24',
     mode: 'week',
     count: 3,
     zoom: 64,
@@ -261,6 +262,16 @@ export function displayTime(minute: number, format: Prefs['hourFormat'] = '24', 
     : brief
       ? hours + suffix
       : raw
+}
+// Stored wall times are always HH:mm. The UI also accepts pasted AM/PM or four digits.
+export function parseClock(text: string): string | undefined {
+  const match = /^(?:(\d{1,2}):|(\d{2}))([0-5]\d)\s*(am|pm)?$/i.exec(text.trim())
+  if (!match) return
+  const hour = Number(match[1] ?? match[2])
+  const period = match[4]?.toLowerCase()
+  if (period ? hour < 1 || hour > 12 : hour > 23) return
+  const hours = period ? (hour % 12) + (period === 'pm' ? 12 : 0) : hour
+  return pad(hours) + ':' + match[3]
 }
 export function newReminder(p: Partial<Prefs>) {
   return p.remindersEnabled !== false && p.defaultReminder !== undefined

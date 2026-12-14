@@ -1,3 +1,4 @@
+import { TIME_BLOCKS_ENABLED } from './features'
 import {
   type Block,
   type Segment,
@@ -95,6 +96,10 @@ function containers(zones: Zone[]) {
     if (outer) parents.set(zone, outer)
   }
   return parents
+}
+
+export function visibleBlocks(data: Snapshot, date: Day, entries: Segment[]): Zone[] {
+  return TIME_BLOCKS_ENABLED ? buildBlocks(data, date, entries) : []
 }
 
 export function buildBlocks(data: Snapshot, date: Day, entries: Segment[]): Zone[] {

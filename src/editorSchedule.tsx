@@ -1,3 +1,4 @@
+import { TimeInput } from './TimeInput'
 import { useState, useRef, useEffect, type KeyboardEvent, type ReactNode } from 'react'
 import {
   Bell,
@@ -126,8 +127,11 @@ function TimePicker({
   choose: (v: number) => void
   close: () => void
 }) {
-  const { t } = useText()
+  const { t, prefs } = useText()
   const [minute, set] = useState(value % 1440)
+  const twelve = prefs.hourFormat === '12'
+  const hour = Math.floor(minute / 60)
+  const period = hour >= 12 ? 12 : 0
   const field = useRef<HTMLSelectElement>(null)
   useEffect(() => {
     field.current?.focus()
@@ -141,12 +145,15 @@ function TimePicker({
       <select
         ref={field}
         aria-label={t('Hours', 'Часы')}
-        value={Math.floor(minute / 60)}
-        onChange={(e) => set(+e.target.value * 60 + (minute % 60))}
+        value={twelve ? hour % 12 || 12 : hour}
+        onChange={(e) => {
+          const n = +e.target.value
+          set((twelve ? (n % 12) + period : n) * 60 + (minute % 60))
+        }}
       >
-        {Array.from({ length: 24 }, (_, n) => (
-          <option value={n} key={n}>
-            {pad(n)}
+        {Array.from({ length: twelve ? 12 : 24 }, (_, n) => (
+          <option value={twelve ? n || 12 : n} key={n}>
+            {twelve ? n || 12 : pad(n)}
           </option>
         ))}
       </select>
@@ -162,6 +169,16 @@ function TimePicker({
           </option>
         ))}
       </select>
+      {twelve && (
+        <select
+          aria-label={t('AM or PM', 'До или после полудня')}
+          value={period}
+          onChange={(e) => set((minute % 720) + +e.target.value * 60)}
+        >
+          <option value={0}>AM</option>
+          <option value={12}>PM</option>
+        </select>
+      )}
       <button type="button" className="primary" onClick={() => choose(minute)}>
         {t('Apply', 'Применить')}
       </button>
@@ -491,7 +508,7 @@ export function EditorSchedule({
     } else {
       requestAnimationFrame(() => {
         const selector =
-          target === 'date' ? '#task-date' : target === 'end' ? '#task-end-date' : 'input[type="time"]'
+          target === 'date' ? '#task-date' : target === 'end' ? '#task-end-date' : 'input.time-input'
         const field = panel.current?.querySelector<HTMLInputElement>(selector)
         if (field) field.focus()
         else panel.current?.querySelector<HTMLButtonElement>('button.on')?.focus()
@@ -593,25 +610,23 @@ export function EditorSchedule({
     />
   )
   const startField = timed && (
-    <input
+    <TimeInput
       aria-label={t('Start', 'Начало')}
-      type="time"
       required
       value={clock(start)}
-      onChange={(e) => {
-        if (e.target.value) setTime(mins(e.target.value))
+      onTimeChange={(v) => {
+        if (v) setTime(mins(v))
       }}
     />
   )
   const endField = timed && fields.duration > 0 && (
-    <input
+    <TimeInput
       aria-label={t('End', 'Конец')}
-      type="time"
       required
       value={clock(start + fields.duration)}
-      onChange={(e) => {
-        if (e.target.value) setTime(mins(e.target.value), true)
-        else if (!e.target.validity.badInput) setPoint(true)
+      onTimeChange={(v) => {
+        if (v) setTime(mins(v), true)
+        else setPoint(true)
       }}
     />
   )

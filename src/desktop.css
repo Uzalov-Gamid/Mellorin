@@ -459,6 +459,15 @@ dialog footer {
 .calendar-main .grid-wrap {
   --ruler: 58px;
 }
+.calendar-main .grid-wrap[data-hour-format='12'] {
+  --ruler: 78px;
+}
+.grid-wrap[data-hour-format='12'] .hour-labels {
+  white-space: nowrap;
+}
+.grid-wrap[data-hour-format='12'] .hour-labels > b {
+  padding-inline: 2px;
+}
 .calendar-main .date-head {
   height: 50px;
   border: 0;
@@ -582,6 +591,9 @@ dialog footer {
   .calendar-main .grid-wrap {
     --ruler: 47px;
   }
+  .calendar-main .grid-wrap[data-hour-format='12'] {
+    --ruler: 64px;
+  }
   .calendar-main .date-head > .day-label,
   .calendar-main .date-head > .day-label b {
     font-size: 12px;
@@ -644,21 +656,13 @@ dialog footer {
 .event > .tick {
   left: 6px;
 }
-.event > .tick::before {
-  inset: 5px;
-  border-color: #363741;
-  border-radius: 4px;
+.event > .tick,
+.all-item .marker {
+  color: color-mix(in srgb, var(--list-edge) 22%, #04060f);
 }
-.event > .tick:hover::before {
-  background: #ffffff52;
-}
-.event > .tick.done {
-  background: transparent;
-}
-.event > .tick.done::before,
+.event > .tick:is(.done, :hover, :focus-visible)::before,
 .all-item .marker.filled {
-  border-color: #26272e;
-  background: #26272e;
+  background: #ffffff52;
 }
 .event.completed:not(.moving, .faded) {
   opacity: 1;
@@ -678,16 +682,13 @@ dialog footer {
 .all-item:not(.faded):hover {
   background: var(--card-hover);
 }
-.all-item .marker {
-  border-color: #363741;
-}
 .all-item .marker.filled::after {
   content: '';
-  border: solid white;
-  border-width: 0 1.5px 1.5px 0;
-  width: 4px;
-  height: 7px;
-  transform: translateY(-0.5px) rotate(45deg);
+  border: solid currentColor;
+  border-width: 0 0 1.6px 1.6px;
+  width: 6px;
+  height: 3px;
+  transform: translateY(-1px) rotate(-45deg);
 }
 .month .all-item {
   container: month-card / inline-size;
@@ -750,6 +751,17 @@ dialog footer {
 .all-item.picked {
   outline: 2px solid var(--accent);
   outline-offset: -1px;
+}
+/* When a range will not fit, keep the full start time. The button exposes both times. */
+@container (max-width: 103px) {
+  .event-time span {
+    display: none;
+  }
+}
+@container (max-width: 136px) {
+  .grid-wrap[data-hour-format='12'] .event-time span {
+    display: none;
+  }
 }
 @container (max-width:100px) {
   .event .event-title {

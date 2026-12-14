@@ -1,4 +1,5 @@
 import { test, expect, type Page, type Locator } from '@playwright/test'
+import { TIME_BLOCKS_ENABLED } from '../src/features'
 const button = (s: Page | Locator, name: string) => s.getByRole('button', { name, exact: true })
 const field = (s: Page | Locator, name: string) => s.getByLabel(name, { exact: true })
 const open = (p: Page) => button(p, 'Toggle tasks').click()
@@ -213,7 +214,7 @@ test('Group duration and recurrence persist as one edit across a restart', async
   await expect(p.locator('.event-body').filter({ hasText: 'Class A' })).toHaveCount(6)
   const firstB = p.locator('.event-body').filter({ hasText: 'Class B' }).first()
   await expect(firstB).toHaveAccessibleName('Class B · 10:15–11:00')
-  await expect(firstB.locator('.event-time')).toHaveText('10:15 → 11')
+  await expect(firstB.locator('.event-time')).toHaveText('10:15 → 11:00')
 })
 
 test('Narrow Russian panel and context menu fit a compact screen', async ({ page: p }) => {
@@ -295,7 +296,12 @@ test('Import from Obsidian previews locally, cancels, adds once, undoes and redo
   await capture(p, 'Existing task')
   await button(panel(p), 'Close tasks').click()
   await load()
-  await expect(d).toContainText('New entries 2 · Lists 1 · Blocks 1')
+  if (TIME_BLOCKS_ENABLED) await expect(d).toContainText('New entries 2 · Lists 1 · Blocks 1')
+  else {
+    await expect(d).toContainText('New entries 2 · Lists 1')
+    await expect(d).not.toContainText('Blocks')
+    await expect(d).not.toContainText('Afternoon')
+  }
   await expect(d).toContainText('Countdowns 1')
   await expect(d).toContainText('Skipped 1')
   await expect(d).toContainText('Unconfirmed edits')
@@ -311,7 +317,7 @@ test('Import from Obsidian previews locally, cancels, adds once, undoes and redo
   await button(d, 'Import new records').click()
   await expect(row).toHaveCount(1)
   await expect(row).toHaveAccessibleName('Practice piano · 10:00–10:45')
-  await expect(row.locator('.event-time')).toHaveText('10 → 10:45')
+  await expect(row.locator('.event-time')).toHaveText('10:00 → 10:45')
   await button(p.locator('.toolbar'), 'Undo').click()
   await expect(row).toHaveCount(0)
   await button(p.locator('.toolbar'), 'Redo').click()
@@ -320,7 +326,17 @@ test('Import from Obsidian previews locally, cancels, adds once, undoes and redo
   await p.reload()
   await expect(row).toHaveCount(1)
   await load()
-  await expect(d).toContainText('New entries 0 · Lists 0 · Blocks 0')
+  if (TIME_BLOCKS_ENABLED) await expect(d).toContainText('New entries 0 · Lists 0 · Blocks 0')
+  else {
+    await expect(d).toContainText('New entries 0 · Lists 0')
+    await expect(d).not.toContainText('Blocks')
+    const frames = await p.evaluate(async (storage) => {
+      const { load, native } = await import(storage)
+      if (native) throw new Error('Browser fixtures only')
+      return (await load(false)).data.blocks
+    }, '/src/storage.ts')
+    expect(frames).toEqual([])
+  }
   await expect(button(d, 'Import new records')).toBeDisabled()
   await p.keyboard.press('Escape')
   await open(p)
@@ -344,7 +360,7 @@ test('Drag Arrange tasks to a timed slot and the all-day row, clear a date and u
   await expect(first).toHaveCount(0)
   const appointment = lane.locator('.event-body').filter({ hasText: 'Quartet rehearsal' })
   await expect(appointment).toHaveAccessibleName('Quartet rehearsal · 11:00–12:00')
-  await expect(appointment.locator('.event-time')).toHaveText('11 → 12')
+  await expect(appointment.locator('.event-time')).toHaveText('11:00 → 12:00')
   await second.dragTo(top)
   await expect(top.locator('.all-item')).toHaveText('Buy strings')
   await expect(rows).toHaveCount(0)
@@ -356,7 +372,39 @@ test('Drag Arrange tasks to a timed slot and the all-day row, clear a date and u
   await expect(appointment).toHaveCount(0)
   await button(p.locator('.toolbar'), 'Undo').click()
   await expect(appointment).toHaveAccessibleName('Quartet rehearsal · 11:00–12:00')
-  await expect(appointment.locator('.event-time')).toHaveText('11 → 12')
+  await expect(appointment.locator('.event-time')).toHaveText('11:00 → 12:00')
   await expect(rows).toHaveCount(0)
   await expect(top.locator('.all-item')).toHaveText('Buy strings')
 })
+
+if (!TIME_BLOCKS_ENABLED) {
+  test('a legacy frame alone cannot add an empty list or an invisible record', async ({ page: p }) => {
+    const d = dialog(p)
+    await button(p, 'Connect a source').click()
+    await d.locator('input[type=file]').setInputFiles({
+      name: 'frames.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(
+        JSON.stringify([
+          {
+            id: 'memory',
+            label: 'Old meeting room',
+            pid: 'unknown-workspace',
+            date: '2030-04-15',
+            start: 570,
+            end: 650,
+          },
+        ]),
+      ),
+    })
+    await expect(d).toContainText('New entries 0 · Lists 0')
+    await expect(d).not.toContainText('Blocks')
+    await expect(d).not.toContainText('Old meeting room')
+    await expect(button(d, 'Import new records')).toBeDisabled()
+    await button(d, 'Back').click()
+    await button(d.locator('footer'), 'Close').click()
+    await p.reload()
+    await expect(p.locator('.welcome')).toBeVisible()
+    await expect(p.locator('.sidebar')).not.toContainText('Imported list')
+  })
+}

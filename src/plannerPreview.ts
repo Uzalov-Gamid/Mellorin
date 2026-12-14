@@ -11,7 +11,7 @@ import {
   ymd,
   validDay,
 } from './model'
-import { buildBlocks } from './layout'
+import { visibleBlocks } from './layout'
 import { applyEdits, representative } from './lists'
 import { estimate, freeWindows, journalRow } from './deskPlan'
 import { sameRecord } from './storage'
@@ -81,7 +81,7 @@ function available(data: Snapshot, items: Occurrence[], days: Day[], draft: Plan
       busy.push({ start: offset - pause, end: offset + 1440 + pause })
       continue
     }
-    for (const span of [...timed, ...buildBlocks(calendar, date, timed)]) {
+    for (const span of [...timed, ...visibleBlocks(calendar, date, timed)]) {
       if (span.end <= span.start) continue
       busy.push({ start: offset + span.start - pause, end: offset + span.end + pause })
     }

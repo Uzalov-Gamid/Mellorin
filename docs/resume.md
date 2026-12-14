@@ -9,7 +9,7 @@ git status -sb
 git fetch origin
 git log -3 --oneline --decorate
 gh pr list --base app
-gh issue view 91
+gh issue view 93
 gh run list --limit 5
 ```
 
@@ -18,6 +18,8 @@ gh run list --limit 5
 ## Текущая задача
 
 [Оболочка и планировщик](https://github.com/Uzalov-Gamid/Mellorin/pull/90) вошли в `app`. [№91](https://github.com/Uzalov-Gamid/Mellorin/issues/91) охватывает ширину дней и цвет карточек. Сценарии для повторной проверки находятся в `e2e/weekWidth.spec.ts` и `e2e/editorColors.spec.ts`. При изменении интерфейса обновить иллюстрации на демонстрационных данных.
+
+[№93](https://github.com/Uzalov-Gamid/Mellorin/issues/93) охватывает часы, отметку выполнения и отключение рамок. В alpha.8 флаг `TIME_BLOCKS_ENABLED` в `src/features.ts` выключен. Для проверки взять старую синтетическую копию с рамками. В сетке должны остаться задачи, в перерыве должно быть можно назначить дело. В полной копии после экспорта должны сохраниться исходные рамки.
 
 | Область | Где искать |
 | --- | --- |

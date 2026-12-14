@@ -1,3 +1,4 @@
+import { TIME_BLOCKS_ENABLED } from '../src/features'
 import { describe, expect, it } from 'vitest'
 import { empty, expand, newTask, sumDays, type Task } from '../src/model'
 import { durationKey } from '../src/deskPlan'
@@ -46,7 +47,7 @@ describe('local planning preview', () => {
     expect(saved.tasks.slice(0, 5)).toEqual(data.tasks.slice(0, 5))
   })
 
-  it('reserves hidden, completed and overnight work and frames on other layers, but not point tasks', () => {
+  it('reserves work across layers but ignores point tasks and disabled frames', () => {
     const data = setup(
       task('overnight', { date: yesterday, start: 1380, duration: 625, layer: 2 }),
       task('point', { date: day, start: 600, duration: 0 }),
@@ -72,13 +73,18 @@ describe('local planning preview', () => {
     const result = plannerPreview(data, day, plan, before)
     expect(result.slots.map(({ key, start, end }) => [key, start, end])).toEqual([
       ['priority', 570, 620],
-      ['other', 805, 866],
+      TIME_BLOCKS_ENABLED ? ['other', 805, 866] : ['other', 725, 786],
     ])
     expect(data).toEqual(snapshot)
     const saved = applyPlannerPreview(data, day, plan, result, before)!
+    expect(saved.blocks).toEqual(snapshot.blocks)
     expect(saved.tasks[1]).toBe(data.tasks[1])
     expect(saved.tasks[4]).toMatchObject({ date: day, start: 570, duration: 50 })
-    expect(saved.tasks[5]).toMatchObject({ date: day, start: 805, duration: 61 })
+    expect(saved.tasks[5]).toMatchObject({
+      date: day,
+      start: TIME_BLOCKS_ENABLED ? 805 : 725,
+      duration: 61,
+    })
     const change = { before: data, after: recordChanges(data, saved), restore: false }
     expect(replay(change.after, change).tasks).toEqual(data.tasks)
   })

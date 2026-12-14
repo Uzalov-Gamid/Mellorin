@@ -269,7 +269,7 @@ dialog:has(> .pref-shell) > .dialog-head .icon:hover {
   text-align: left;
   font-weight: 440;
 }
-.pref-control input[type='time'] {
+.pref-control input.time-input {
   width: 100%;
 }
 .pref-select select {

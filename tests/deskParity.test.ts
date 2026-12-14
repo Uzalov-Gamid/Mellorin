@@ -1,3 +1,4 @@
+import { TIME_BLOCKS_ENABLED } from '../src/features'
 import { describe, expect, it } from 'vitest'
 import { empty, expand, newTask, occurrence, type Scope } from '../src/model'
 import { book, dayPlan, fitTask, freeWindows, sleepWeek, spanLabel } from '../src/deskPlan'
@@ -42,6 +43,29 @@ describe('day planner bookings', () => {
     data.tasks.push(newTask('work', tuesday, 545, 'Meeting'))
     expect(book(data, tuesday, key, slot, undefined, 540, { scope: 'all' })).toBeNull()
     expect(expand(data.tasks, thursday, thursday)[0].start).toBeNull()
+  })
+
+  it('keeps the gap between classes available when grouping is deferred', () => {
+    const data = empty()
+    data.lists[2].role = 'college'
+    data.tasks.push(
+      { ...newTask('study', monday, 540, 'Class A'), duration: 30, layer: 3 },
+      { ...newTask('study', monday, 590, 'Class B'), duration: 30, layer: 3 },
+    )
+    data.blocks.push({
+      id: 'legacy',
+      date: monday,
+      title: 'Reserved',
+      start: 540,
+      end: 630,
+      members: [],
+      list: 'study',
+      layer: 3,
+    })
+    const snapshot = structuredClone(data)
+    const result = dayPlan(data, monday, 540)
+    expect(result.gaps[0]).toMatchObject(TIME_BLOCKS_ENABLED ? { start: 630 } : { start: 570, end: 590 })
+    expect(data).toEqual(snapshot)
   })
 
   it('allows an all-day parent to reserve a time for its unscheduled children', () => {

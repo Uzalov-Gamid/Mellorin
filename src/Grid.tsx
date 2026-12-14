@@ -29,7 +29,7 @@ import {
   sumDays,
 } from './model'
 import {
-  buildBlocks,
+  visibleBlocks,
   type Zone,
   forLayer,
   schedulePositions,
@@ -125,7 +125,8 @@ export default function Grid(props: Props) {
     moveBlock,
     goNow,
   } = props
-  const { t, format, ru, time } = useText()
+  const { t, format, ru, time, prefs } = useText()
+  const gridTime = (minutes: number) => time(minutes, prefs.hourFormat === '12')
   const wrap = useRef<HTMLDivElement>(null)
   const [now, setNow] = useState(dayNow)
   const compact = !!data.settings[0].compactAllDay
@@ -147,7 +148,7 @@ export default function Grid(props: Props) {
     [byDay],
   )
   const zones = useMemo(
-    () => new Map(days.map((d) => [d, buildBlocks(data, d, byDay.get(d)!.timed)])),
+    () => new Map(days.map((d) => [d, visibleBlocks(data, d, byDay.get(d)!.timed)])),
     [data, days, byDay],
   )
   // Request enough space for overlapping cards and nested block captions.
@@ -610,8 +611,8 @@ export default function Grid(props: Props) {
     const capacity = d >= now.date ? asDuration(gapsFor.get(d)!.minutes, ru) : ''
     const description = capacity
       ? t(
-          'Free time between 08:00 and midnight, excluding elapsed time',
-          'Свободно с 08:00 до полуночи, без прошедшего времени',
+          `Free time between ${time(480)} and midnight, excluding elapsed time`,
+          `Свободно с ${time(480)} до полуночи, без прошедшего времени`,
         ) +
         ' · ' +
         capacity
@@ -729,6 +730,7 @@ export default function Grid(props: Props) {
       ref={wrap}
       data-step={step}
       className={'grid-wrap' + (props.editMode ? ' selecting' : '')}
+      data-hour-format={prefs.hourFormat}
       style={sizes}
       onDragLeave={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget as Node)) setDrop(null)
@@ -834,7 +836,7 @@ export default function Grid(props: Props) {
                   className={minute % 60 ? 'minor-tick' : 'hour-tick'}
                   style={{ top: minute * scale, visibility: nearNow ? 'hidden' : undefined }}
                 >
-                  {time(minute, true)}
+                  {gridTime(minute)}
                 </span>
               )
             })}
@@ -1078,8 +1080,8 @@ export default function Grid(props: Props) {
                         </span>
                         {!short && (
                           <span className="event-time">
-                            {time(o.start!, true)}
-                            {o.duration > 0 && <span> → {time(o.start! + o.duration, true)}</span>}
+                            {gridTime(o.start!)}
+                            {o.duration > 0 && <span> → {gridTime(o.start! + o.duration)}</span>}
                             {o.recurring && <Repeat2 size={11} />}
                           </span>
                         )}
@@ -1172,7 +1174,8 @@ export default function Grid(props: Props) {
                         >
                           {duration * scale >= 42 && (
                             <span className="event-time">
-                              {time(start, true)} → {time(end, true)}
+                              {gridTime(start)}
+                              <span> → {gridTime(end)}</span>
                             </span>
                           )}
                           <span className="event-title">{occ.title}</span>

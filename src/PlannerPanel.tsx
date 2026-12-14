@@ -1,3 +1,4 @@
+import { TimeInput } from './TimeInput'
 import { useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
 import { CalendarDays, Clock3, Info, RotateCcw, X } from 'lucide-react'
 import { clock, mins, range, today, weekday, type Day, type List } from './model'
@@ -134,13 +135,7 @@ function AdjustTime({ item, props, close }: { item: Row; props: Props; close: ()
           </label>
           <label>
             {t('Start time', 'Время начала')}
-            <input
-              data-focus
-              type="time"
-              required
-              value={time}
-              onChange={(e) => setTime(e.currentTarget.value)}
-            />
+            <TimeInput data-focus required value={time} onTimeChange={setTime} />
           </label>
           {time && (
             <p>

@@ -1,4 +1,5 @@
 import { test, expect, type Locator, type Page } from '@playwright/test'
+import { TIME_BLOCKS_ENABLED } from '../src/features'
 import { readFile } from 'node:fs/promises'
 import type { Snapshot } from '../src/model'
 
@@ -169,23 +170,24 @@ test('consecutive quarter hours have independent completion buttons and keep exa
     36,
   )
   const buttons = p.locator('.event-body,.event>.tick,.block-name')
-  await expect(buttons).toHaveCount(9)
+  await expect(buttons).toHaveCount(TIME_BLOCKS_ENABLED ? 9 : 8)
+  if (!TIME_BLOCKS_ENABLED) await expect(p.locator('.block, .band')).toHaveCount(0)
   await hitTargets(p)
   expect(
     await buttons.evaluateAll((nodes) =>
-      nodes
-        .filter((n) => {
-          const rect = n.getBoundingClientRect()
-          if (rect.width < 24 || rect.height < 24) return true
-          if (!n.matches('.tick')) return false
-          for (const x of [2, 22])
-            for (const y of [2, 22]) {
-              const hit = document.elementFromPoint(rect.x + x, rect.y + y)
-              if (!hit || !n.contains(hit)) return true
-            }
-          return false
-        })
-        .map((n) => n.getAttribute('aria-label') || n.className),
+      nodes.flatMap((n): string[] => {
+        const name = n.getAttribute('aria-label') || n.className
+        const rect = n.getBoundingClientRect()
+        if (rect.width < 24 || rect.height < 24) return [name + ' ' + rect.width + '×' + rect.height]
+        if (!n.matches('.tick')) return []
+        for (const x of [2, 22])
+          for (const y of [2, 22]) {
+            const hit = document.elementFromPoint(rect.x + x, rect.y + y)
+            if (!hit || !n.contains(hit))
+              return [name + ' at (' + x + ', ' + y + ') hit ' + (hit?.className || 'nothing')]
+          }
+        return []
+      }),
     ),
   ).toEqual([])
   const tick = event(p, 'B').locator('.tick')

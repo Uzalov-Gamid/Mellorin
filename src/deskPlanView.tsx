@@ -1,3 +1,4 @@
+import { TimeInput } from './TimeInput'
 import { useMemo, useReducer, useRef, useState, useLayoutEffect } from 'react'
 import {
   CalendarClock,
@@ -265,13 +266,12 @@ function TaskPlan({
         <div className="desk-controls">
           <label className="desk-controls desk-plan-start">
             {t('From', 'С')}{' '}
-            <input
-              type="time"
+            <TimeInput
               aria-label={t('Look for time from', 'Искать время с')}
               value={clock(earliest)}
-              onChange={(e) => {
-                if (e.target.value) {
-                  changeStart(mins(e.target.value))
+              onTimeChange={(v) => {
+                if (v) {
+                  changeStart(mins(v))
                   choose('')
                   setError('')
                   setPicked({ at: -1 })

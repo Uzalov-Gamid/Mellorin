@@ -4,6 +4,7 @@ import { type Snapshot, type Day, type Occurrence, type List } from './model'
 import { type TaskActions } from './taskActions'
 import { catalogue, closed, searchable, searchKey } from './lists'
 import { IconButton, useText } from './ui'
+import { listColor } from './colors'
 
 // Build a single index for all expanded lists. A moved occurrence can live in
 // another list than its master, so keep the series until catalogue resolves it.
@@ -152,6 +153,7 @@ export function SidebarTasks({
               <button
                 type="button"
                 className="sidebar-complete"
+                style={{ '--list-color': listColor(list) } as React.CSSProperties}
                 tabIndex={0}
                 aria-label={t('Complete in sidebar · ', 'Завершить в панели · ') + item.title}
                 onClick={(e) => {

@@ -1,6 +1,7 @@
+import { TIME_BLOCKS_ENABLED } from './features'
 import type { Journal } from './deskData'
 import type { Gap } from './deskLogic'
-import { buildBlocks } from './layout'
+import { visibleBlocks } from './layout'
 import { calendarItems } from './projections'
 import { applyEdits } from './lists'
 import {
@@ -60,10 +61,12 @@ export function dayPlan(s: Snapshot, day: Day, from = planFrom(day)) {
   const tasks = activeTasks(s)
   const expanded = calendarItems(s, day, day)
   const { timed, allDay } = splitDays(expanded, [day]).get(day)!
-  const zones = buildBlocks(s, day, timed)
+  const zones = visibleBlocks(s, day, timed)
   const roles = new Map(s.lists.map((l) => [l.id, l.role]))
   const major = timed.filter(
-    (t) => t.end - t.start >= 45 && !['college', 'routine'].includes(roles.get(t.occ.list) || ''),
+    (t) =>
+      t.end - t.start >= 45 &&
+      (!TIME_BLOCKS_ENABLED || !['college', 'routine'].includes(roles.get(t.occ.list) || '')),
   )
   const gaps: Window[] = freeWindows(timed, zones, from).map(([start, end]) => ({
     start,

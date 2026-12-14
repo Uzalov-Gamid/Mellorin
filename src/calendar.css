@@ -164,9 +164,10 @@
   white-space: nowrap;
 }
 .all-item .marker {
-  width: 11px;
-  height: 11px;
-  border-radius: 3px;
+  width: 13px;
+  height: 13px;
+  border: 1.3px solid currentColor;
+  border-radius: 50%;
 }
 .all-item small {
   font-size: 11px;
@@ -378,23 +379,6 @@
   z-index: 3;
   cursor: pointer;
 }
-.event > .tick::before {
-  content: '';
-  position: absolute;
-  inset: 6px;
-  border: 1px solid var(--tone);
-  border-radius: 3px;
-}
-.event > .tick:hover::before {
-  background: var(--hover);
-}
-.event > .tick.done::before {
-  background: var(--tone);
-}
-.event > .tick svg {
-  position: relative;
-  color: var(--accent-label);
-}
 .event.brief .event-body {
   justify-content: center;
   padding-block: 0;
@@ -406,13 +390,9 @@
 .event.tiny {
   border-radius: 3px;
 }
-.completed .event-title,
 .completed .row-body b {
   text-decoration: line-through;
   opacity: 0.7;
-}
-.event.completed {
-  background: var(--soft);
 }
 .event-body:focus-visible {
   z-index: 1;

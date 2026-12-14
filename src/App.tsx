@@ -1,3 +1,4 @@
+import { TIME_BLOCKS_ENABLED } from './features'
 import { useEffect, useMemo, useRef, useState, lazy, Suspense } from 'react'
 import {
   CalendarPlus,
@@ -49,7 +50,7 @@ import {
   nextHour,
   newReminder,
   validDay,
-  clock,
+  displayTime,
   MARKS,
   HOUR_LEVELS,
   clamp,
@@ -764,6 +765,7 @@ function Calendar({
     if (task) dialog({ type: 'task', item: drafts.current.get(o.key) ?? { task, instance: o } })
   }
   function block(zone: Zone | null = null) {
+    if (!TIME_BLOCKS_ENABLED) return
     const start = Math.min(nextHour(), 1380)
     const initial: Block = zone
       ? {
@@ -795,6 +797,7 @@ function Calendar({
     dialog({ type: 'block', zone, initial })
   }
   function moveBlock(zone: Zone, date: Day, start: number) {
+    if (!TIME_BLOCKS_ENABLED) return
     const { auto, depth, ...stored } = zone
     const item: Block = {
       ...stored,
@@ -949,7 +952,10 @@ function Calendar({
           notified.current.add(key)
           sendNotification({
             title: row.title,
-            body: 'Mellorin · ' + (row.date !== today() ? row.date + ' · ' : '') + clock(row.start ?? 0),
+            body:
+              'Mellorin · ' +
+              (row.date !== today() ? row.date + ' · ' : '') +
+              displayTime(row.start ?? 0, prefs.hourFormat),
           })
         }
       }
@@ -957,7 +963,7 @@ function Calendar({
     void check().catch(() => {})
     const n = setInterval(() => void check().catch(() => {}), 15000)
     return () => clearInterval(n)
-  }, [data.tasks, data.lists, demo, prefs.remindersEnabled])
+  }, [data.tasks, data.lists, demo, prefs.remindersEnabled, prefs.hourFormat])
   useEffect(() => {
     const resize = () => setSmall(window.innerWidth < 980)
     const clicked = (e: PointerEvent) => {
@@ -1142,7 +1148,7 @@ function Calendar({
       <TimerStatus data={data} actions={taskActions} show={() => navigate('focus')} />
     ) : null
   const showSide = small ? sideOpen : plan ? plannerSidebar : prefs.sidebar
-  const isEmpty = !data.tasks.length && !data.blocks.length
+  const isEmpty = !data.tasks.length && (!TIME_BLOCKS_ENABLED || !data.blocks.length)
   const focusMode = prefs.layer !== 0
   return (
     <div
@@ -1497,10 +1503,12 @@ function Calendar({
                     <Inbox />
                     {t('Task lists', 'Списки задач')}
                   </button>
-                  <button tabIndex={0} onClick={() => block()}>
-                    <SquaresSubtract />
-                    {t('New time block', 'Новый блок')}
-                  </button>
+                  {TIME_BLOCKS_ENABLED && (
+                    <button tabIndex={0} onClick={() => block()}>
+                      <SquaresSubtract />
+                      {t('New time block', 'Новый блок')}
+                    </button>
+                  )}
                   <button tabIndex={0} onClick={() => create(null, null)}>
                     <Inbox />
                     {t('Task without a date', 'Задача без даты')}
@@ -1938,7 +1946,7 @@ function Calendar({
             }}
           />
         )}
-        {sheet && typeof sheet === 'object' && sheet.type === 'block' && (
+        {TIME_BLOCKS_ENABLED && sheet && typeof sheet === 'object' && sheet.type === 'block' && (
           <BlockEditor
             {...common}
             zone={sheet.zone}
