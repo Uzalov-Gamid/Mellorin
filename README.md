@@ -4,9 +4,9 @@
 
 A personal calendar that works offline. Capture an idea, give it time on your calendar, and move it when plans change. Your schedule lives on your device.
 
-[По-русски](README.ru.md) · [Product plan](docs/roadmap.md) · [Design brief](docs/design.md) · [Milestones](https://github.com/Uzalov-Gamid/Mellorin/milestones)
+[По-русски](README.ru.md) · [Resume development](docs/resume.md) · [Product plan](docs/roadmap.md) · [Design brief](docs/design.md) · [Milestones](https://github.com/Uzalov-Gamid/Mellorin/milestones)
 
-![Mellorin with a monochrome example week](docs/calendar-en.png)
+![Mellorin with an example week](docs/calendar-en.png)
 
 ## Try the development version
 

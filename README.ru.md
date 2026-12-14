@@ -1,5 +1,7 @@
 # Mellorin
 
+[Как продолжить разработку](docs/resume.md)
+
 Задачи собраны в списки и отображаются в одном календаре. Mellorin работает на macOS, Windows и Linux. Запишите задачу во «Входящие» или свой список и выберите для неё время, когда будете готовы.
 
 [План разработки](docs/roadmap.md) · [Принципы интерфейса](docs/design.md) · [Задачи](https://github.com/Uzalov-Gamid/Mellorin/issues) · [English](README.md)
