@@ -144,16 +144,36 @@ test.describe('Russian window controls', () => {
     await p.addInitScript(() => {
       window.__MELLORIN_MACOS__ = true
     })
-    await p.setViewportSize({ width: 320, height: 590 })
-    await p.reload()
-    await button(p, 'Боковая панель').click()
-    const side = sidebar(p)
-    const heading = side.locator('.brand .ellipsis')
-    await expect(heading).toHaveText('Задачи')
-    const bounds = (await heading.boundingBox())!
-    expect(bounds.x).toBeGreaterThanOrEqual(82)
-    const first = (await button(side, 'Фильтр задач на панели').boundingBox())!
-    expect(bounds.x + bounds.width).toBeLessThanOrEqual(first.x)
-    await expect(button(side, 'Скрыть панель')).toBeFocused()
+    for (const viewport of [
+      { width: 320, height: 590 },
+      { width: 360, height: 500 },
+    ]) {
+      await p.setViewportSize(viewport)
+      await p.reload()
+      await button(p, 'Боковая панель').click()
+      const side = sidebar(p)
+      await expect(button(side, 'Скрыть панель')).toBeFocused()
+      const cap = p.locator('.mac-drag-cap')
+      await expect(cap).toHaveAttribute('data-tauri-drag-region', 'deep')
+      const top = (await cap.boundingBox())!
+      expect(top).toEqual({ x: 0, y: 0, width: viewport.width, height: 50 })
+      expect((await side.boundingBox())!.y).toBeGreaterThanOrEqual(top.y + top.height)
+      await cap.click({ trial: true, position: { x: 82, y: 25 } })
+
+      const heading = side.locator('.brand .ellipsis')
+      await expect(heading).toHaveText('Задачи')
+      const bounds = (await heading.boundingBox())!
+      const first = (await button(side, 'Фильтр задач на панели').boundingBox())!
+      expect(bounds.y).toBeGreaterThanOrEqual(top.y + top.height)
+      expect(bounds.x + bounds.width).toBeLessThanOrEqual(first.x)
+
+      const footer = side.locator('.side-footer')
+      await expect(footer).toBeInViewport({ ratio: 1 })
+      for (const name of ['Подключить источник', 'Настройки']) {
+        const action = button(footer, name)
+        await expect(action).toBeInViewport({ ratio: 1 })
+        await action.click({ trial: true })
+      }
+    }
   })
 })
