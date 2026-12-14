@@ -1,12 +1,12 @@
 import { test, expect, type Locator, type Page } from '@playwright/test'
-import { choose } from './choose'
+import { choose, linkedCalendar } from './choose'
 
 const button = (root: Locator | Page, name: string) => root.getByRole('button', { name, exact: true })
 const field = (root: Locator, name: string) => root.getByLabel(name, { exact: true })
 const cards = (p: Page, name: string) => p.locator('.event-body').filter({ hasText: name })
 const editor = (p: Page) => p.getByRole('dialog')
 async function entry(p: Page, name: string, at = '10:00') {
-  await button(p, 'Create').click()
+  await p.keyboard.press('n')
   const d = editor(p)
   await field(d, 'Title').fill(name)
   await button(d, 'Set time').click()
@@ -123,10 +123,7 @@ test('a restored draft cannot replace changes from another window', async ({ pag
   await cards(p, 'Source').click()
   await field(d, 'Title').fill('My draft')
   await p.keyboard.press('Escape')
-  await button(p, 'More options').click()
-  const popup = p.waitForEvent('popup')
-  await button(p, 'Open calendar in new window').click()
-  const other = await popup
+  const other = await linkedCalendar(p)
   await cards(other, 'Source').click()
   await field(editor(other), 'Title').fill('Changed elsewhere')
   await button(editor(other), 'Save').click()

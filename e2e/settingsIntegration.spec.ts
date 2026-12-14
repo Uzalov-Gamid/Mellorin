@@ -72,7 +72,7 @@ test('the first weekday is shared by the week, mini calendar, month and task dat
   await week(page, [13, 14, 15, 16, 17, 18, 19])
   const mini = sidebar(page).locator('.mini-days > span')
   await expect(mini).toHaveText(['Sa', 'Su', 'Mo', 'Tu', 'We', 'Th', 'Fr'])
-  await button(page, 'Create').click()
+  await page.keyboard.press('n')
   await button(d, 'Pick date').click()
   await expect(d.locator('.editor-days > span')).toHaveText(['Sa', 'Su', 'Mo', 'Tu', 'We', 'Th', 'Fr'])
   await expect(d.locator('.editor-days button').first()).toHaveAttribute('aria-label', '2030-03-30')
@@ -153,6 +153,29 @@ test('12 and 24 hour modes change the ruler, now marker, card and schedule capti
   await expect(field(d, 'End')).toHaveValue('13:30')
 })
 
+test('one click schedules fifteen minutes by default, while dragging chooses the duration', async ({
+  page,
+}) => {
+  const d = await selectSlot(page, 16)
+  await expect(field(d, 'Start')).toHaveValue('11:15')
+  await expect(field(d, 'End')).toHaveValue('11:30')
+  await expect(page.locator('.day-cell [data-draft]')).toContainText('11:15 – 11:30')
+  await field(d, 'Title').fill('Short review')
+  await button(d, 'Create').click()
+  await closed(page)
+  await page.reload()
+  await expect(card(page, 'Short review')).toHaveAccessibleName('Short review · 11:15–11:30')
+  await selectSlot(page, 17, 45)
+  await expect(field(d, 'Start')).toHaveValue('11:15')
+  await expect(field(d, 'End')).toHaveValue('12:00')
+  await button(d, 'Cancel').click()
+  await defaults(page, 60, 15)
+  await selectSlot(page, 18)
+  await expect(field(d, 'End')).toHaveValue('12:15')
+  await button(d, 'Cancel').click()
+  await expect(card(page, 'Short review')).toHaveAccessibleName('Short review · 11:15–11:30')
+})
+
 test('grid clicks inherit task defaults and explicit list creation takes precedence over them', async ({
   page,
 }) => {
@@ -214,7 +237,7 @@ test('turning off new reminders leaves previous choices intact and all-day tasks
   page,
 }) => {
   await defaults(page, 75, 0)
-  await button(page, 'Create').click()
+  await page.keyboard.press('n')
   const d = popup(page)
   await field(d, 'Title').fill('Proofread')
   await button(d, 'All day').click()
@@ -240,7 +263,7 @@ test('converting a note to an event applies the timed defaults once and keeps ma
 }) => {
   await defaults(page, 90, 30)
   const d = popup(page)
-  await button(page, 'Create').click()
+  await page.keyboard.press('n')
   await button(d, 'Note').click()
   await field(d, 'Title').fill('Review notes')
   await button(d, 'Event').click()
@@ -260,7 +283,7 @@ test('an event template opened in a fresh draft uses the current defaults instea
   page,
 }) => {
   const d = popup(page)
-  await button(page, 'Create').click()
+  await page.keyboard.press('n')
   await button(d, 'Event').click()
   await field(d, 'Title').fill('Workshop')
   await field(d, 'Start').fill('08:00')
@@ -274,7 +297,7 @@ test('an event template opened in a fresh draft uses the current defaults instea
   await button(d, 'Cancel').click()
   await closed(page)
   await defaults(page, 90, 30)
-  await button(page, 'Create').click()
+  await page.keyboard.press('n')
   await button(d, 'Templates').click()
   await button(d, 'Workshop template').click()
   await button(d, 'Use template').click()

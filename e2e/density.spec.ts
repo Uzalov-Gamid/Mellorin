@@ -13,7 +13,7 @@ test('dense week keeps adjacent short tasks readable, aligned and editable at th
   await button(p, 'Try an example week').click()
   const d = p.getByRole('dialog')
   async function create(title: string, start?: string, end?: string) {
-    await button(p, 'Create').click()
+    await p.keyboard.press('n')
     await field(d, 'Title').fill(title)
     await button(d, start ? 'Set time' : 'All day').click()
     if (start && end) {

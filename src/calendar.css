@@ -274,10 +274,21 @@
     100% calc(var(--hour) / 4);
 }
 .day-cell.weekend {
-  background-color: var(--weekend);
+  --day-surface: var(--weekend);
+  background-color: var(--day-surface);
 }
 .day-cell.current {
-  background-color: var(--active-day);
+  --day-surface: var(--active-day);
+  background-color: var(--day-surface);
+}
+/* Mask just the hour rules, below all tasks including faded layers. */
+.card-surface {
+  position: absolute;
+  left: 2px;
+  right: 3px;
+  border-radius: 5px;
+  background: var(--day-surface, var(--paper));
+  pointer-events: none;
 }
 .now-line {
   position: absolute;
@@ -672,8 +683,7 @@
   .toolbar > .icon:first-child {
     order: 0;
   }
-  .toolbar > .popup-root,
-  .toolbar .add-main {
+  .toolbar > .popup-root {
     order: 2;
   }
   .toolbar .date-nav {
@@ -687,20 +697,7 @@
     order: 6;
     margin-left: auto;
   }
-  .toolbar .add-main span {
-    display: none;
-  }
-  .toolbar .add-main {
-    padding: 8px;
-    width: 33px;
-    height: 33px;
-    min-height: 33px;
-  }
   .toolbar .view-button {
-    min-height: 31px;
-    font-size: 12px;
-  }
-  .toolbar .today-btn {
     min-height: 31px;
     font-size: 12px;
   }
@@ -943,9 +940,6 @@
   }
   .toolbar .layer-picker + .popup-root {
     grid-area: 1/3;
-  }
-  .toolbar .add-main {
-    grid-area: 1/4;
   }
   .toolbar .view-button {
     min-width: 82px;

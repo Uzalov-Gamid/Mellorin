@@ -4,6 +4,10 @@
 
 ### 1.0.0-alpha.16
 
+- A single click on the time grid starts a 15-minute task by default. Choose a different length in Settings → Tasks or drag to select an exact interval.
+- Return to today with the circle between the arrows on the right. Create tasks with N, a list’s plus button or by selecting time in the grid. The calendar toolbar no longer has a separate Create button.
+- Find the system time zone under General and notifications under Reminders. The calendar menu no longer duplicates those settings or offers window management commands.
+- Resize All day anywhere along the bottom edge without a permanent grip. Keep hour lines behind dimmed cards and avoid snapping back to the old height on release.
 - Right-click a task to pick today, tomorrow or seven days from today, open the date editor or clear the schedule with confirmation. Moving a timed task to a day preserves the displayed hour, duration, reminder and calendar time zone.
 - Set priority with four flags in the menu, editor and bulk actions. The selected flag has a separate check. Use left and right arrows to move along a row.
 - Choose several tags before applying them. Move a task to a list and section together, including another column in the current list. Moving a series preserves the old placement of completed occurrences.

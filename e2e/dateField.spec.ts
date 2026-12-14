@@ -42,7 +42,7 @@ test('the editor reuses its inline month and opens one separate repeat limit on 
   page,
 }) => {
   await page.setViewportSize({ width: 360, height: 550 })
-  await button(page, 'Create').click()
+  await page.keyboard.press('n')
   const d = page.getByRole('dialog'),
     popup = page.locator('.date-popup')
   await field(d, 'Title').fill('Trip')

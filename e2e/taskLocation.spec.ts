@@ -22,7 +22,8 @@ test.beforeEach(async ({ page }) => {
     await save(store, { ...store.data, lists })
   }, '/src/storage.ts')
   await page.reload()
-  await page.getByRole('button', { name: 'Create', exact: true }).click()
+  await expect(page.locator('.toolbar')).toBeVisible()
+  await page.keyboard.press('n')
   await page.getByLabel('Title', { exact: true }).fill('Choose a destination')
 })
 

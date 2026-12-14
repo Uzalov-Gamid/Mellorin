@@ -22,6 +22,7 @@ import {
 import {
   clock,
   HOUR_LEVELS,
+  newTaskMinutes,
   type Arrangement,
   type List,
   type Prefs,
@@ -167,7 +168,7 @@ export function Preferences({
     clock(prefs.workEnd ?? 18 * 60),
   ]
   const badHours = !!draftHours
-  const duration = durationDraft ?? String(prefs.defaultDuration ?? 60)
+  const duration = durationDraft ?? String(newTaskMinutes(prefs))
   const badDuration = !/^\d+$/.test(duration) || +duration < 5 || +duration > 240
 
   useLayoutEffect(() => {

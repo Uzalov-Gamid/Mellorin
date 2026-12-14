@@ -1,6 +1,6 @@
 import { test, expect, type Page, type Locator } from '@playwright/test'
 import type { Occurrence } from '../src/model'
-import { arrangeTasks, choose } from './choose'
+import { arrangeTasks, choose, linkedCalendar } from './choose'
 const button = (area: Page | Locator, name: string) => area.getByRole('button', { name, exact: true })
 const field = (area: Page | Locator, name: string) => area.getByLabel(name, { exact: true })
 const dialog = (p: Page) => p.getByRole('dialog').last()
@@ -16,7 +16,7 @@ async function saved(p: Page) {
   await expect(p.getByRole('alert')).toHaveCount(0)
 }
 async function series(p: Page) {
-  await button(p, 'Create').click()
+  await p.keyboard.press('n')
   const d = dialog(p)
   await field(d, 'Title').fill(title)
   await button(d, 'Set time').click()
@@ -192,10 +192,7 @@ test('quick list, tag and date changes keep the chosen action when selecting a s
 
 test('a pending quick move cannot use a list removed in another window', async ({ page: p }) => {
   await series(p)
-  await button(p, 'More options').click()
-  const opened = p.waitForEvent('popup')
-  await button(p, 'Open calendar in new window').click()
-  const other = await opened
+  const other = await linkedCalendar(p)
   const d = dialog(p)
   await cards(p).nth(2).click({ button: 'right' })
   await menu(p, 'Move to list').click()
@@ -307,7 +304,7 @@ test('previews sanitized individual and grouped templates, cancels cleanly, dedu
   await expect(d).toContainText('Already imported 2')
   await expect(button(d, 'Import new records')).toBeDisabled()
   await p.keyboard.press('Escape')
-  await button(p, 'Create').click()
+  await p.keyboard.press('n')
   await choose(field(d, 'List'), 'study')
   await button(d, 'Templates').click()
   await button(d, 'Set up studio').click()

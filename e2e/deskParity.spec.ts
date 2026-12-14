@@ -1,5 +1,5 @@
 import { test, expect, type Locator, type Page } from '@playwright/test'
-import { choose, inspectChoices } from './choose'
+import { choose, inspectChoices, linkedCalendar } from './choose'
 
 const button = (e: Page | Locator, name: string) => e.getByRole('button', { name, exact: true })
 const field = (e: Page | Locator, name: string) => e.getByLabel(name, { exact: true })
@@ -23,7 +23,7 @@ async function saved(p: Page) {
 }
 
 async function task(p: Page, repeating = true) {
-  await button(p, 'Create').click()
+  await p.keyboard.press('n')
   const d = dialog(p)
   await field(d, 'Title').fill(title)
   if (repeating) {
@@ -105,10 +105,7 @@ test('a series edited in another window cannot be overwritten by a pending booki
   page: p,
 }) => {
   await task(p)
-  await button(p, 'More options').click()
-  const ready = p.waitForEvent('popup')
-  await button(p, 'Open calendar in new window').click()
-  const other = await ready
+  const other = await linkedCalendar(p)
   await expect(allDay(other)).toHaveCount(4)
   await visit(p)
   await chooseTask(p)
@@ -136,7 +133,7 @@ test('tasks with a start only leave a continuous gap and show a single time in t
     ['Alarm', '11:00'],
     [title, '11:30'],
   ]) {
-    await button(p, 'Create').click()
+    await p.keyboard.press('n')
     await field(d, 'Title').fill(name)
     await button(d, 'Set time').click()
     await field(d, 'Start').fill(time)
@@ -171,7 +168,7 @@ test('tasks with a start only leave a continuous gap and show a single time in t
 test('a current 15-minute gap opens its remaining minutes instead of a later window', async ({
   page: p,
 }) => {
-  await button(p, 'Create').click()
+  await p.keyboard.press('n')
   const d = dialog(p)
   await field(d, 'Title').fill('Appointment')
   await button(d, 'Set time').click()
@@ -194,7 +191,7 @@ test('a preview places the proposal between real adjacent bookings before commit
     ['Short task', '09:15', '09:45'],
     ['Later task', '12:00', '13:00'],
   ]) {
-    await button(p, 'Create').click()
+    await p.keyboard.press('n')
     const d = dialog(p)
     await field(d, 'Title').fill(name)
     await button(d, 'Set time').click()

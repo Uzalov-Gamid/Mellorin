@@ -4,7 +4,18 @@ import { TimeInput } from './TimeInput'
 import { useState, useRef, useEffect, useLayoutEffect, type ReactNode } from 'react'
 import { Bell, CalendarDays, Clock3, Plus, Repeat2, Sun, X } from 'lucide-react'
 import { PriorityPicker } from './PriorityPicker'
-import { type Fields, type Day, clock, weekday, validDay, today, sumDays, mins, pad } from './model'
+import {
+  type Fields,
+  type Day,
+  clock,
+  newTaskMinutes,
+  weekday,
+  validDay,
+  today,
+  sumDays,
+  mins,
+  pad,
+} from './model'
 import { IconButton, useText } from './ui'
 import {
   asReminder,
@@ -481,7 +492,7 @@ export function EditorSchedule({
     setInvalidEnd(null)
     setPicker(null)
     showEnd(false)
-    patch({ duration: point ? 0 : (prefs.defaultDuration ?? 60) })
+    patch({ duration: point ? 0 : newTaskMinutes(prefs) })
   }
   function setTime(v: number, end = false) {
     const change = end ? { duration: editedEnd(fields, v) } : { start: v }

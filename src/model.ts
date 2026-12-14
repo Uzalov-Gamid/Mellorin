@@ -299,6 +299,10 @@ export function parseClock(text: string): string | undefined {
   const hours = period ? (hour % 12) + (period === 'pm' ? 12 : 0) : hour
   return pad(hours) + ':' + match[3]
 }
+// Only newly timed tasks inherit this value. Stored lengths and a range
+// explicitly drawn on the grid take precedence.
+export const newTaskMinutes = (prefs: Partial<Prefs>) => prefs.defaultDuration ?? 15
+
 export function newReminder(p: Partial<Prefs>) {
   return p.remindersEnabled !== false && p.defaultReminder !== undefined
     ? { reminder: true, remindBefore: p.defaultReminder }

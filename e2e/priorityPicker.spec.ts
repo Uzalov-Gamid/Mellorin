@@ -49,7 +49,7 @@ test.beforeEach(async ({ page }) => {
 test('editor priorities keep one tab stop and respond to keyboard navigation without submitting', async ({
   page,
 }, info) => {
-  await button(page, 'Create').click()
+  await page.keyboard.press('n')
   const d = page.getByRole('dialog')
   const group = d.getByRole('radiogroup', { name: 'Priority' })
   await d.getByLabel('Title', { exact: true }).fill('Prototype')
@@ -78,7 +78,7 @@ test('editor priorities keep one tab stop and respond to keyboard navigation wit
 test.describe('compact editor', () => {
   test.use({ locale: 'ru-RU', viewport: { width: 320, height: 640 } })
   test('Russian priority labels and the independent check fit in one row', async ({ page }, info) => {
-    await button(page, 'Создать').click()
+    await page.keyboard.press('n')
     const d = page.getByRole('dialog')
     const group = d.getByRole('radiogroup', { name: 'Приоритет' })
     const names = ['Высокий', 'Средний', 'Низкий', 'Без приоритета']

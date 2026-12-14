@@ -14,7 +14,7 @@ async function saved(p: Page) {
   await expect(p.getByRole('alert')).toHaveCount(0)
 }
 async function draft(p: Page, title: string, start = '10:00', end = '10:30') {
-  await button(p, 'Create').click()
+  await p.keyboard.press('n')
   const d = dialog(p)
   await expect(field(d, 'Title')).toBeFocused()
   await field(d, 'Title').fill(title)
@@ -190,6 +190,7 @@ test('preview, import, repeat, export and restore a backup', async ({ page: p })
   const bytes = await readFile(await (await saving).path())
   expect(JSON.parse(bytes.toString()).data.tasks).toHaveLength(2)
   await p.keyboard.press('Escape')
+  await expect(d).toHaveCount(0)
   await create(p, 'Local only')
   await button(p, 'Connect a source').click()
   await d

@@ -1,5 +1,5 @@
 import { test, expect, type Locator, type Page } from '@playwright/test'
-import { choose } from './choose'
+import { choose, linkedCalendar } from './choose'
 
 const day = '2030-04-15'
 const start = new Date(day + 'T10:27:00+03:00')
@@ -22,7 +22,8 @@ async function saved(p: Page) {
   await expect(p.getByRole('alert')).toHaveCount(0)
 }
 async function capture(p: Page, title: string) {
-  await button(p, 'Create').click()
+  await expect(p.locator('.grid-wrap')).toBeVisible()
+  await p.keyboard.press('n')
   const d = sheet(p)
   await field(d, 'Title').fill(title)
   await button(d, 'Create').click()
@@ -302,11 +303,7 @@ test('legacy dates, history and meals are previewed locally, merged once and rem
 })
 
 async function secondDesk(p: Page, name: string) {
-  await button(p, 'More options').click()
-  const ready = p.waitForEvent('popup')
-  await button(p, 'Open calendar in new window').click()
-  const q = await ready
-  await expect(q.locator('.grid-wrap')).toBeVisible()
+  const q = await linkedCalendar(p)
   await visit(p, name)
   await saved(p)
   await visit(q, name)

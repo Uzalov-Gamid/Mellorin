@@ -11,6 +11,7 @@ import {
   sumDays,
   distance,
   newTask,
+  newTaskMinutes,
   newReminder,
   nextHour,
   today,
@@ -162,7 +163,7 @@ export function timedFields(fields: Fields, prefs: Partial<Prefs>, template?: Ta
   const minutes =
     fields.duration > 0 && fields.duration !== 60 && fields.duration < 1440
       ? fields.duration
-      : (prefs.defaultDuration ?? 60)
+      : newTaskMinutes(prefs)
   return {
     date: fields.date || today(),
     start: fields.start ?? nextHour(),

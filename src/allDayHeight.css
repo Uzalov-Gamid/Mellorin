@@ -7,38 +7,30 @@
   padding-block: clamp(0px, calc((var(--cell-height) - 24px) / 2), 4px);
   justify-content: flex-start;
 }
+/* Keep the whole divider interactive, including the 1px header shadow. */
 .all-day-handle {
-  display: flex;
-  align-items: center;
+  position: relative;
   height: 8px;
+  top: 1px;
   cursor: row-resize;
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
 }
-.all-day-handle::after {
-  position: sticky;
-  left: var(--all-day-center, 50%);
-  transform: translateX(-50%);
-  content: '';
-  width: 32px;
-  height: 2px;
-  border-radius: 2px;
-  background: var(--quiet);
+.all-day-handle[data-pointer] {
+  outline: none;
 }
-.all-day-handle:is(:hover, :focus-visible, [data-resizing])::after {
-  background: var(--ink);
-}
-.all-day-handle:focus-visible {
-  outline: 1px solid var(--quiet);
+.all-day-handle:focus-visible:not([data-pointer]) {
+  outline: 1px solid var(--accent);
   outline-offset: -1px;
-  background: var(--faint);
+}
+/* Move the already painted hours and cards together as the sticky header
+   changes height. Release the extra compositing layer when resizing ends. */
+.grid-header:has(.all-day-handle[data-resizing]) + .timed-days {
+  will-change: transform;
 }
 @media (pointer: coarse) {
   .all-day-handle {
     height: 16px;
-  }
-  .all-day-handle::after {
-    height: 3px;
   }
 }

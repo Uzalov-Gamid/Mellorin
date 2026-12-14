@@ -19,6 +19,8 @@ gh run list --limit 5
 
 В alpha.16 реализованы [быстрые действия задачи](https://github.com/Uzalov-Gamid/Mellorin/issues/110). Проверьте два ряда кнопок, выбор тегов, перенос по колонкам и единственный запрос области повтора. Сценарии лежат в `e2e/quickMenu.spec.ts`, `e2e/priorityAlignment.spec.ts`, `e2e/priorityPicker.spec.ts`, `e2e/taskMoveMenu.spec.ts` и `e2e/toolsParity.spec.ts`. При проверке истории завершённых дней прогоните также `tests/taskMoveMenu.test.ts`.
 
+Проверьте также [панель календаря](https://github.com/Uzalov-Gamid/Mellorin/issues/109) и [границу строки «Весь день»](https://github.com/Uzalov-Gamid/Mellorin/issues/117). В правой группе стрелок кружок возвращает на сегодня, клавиша N открывает новую задачу. Измените высоту строки в обе стороны рядом с завершённой и фоновой задачами. Проверьте ровную заливку на дисплее Mac.
+
 Далее — [виды списка и колонки](https://github.com/Uzalov-Gamid/Mellorin/issues/111), [настройки и отсчёты](https://github.com/Uzalov-Gamid/Mellorin/issues/112), затем [стресс-тест](stress-test.md) по [карте действий](ticktick-audit.md). Отдельно проверить [задержку первого кадра](https://github.com/Uzalov-Gamid/Mellorin/issues/106) при перемещении по дням на физическом трекпаде. Три слоя и независимая SQLite сохраняются.
 
 ## Регрессии прошлых версий

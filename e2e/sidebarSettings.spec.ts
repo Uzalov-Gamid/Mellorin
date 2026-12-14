@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { choose } from './choose'
+import { choose, linkedCalendar } from './choose'
 
 const button = (root: Page | Locator, name: string) => root.getByRole('button', { name, exact: true })
 const side = (page: Page) => page.locator('.sidebar')
@@ -28,7 +28,7 @@ test('sidebar choices hide shortcuts without changing calendar visibility or tas
 }) => {
   const d = dialog(page)
   const pane = side(page)
-  await button(page, 'Create').click()
+  await page.keyboard.press('n')
   await d.getByLabel('Title', { exact: true }).fill('Morning review')
   await choose(d.getByLabel('List', { exact: true }), 'work')
   await button(d, 'Set time').click()
@@ -77,11 +77,7 @@ test('linked windows share hidden shortcuts while the current workspace stays op
   await expect(tools).toHaveAttribute('aria-expanded', 'false')
   await tools.press('Enter')
   await expect(button(side(page), 'Day planner')).toBeVisible()
-  await button(page, 'More options').click()
-  const opened = page.waitForEvent('popup')
-  await button(page, 'Open calendar in new window').click()
-  const second = await opened
-  await expect(second.locator('.grid-wrap')).toBeVisible()
+  const second = await linkedCalendar(page)
   await button(side(page), 'Work').click()
   await expect(page.locator('.list-workspace h1')).toHaveText('Work')
   await settings(second)

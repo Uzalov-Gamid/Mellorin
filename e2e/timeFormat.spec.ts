@@ -16,7 +16,7 @@ test('the 24-hour default ignores the system locale and incomplete times cannot 
   page,
 }) => {
   const d = popup(page)
-  await button(page, 'Create').click()
+  await page.keyboard.press('n')
   await field(d, 'Title').fill('Evening')
   await button(d, 'Set time').click()
   const start = field(d, 'Start')
@@ -66,7 +66,7 @@ test('12-hour time is independent of language, fits the ruler and supports typin
       )
       .toBe(true)
   }
-  await button(page, 'Create').click()
+  await page.keyboard.press('n')
   await field(d, 'Title').fill('Afternoon')
   await button(d, 'Set time').click()
   await button(d, 'Choose start time').click()
@@ -85,7 +85,7 @@ test('12-hour time is independent of language, fits the ruler and supports typin
   await button(d, 'Create').click()
   const item = page.locator('.event-body').filter({ hasText: 'Afternoon' })
   await expect(item).toHaveAccessibleName('Afternoon · 5:45 PM–6:30 PM')
-  await button(page, 'Create').click()
+  await page.keyboard.press('n')
   await field(d, 'Title').fill('Morning')
   await button(d, 'Set time').click()
   await field(d, 'Start').fill('07:05')

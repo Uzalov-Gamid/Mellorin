@@ -38,7 +38,7 @@ export function AllDayHeight({ value, save }: Props) {
       const requested = preview ?? saved
       if (requested === undefined) row.style.removeProperty('--all-day-height')
       else row.style.setProperty('--all-day-height', clamp(requested) + 'px')
-      const pixels = size()
+      const pixels = requested === undefined ? size() : clamp(requested)
       handle.setAttribute('aria-valuenow', String(pixels))
       handle.setAttribute(
         'aria-valuetext',
@@ -52,7 +52,6 @@ export function AllDayHeight({ value, save }: Props) {
       const fixed = header.offsetHeight - row.clientHeight
       maximum = Math.max(minimum, Math.min(Math.floor(height * 0.55), height - fixed - minimum))
       row.style.setProperty('--all-day-limit', maximum + 'px')
-      handle.style.setProperty('--all-day-center', viewport.clientWidth / 2 + 'px')
       handle.setAttribute('aria-valuemax', String(maximum))
       paint()
     }
@@ -75,6 +74,8 @@ export function AllDayHeight({ value, save }: Props) {
       if (e.button !== 0 || !e.isPrimary || drag) return
       e.preventDefault()
       e.stopPropagation()
+      // WebKit can match :focus-visible after programmatic pointer focus.
+      handle.setAttribute('data-pointer', '')
       handle.focus({ preventScroll: true })
       handle.setPointerCapture(e.pointerId)
       drag = { id: e.pointerId, y: e.clientY, start: size() }
@@ -89,9 +90,10 @@ export function AllDayHeight({ value, save }: Props) {
     const end = (e: PointerEvent) => {
       if (!drag || drag.id !== e.pointerId) return
       move(e)
-      const next = preview
+      // Keep the preview in place when releasing the pointer. Restoring the
+      // previous height first forces a second layout of the entire time grid.
+      if (preview !== undefined) accept(preview)
       stop()
-      if (next !== undefined) accept(next)
     }
     const cancel = (e: PointerEvent) => {
       if (drag?.id === e.pointerId) stop()
@@ -101,6 +103,7 @@ export function AllDayHeight({ value, save }: Props) {
       accept(undefined)
     }
     const key = (e: KeyboardEvent) => {
+      handle.removeAttribute('data-pointer')
       if (e.altKey || e.ctrlKey || e.metaKey) return
       if (e.key === 'Escape' && drag) stop()
       else if (drag) return
@@ -128,7 +131,14 @@ export function AllDayHeight({ value, save }: Props) {
     handle.addEventListener('lostpointercapture', cancel, options)
     handle.addEventListener('dblclick', reset, options)
     handle.addEventListener('keydown', key, options)
-    handle.addEventListener('blur', stop, options)
+    handle.addEventListener(
+      'blur',
+      () => {
+        handle.removeAttribute('data-pointer')
+        stop()
+      },
+      options,
+    )
     window.addEventListener('blur', stop, options)
     return () => {
       controller.abort()
@@ -137,7 +147,6 @@ export function AllDayHeight({ value, save }: Props) {
       row.removeAttribute('data-resizable')
       row.style.removeProperty('--all-day-height')
       row.style.removeProperty('--all-day-limit')
-      handle.style.removeProperty('--all-day-center')
     }
   }, [value, ru])
 

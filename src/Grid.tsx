@@ -6,6 +6,7 @@ import './selectionDraft.css'
 import type { PlannerSlot } from './plannerPreview'
 import { eventColors } from './colors'
 import {
+  Fragment,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -1001,17 +1002,22 @@ export default function Grid(props: Props) {
                     style={{ ...colors(b), top: b.start * scale, height: (b.end - b.start) * scale }}
                   />
                 ))}
-                {back.map((s) => (
-                  <div
-                    key={s.occ.key}
-                    aria-hidden="true"
-                    className="event faded"
-                    data-mark={mark(s.occ.list)}
-                    style={{ ...colors(s.occ), top: s.start * scale, height: (s.end - s.start) * scale }}
-                  >
-                    {s.occ.title}
-                  </div>
-                ))}
+                {back.map((s) => {
+                  const frame = { top: s.start * scale, height: (s.end - s.start) * scale }
+                  return (
+                    <Fragment key={s.occ.key}>
+                      <span className="card-surface" aria-hidden="true" style={frame} />
+                      <div
+                        aria-hidden="true"
+                        className="event faded"
+                        data-mark={mark(s.occ.list)}
+                        style={{ ...colors(s.occ), ...frame }}
+                      >
+                        {s.occ.title}
+                      </div>
+                    </Fragment>
+                  )
+                })}
                 {bands.map(({ block: b, start, end, left, width }, i) => (
                   <div
                     key={b.id + '-' + i}
@@ -1085,9 +1091,14 @@ export default function Grid(props: Props) {
                     time(o.start!) +
                     (o.duration ? '–' + time(o.start! + o.duration) : '')
                   const indent = cardIndent(group) * compression
-                  return (
+                  const frame = {
+                    top: s.start * scale + inset + 1,
+                    height: Math.max(cardHitSize, full - inset - 2),
+                    left: 'calc(' + left * 100 + '% + ' + indent + 'px)',
+                    width: 'calc(' + width * 100 + '% - ' + (indent + (group ? 5 : 3)) + 'px)',
+                  }
+                  const card = (
                     <div
-                      key={o.key}
                       data-key={o.key}
                       onContextMenu={(e) => {
                         e.preventDefault()
@@ -1108,10 +1119,7 @@ export default function Grid(props: Props) {
                       style={{
                         ...colors(o),
                         ...nestingStyle(nesting, scale, inset),
-                        top: s.start * scale + inset + 1,
-                        height: Math.max(cardHitSize, full - inset - 2),
-                        left: 'calc(' + left * 100 + '% + ' + indent + 'px)',
-                        width: 'calc(' + width * 100 + '% - ' + (indent + (group ? 5 : 3)) + 'px)',
+                        ...frame,
                       }}
                     >
                       <button
@@ -1176,6 +1184,12 @@ export default function Grid(props: Props) {
                         />
                       )}
                     </div>
+                  )
+                  return (
+                    <Fragment key={o.key}>
+                      {o.done && <span className="card-surface" aria-hidden="true" style={frame} />}
+                      {card}
+                    </Fragment>
                   )
                 })}
                 {props.suggestions

@@ -116,7 +116,7 @@ test('remaining time starts at eight or now, excludes expired days and counts ov
     ['Design', '10:00', '11:30'],
     ['Review', '11:00', '12:15'],
   ]) {
-    await btn(p, 'Create').click()
+    await p.keyboard.press('n')
     const d = p.getByRole('dialog')
     await d.getByLabel('Title', { exact: true }).fill(name)
     await d.getByRole('button', { name: 'Set time', exact: true }).click()
