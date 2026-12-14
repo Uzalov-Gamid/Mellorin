@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### 1.0.0-alpha.17
+
+- Use dark teal actions, selection backgrounds and focus accents across the calendar, lists, planner and settings. Existing list, card and priority colors are unchanged.
+- Open the editor with a short fade from the clicked card. Menus and their backdrops appear gradually. Typing works immediately. Reduce Motion in the app or system skips the animation.
+- Compare the original and proposed times before moving a repeating task. A range crossing midnight includes the end date.
+- Shift a series from a previously moved occurrence without copying its custom start or duration to other days. Keep edited titles, completed items and skipped days intact.
+- Include earlier open extra dates when deciding whether to offer This and following. Preserve them on a second series split and on export.
+
 ### 1.0.0-alpha.16
 
 - A single click on the time grid starts a 15-minute task by default. Choose a different length in Settings → Tasks or drag to select an exact interval.

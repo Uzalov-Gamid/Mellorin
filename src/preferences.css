@@ -7,8 +7,8 @@ dialog.wide:has(> .pref-shell) {
   --pref-line: #38383c;
   --pref-ink: #f2f2f4;
   --pref-muted: #afafb7;
-  --pref-accent: #625df5;
-  --pref-focus: #adaaff;
+  --pref-accent: var(--action);
+  --pref-focus: var(--accent);
   --pref-border: #535358;
   --pref-pad: clamp(24px, 3.6vw, 46px);
   --pref-rail: clamp(210px, 24vw, 232px);
@@ -351,7 +351,7 @@ dialog:has(> .pref-shell) > .dialog-head .icon:hover {
   transition: transform 130ms ease;
 }
 .pref-toggle input:checked + span {
-  background: var(--pref-accent);
+  background: var(--accent-hover);
 }
 .pref-toggle input:checked + span::before {
   transform: translateX(14px);
@@ -409,7 +409,7 @@ dialog:has(> .pref-shell) > .dialog-head .icon:hover {
   border: 1px solid var(--pref-accent);
 }
 .pref-primary:hover {
-  background: #554fda;
+  background: var(--accent-hover);
 }
 .pref-result-link {
   color: var(--pref-focus);
@@ -474,7 +474,7 @@ dialog:has(> .pref-shell) > .dialog-head .icon:focus-visible,
 .pref-duration:focus-within {
   outline: none;
   border-color: var(--pref-focus);
-  box-shadow: 0 0 0 2px #625df52b;
+  box-shadow: 0 0 0 2px var(--focus-ring);
 }
 .pref-duration input[type='number']:focus {
   box-shadow: none;

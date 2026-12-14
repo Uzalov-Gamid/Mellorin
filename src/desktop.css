@@ -1,7 +1,4 @@
 /* Shared surfaces and controls */
-:root {
-  --accent-hover: #605ae1;
-}
 button,
 input,
 textarea,
@@ -98,7 +95,7 @@ dialog footer {
 }
 .toast button,
 .demo-strip button {
-  color: #cecbff;
+  color: var(--accent);
 }
 .demo-strip {
   padding-block: 5px;
@@ -121,7 +118,7 @@ dialog footer {
 .welcome .welcome-icon {
   border-radius: 8px;
   color: var(--accent);
-  background: #37344c;
+  background: var(--tint);
 }
 .welcome .welcome-icon svg {
   stroke-width: 1.6;
@@ -789,21 +786,50 @@ dialog footer {
     font-size: 10px;
   }
 }
+/* The sheet starts close to its source. Its dimensions and the calendar
+   beneath it stay fixed throughout the animation. */
 @media (prefers-reduced-motion: no-preference) {
-  .pop {
-    animation: show-pop 0.105s ease-out;
-  }
   dialog[open] {
-    animation: show-pop 0.12s ease-out;
+    animation: sheet-in 180ms cubic-bezier(0.25, 0.1, 0.25, 1);
   }
-  @keyframes show-pop {
+  dialog[open]:has(> .editor-sheet) {
+    animation-duration: 210ms;
+  }
+  dialog[data-from='left'] {
+    --sheet-from: -6px 0;
+  }
+  dialog[data-from='right'] {
+    --sheet-from: 6px 0;
+  }
+  :root:not([data-reduce-motion='true']) dialog[open]::backdrop {
+    animation: surface-in 180ms ease-out;
+  }
+  .pop,
+  .tools-menu,
+  .choice-popup,
+  .date-popup {
+    animation: surface-in 145ms ease-out;
+  }
+  .drawer,
+  .toast {
+    animation: surface-in 180ms ease-out;
+  }
+  @keyframes sheet-in {
     from {
       opacity: 0;
-      translate: 0 -2px;
+      translate: var(--sheet-from, 0 5px);
     }
     to {
       opacity: 1;
-      translate: 0;
+      translate: 0 0;
+    }
+  }
+  @keyframes surface-in {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
     }
   }
 }

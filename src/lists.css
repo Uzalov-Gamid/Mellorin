@@ -195,7 +195,7 @@
 .list-workspace {
   container: lists / inline-size;
   --pad: clamp(12px, 2vw, 24px);
-  --list-accent: var(--action, #625df5);
+  --list-accent: var(--action);
   --list-selection: color-mix(in srgb, var(--list-accent) 20%, var(--paper));
   position: relative;
   overflow: hidden;

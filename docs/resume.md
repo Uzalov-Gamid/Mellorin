@@ -9,13 +9,15 @@ git status -sb
 git fetch origin
 git log -3 --oneline --decorate
 gh pr list --base app
-gh issue view 110
+gh issue view 118
 gh run list --limit 5
 ```
 
 Если есть локальные изменения, сначала проверить `git diff` и `git diff --cached`. Сохранить свою работу до переключения ветки. Для открытого PR сверить хеш проверок с вершиной ветки и выполнить `gh pr checks`. После объединения обновить `app` через `git pull --ff-only` и открыть новую ветку от неё.
 
 ## Текущая задача
+
+В alpha.17 проверьте [перенос повторов](https://github.com/Uzalov-Gamid/Mellorin/issues/118) по [таблице](calendar-status.md#как-сдвинуть-повтор). Для регрессий используйте `e2e/recurrenceDrag.spec.ts`, `e2e/scopeTimes.spec.ts`, `tests/extraSplit.test.ts` и `tests/tools.test.ts`. При проверке новой тёмно-бирюзовой темы откройте редактор у обоих краёв сетки. В `e2e/dialogMotion.spec.ts` проверяются ввод во время анимации и два способа её отключить.
 
 В alpha.16 реализованы [быстрые действия задачи](https://github.com/Uzalov-Gamid/Mellorin/issues/110). Проверьте два ряда кнопок, выбор тегов, перенос по колонкам и единственный запрос области повтора. Сценарии лежат в `e2e/quickMenu.spec.ts`, `e2e/priorityAlignment.spec.ts`, `e2e/priorityPicker.spec.ts`, `e2e/taskMoveMenu.spec.ts` и `e2e/toolsParity.spec.ts`. При проверке истории завершённых дней прогоните также `tests/taskMoveMenu.test.ts`.
 

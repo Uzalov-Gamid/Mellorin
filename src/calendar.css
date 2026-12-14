@@ -120,7 +120,7 @@
   font-weight: 550;
 }
 .day-label.today b {
-  background: var(--accent);
+  background: var(--action);
   color: var(--accent-label);
 }
 .time-offset,
