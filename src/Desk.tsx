@@ -12,11 +12,15 @@ export function Desk({
   actions,
   anchor,
   slot,
+  canUndo,
+  canRedo,
   close,
 }: Base & {
   area: 'focus' | 'countdowns' | 'planner'
   anchor: Day
   slot?: number
+  canUndo: boolean
+  canRedo: boolean
   close: () => void
 }) {
   const { t } = useText()
@@ -30,22 +34,36 @@ export function Desk({
   return (
     <main className="calendar-desk">
       <header className="desk-bar">
-        <IconButton label={t('Toggle sidebar', 'Боковая панель')} onClick={actions.toggleSide}>
+        <IconButton
+          tabIndex={0}
+          label={t('Toggle sidebar', 'Боковая панель')}
+          onClick={actions.toggleSide}
+        >
           <PanelLeft />
         </IconButton>
         <h1>{heading}</h1>
         <span className="spacer" />
         {area !== 'focus' && (
           <div className="desk-controls desk-history-buttons">
-            <IconButton label={t('Undo', 'Отменить действие')} onClick={actions.undo}>
+            <IconButton
+              tabIndex={0}
+              label={t('Undo', 'Отменить действие')}
+              disabled={!canUndo}
+              onClick={actions.undo}
+            >
               <Undo2 />
             </IconButton>
-            <IconButton label={t('Redo', 'Повторить действие')} onClick={actions.redo}>
+            <IconButton
+              tabIndex={0}
+              label={t('Redo', 'Повторить действие')}
+              disabled={!canRedo}
+              onClick={actions.redo}
+            >
               <Redo2 />
             </IconButton>
           </div>
         )}
-        <button className="secondary" onClick={close}>
+        <button tabIndex={0} className="secondary" onClick={close}>
           <ArrowLeft />
           {t('Back to calendar', 'К календарю')}
         </button>

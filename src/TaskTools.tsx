@@ -62,7 +62,12 @@ const chooseNames: Record<Arrangement['by'], [string, string]> = {
   priority: ['Choose priority', 'Выбрать приоритет'],
 }
 
-export function Arrange({ data, actions: a, close }: Shared) {
+export function Arrange({
+  data,
+  actions: a,
+  close,
+  focusFirst,
+}: Shared & { focusFirst: React.RefObject<boolean> }) {
   const { t, ru } = useText()
   const day = today()
   const ui = data.settings[0]
@@ -95,6 +100,14 @@ export function Arrange({ data, actions: a, close }: Shared) {
     setLimit(200)
     if (list.current) list.current.scrollTop = 0
   }
+  // The welcome button disappears on the first save. Keep keyboard navigation
+  // on the new entry once the on-demand drawer has mounted.
+  useEffect(() => {
+    if (!focusFirst.current) return
+    focusFirst.current = false
+    if (document.activeElement === document.body)
+      list.current?.querySelector<HTMLButtonElement>('.row-body')?.focus()
+  }, [focusFirst, groups])
   useLayoutEffect(() => {
     if (document.activeElement !== document.body || !lastFocus.current) return
     const buttons = Array.from(list.current?.querySelectorAll<HTMLButtonElement>('[data-arrange]') || [])
@@ -199,6 +212,13 @@ export function Arrange({ data, actions: a, close }: Shared) {
               aria-label={t('Search tasks', 'Найти задачу')}
               type="search"
               value={q}
+              onKeyDown={(e) => {
+                if (e.key !== 'Escape' || e.nativeEvent.isComposing) return
+                e.preventDefault()
+                e.stopPropagation()
+                setQ('')
+                e.currentTarget.blur()
+              }}
               placeholder={t('Search tasks and notes', 'Найти задачу или заметку')}
               onChange={(e) => {
                 setQ(e.target.value)

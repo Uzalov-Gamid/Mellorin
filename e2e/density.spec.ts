@@ -77,3 +77,44 @@ test('dense week keeps adjacent short tasks readable, aligned and editable at th
   await button(p, 'Exit example').click()
   await expect(p.locator('.welcome')).toBeVisible()
 })
+
+test('empty day groups have dates and month overflow remains reachable as a window changes', async ({
+  page: p,
+}) => {
+  await p.clock.setFixedTime(new Date('2030-04-15T10:27:00+03:00'))
+  await p.setViewportSize({ width: 1120, height: 640 })
+  await p.goto('/')
+  const week = p.locator('.day-cell[data-day="2030-04-15"]')
+  const monday = 'Monday, 15 April 2030'
+  await expect(week).toHaveRole('group')
+  await expect(week).toHaveAccessibleName(monday)
+  await expect(p.locator('.all-cell[data-day="2030-04-15"]')).toHaveAccessibleName('All day · ' + monday)
+  await button(p, 'Try an example week').click()
+  const count = await week.locator('.event-body').count()
+  expect(count).toBe(4)
+  await p.keyboard.press('4')
+  const day = p.locator('.month-cell[data-day="2030-04-15"]')
+  const more = day.locator('.month-more')
+  const cards = day.locator('.all-item')
+  await expect(day).toHaveAccessibleName(monday)
+  await expect(button(day, monday)).toHaveAttribute('aria-current', 'date')
+  await expect(button(day, 'Add · ' + monday)).toHaveCount(1)
+  await expect(more).toHaveText('+3 more')
+  await expect(cards).toHaveCount(1)
+  for (const height of [640, 1100, 860]) {
+    await p.setViewportSize({ width: 1120, height })
+    const shown = height === 640 ? 1 : height === 1100 ? 4 : 2
+    await expect(cards).toHaveCount(shown)
+    if (shown === count) await expect(more).toHaveCount(0)
+    else await expect(more).toHaveText('+' + (count - shown) + ' more')
+    expect(await day.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1)
+    expect(
+      await day
+        .locator('button')
+        .evaluateAll((nodes) => nodes.every((el) => el.getBoundingClientRect().height >= 24)),
+    ).toBe(true)
+  }
+  await more.press('Enter')
+  await expect(p.locator('.day-cell')).toHaveCount(1)
+  await expect(week.locator('.event-body')).toHaveCount(count)
+})

@@ -179,7 +179,7 @@
   box-shadow: inset 0 0 0 1px var(--border);
 }
 .day-cell .block.side-heading .block-name {
-  width: 16px;
+  width: 24px;
   left: 0;
   gap: 4px;
   padding: 3px 1px;

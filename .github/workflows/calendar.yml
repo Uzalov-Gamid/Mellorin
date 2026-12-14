@@ -55,7 +55,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev librsvg2-dev libayatana-appindicator3-dev patchelf
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev librsvg2-dev libayatana-appindicator3-dev patchelf dbus-x11 xvfb xauth
       - name: Select Rust
         run: |
           rustup default stable
@@ -77,6 +77,15 @@ jobs:
       - run: npm run test:native
       - name: Build a desktop executable with its web interface embedded
         run: cargo build --locked --manifest-path src-tauri/Cargo.toml --features tauri/custom-protocol
+      - name: Check native launch, persistence and restart
+        if: runner.os != 'Linux'
+        run: npm run test:desktop
+      - name: Check native launch, persistence and restart on a virtual display
+        if: runner.os == 'Linux'
+        env:
+          GDK_BACKEND: x11
+          LIBGL_ALWAYS_SOFTWARE: '1'
+        run: dbus-run-session -- xvfb-run -a npm run test:desktop
 
   verify:
     name: verify

@@ -1,7 +1,7 @@
 {
   "name": "mellorin-calendar",
   "private": true,
-  "version": "1.0.0-alpha.3",
+  "version": "1.0.0-alpha.4",
   "description": "Independent, local calendar for Mellorin",
   "type": "module",
   "scripts": {
@@ -16,6 +16,7 @@
     "quick": "node scripts/quick.mjs",
     "test:native": "cargo test --locked --manifest-path src-tauri/Cargo.toml",
     "test:ui": "playwright test",
+    "test:desktop": "node scripts/desktop-check.mjs",
     "test:large": "node scripts/large.mjs",
     "test:large:native": "cargo test --locked --release --manifest-path src-tauri/Cargo.toml --lib volume:: -- --ignored --nocapture",
     "format": "prettier --write src tests e2e scripts *.ts index.html && cargo fmt --manifest-path src-tauri/Cargo.toml",

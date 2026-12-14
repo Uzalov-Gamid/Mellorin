@@ -149,7 +149,7 @@
   align-items: center;
   justify-content: flex-start;
   gap: 5px;
-  height: 22px;
+  height: 24px;
   flex-shrink: 0;
   padding: 2px 6px;
   font-size: 11.5px;
@@ -178,6 +178,7 @@
   white-space: nowrap;
 }
 .count-pill {
+  min-height: 24px;
   padding: 1px 8px;
   background: var(--tint);
   color: var(--accent);
@@ -354,7 +355,7 @@
 }
 .event-title i {
   display: inline-block;
-  width: 17px;
+  width: 19px;
 }
 .event-time {
   font-size: 11px;
@@ -369,18 +370,34 @@
   width: 11px;
   height: 11px;
 }
+/* Keep the mark small, with a larger hit area entirely inside this card. */
 .event > .tick {
   position: absolute;
-  top: 8px;
-  left: 9px;
-  width: 12px;
-  height: 12px;
-  border-radius: 3px;
+  top: 2px;
+  left: 3px;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  background: transparent;
   z-index: 3;
   cursor: pointer;
 }
-.event > .tick:hover {
+.event > .tick::before {
+  content: '';
+  position: absolute;
+  inset: 6px;
+  border: 1px solid var(--tone);
+  border-radius: 3px;
+}
+.event > .tick:hover::before {
   background: var(--hover);
+}
+.event > .tick.done::before {
+  background: var(--tone);
+}
+.event > .tick svg {
+  position: relative;
+  color: var(--accent-label);
 }
 .event.brief .event-body {
   justify-content: center;
@@ -392,18 +409,6 @@
 }
 .event.tiny {
   border-radius: 3px;
-}
-.event.tiny .event-title {
-  font-size: 10px;
-  line-height: 1.05;
-}
-.event.tiny > .tick {
-  height: 9px;
-  width: 9px;
-  border-radius: 2px;
-}
-.event.tiny .event-title i {
-  width: 13px;
 }
 .completed .event-title,
 .completed .row-body b {
@@ -419,7 +424,7 @@
 .handle {
   position: absolute;
   right: 2px;
-  left: 38%;
+  left: max(51px, 38%);
   height: 6px;
   cursor: ns-resize;
   z-index: 5;
@@ -427,7 +432,7 @@
 }
 .tiny .handle {
   height: 4px;
-  left: 72%;
+  left: max(51px, 72%);
 }
 .handle.upper {
   top: -1px;
@@ -457,7 +462,7 @@
   top: 0;
   left: 1px;
   width: calc(100% - 2px);
-  height: 18px;
+  height: 24px;
   display: flex;
   justify-content: flex-start;
   min-width: 0;
@@ -528,7 +533,7 @@
   min-height: 0;
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
-  grid-template-rows: 34px repeat(6, minmax(80px, 1fr));
+  grid-template-rows: 34px repeat(6, minmax(86px, 1fr));
   width: 100%;
   overflow: auto;
 }
@@ -578,6 +583,7 @@
   opacity: 1;
 }
 .month-more {
+  min-height: 24px;
   font-size: 11px;
   color: var(--muted);
   justify-content: flex-start;
@@ -871,9 +877,6 @@
 .event {
   container-type: inline-size;
 }
-.block-name {
-  height: 17px;
-}
 .block-name::before {
   content: '';
   background: var(--stripe);
@@ -915,7 +918,7 @@
     font-size: 11px;
   }
   .event .tick {
-    left: 6px;
+    left: 0;
   }
   .block-name {
     gap: 2px;

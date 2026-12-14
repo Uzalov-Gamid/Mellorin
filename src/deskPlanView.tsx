@@ -11,6 +11,7 @@ import {
 import {
   type Day,
   type Occurrence,
+  asDate,
   distance,
   monday,
   clock,
@@ -40,6 +41,7 @@ import {
   writeJournal,
 } from './deskPlan'
 import { DailyLog } from './deskJournal'
+import { useDateNavigation } from './dateNavigation'
 
 function TaskPlan({
   data,
@@ -324,7 +326,7 @@ function TaskPlan({
 }
 
 function Activity({ data, actions, day }: Base & { day: Day }) {
-  const { t, format } = useText()
+  const { t, format, lang } = useText()
   const [filter, setFilter] = useState('')
   const list = filter.startsWith('list:') ? filter.slice(5) : ''
   const area = filter.startsWith('area:') ? filter.slice(5) : ''
@@ -334,11 +336,27 @@ function Activity({ data, actions, day }: Base & { day: Day }) {
     .toISOString()
     .slice(0, 10)
   const first = monday(start)
-  const dates = range(first, distance(first, latest) + 1)
+  const dates = useMemo(() => range(first, distance(first, latest) + 1), [first, latest])
+  // Moving focus should not reformat a year of tooltips with every arrow key.
+  const labels = useMemo(() => {
+    const formatter = new Intl.DateTimeFormat(lang, { dateStyle: 'long' })
+    return dates.map((d) => formatter.format(asDate(d)))
+  }, [dates, lang])
   const { records, areas } = useMemo(
     () => activityRecords(data, start, latest, list, area),
     [data.tasks, data.journal, start, latest, list, area],
   )
+  const activeDays = useMemo(() => Array.from(records.keys()).sort(), [records])
+  const {
+    group,
+    button: dateButton,
+    setCursor,
+  } = useDateNavigation({
+    days: activeDays,
+    selected,
+    initial: selected && records.has(selected) ? selected : activeDays.at(-1),
+    choose: (d) => select(d === selected ? undefined : d),
+  })
   const scroller = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     const el = scroller.current
@@ -358,6 +376,7 @@ function Activity({ data, actions, day }: Base & { day: Day }) {
           onChange={(e) => {
             setFilter(e.target.value)
             select(undefined)
+            setCursor(undefined)
           }}
         >
           <option value="">{t('All lists', 'Все списки')}</option>
@@ -381,8 +400,17 @@ function Activity({ data, actions, day }: Base & { day: Day }) {
         {t('Active days', 'Активных дней')} · {records.size} · {format(start, { dateStyle: 'medium' })} –{' '}
         {format(latest, { dateStyle: 'medium' })}
       </small>
-      <div className="desk-map-scroll" ref={scroller}>
-        <div className="desk-map">
+      <div className="desk-map-scroll" ref={scroller} tabIndex={-1}>
+        <div
+          className="desk-map"
+          ref={group}
+          role="group"
+          aria-label={t('Active days', 'Активные дни')}
+          aria-description={t(
+            'Up and down move between active days. Left and right move between weeks. Press Enter or Space to show or hide entries.',
+            'Вверх и вниз — по активным дням, влево и вправо — по неделям. Чтобы показать или скрыть записи, нажмите Enter или пробел.',
+          )}
+        >
           {[0, 2, 4, 6].map((i) => (
             <small key={i} style={{ gridColumn: 1, gridRow: i + 2 }}>
               {format(sumDays(first, i), { weekday: 'short' })}
@@ -391,17 +419,15 @@ function Activity({ data, actions, day }: Base & { day: Day }) {
           {dates.map((d, i) => {
             const count = records.get(d)?.length || 0
             const style = { gridColumn: Math.floor(i / 7) + 2, gridRow: weekday(d) + 2 }
-            const label = format(d, { day: 'numeric', month: 'long', year: 'numeric' }) + ' · ' + count
+            const label = labels[i] + ' · ' + count
             return count ? (
               <button
                 key={d}
+                {...dateButton(d, count)}
                 title={label}
-                aria-label={label}
                 className="desk-map-cell"
                 style={style}
-                aria-pressed={selected === d}
                 data-level={Math.min(count, 4)}
-                onClick={() => select(d === selected ? undefined : d)}
               />
             ) : (
               <span
@@ -439,7 +465,12 @@ function Activity({ data, actions, day }: Base & { day: Day }) {
           <div>
             {entries.map(({ occ, title, area }, i) =>
               occ ? (
-                <button key={occ.key} className="side-btn" onClick={() => actions.open(occ)}>
+                <button
+                  key={occ.key}
+                  tabIndex={0}
+                  className="side-btn"
+                  onClick={() => actions.open(occ)}
+                >
                   <span className="ellipsis">{title}</span>
                 </button>
               ) : (

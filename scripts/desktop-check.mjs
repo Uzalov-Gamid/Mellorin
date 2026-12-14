@@ -1,0 +1,110 @@
+// Run the actual desktop WebView twice in a disposable build. Keep all test
+// code out of the shipping app and leave the developer's two profiles alone.
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
+import { cpSync, existsSync, mkdtempSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import { build } from 'vite'
+
+assert(existsSync('dist/index.html'), 'Run npm run build before the desktop check')
+const host = process.platform
+const id = 'dev.mellorin.check-' + randomUUID()
+const root = mkdtempSync(join(process.env.RUNNER_TEMP || tmpdir(), 'mellorin-check-'))
+const web = join(root, 'dist')
+const app = join(root, 'src-tauri')
+const target = resolve('src-tauri/target')
+const folder = {
+  darwin: join(homedir(), 'Library', 'Application Support'),
+  win32: process.env.LOCALAPPDATA,
+  linux: process.env.XDG_DATA_HOME || join(homedir(), '.local', 'share'),
+}[host]
+assert(folder, 'Unsupported desktop environment')
+const file = join(folder, id, 'development', 'calendar.sqlite3')
+assert(!existsSync(file))
+console.log('Checking isolated profile', id)
+
+cpSync('dist', web, { recursive: true })
+cpSync('LICENSE', join(root, 'LICENSE'))
+for (const name of ['Cargo.toml', 'Cargo.lock', 'build.rs', 'capabilities', 'icons', 'src']) {
+  cpSync(join('src-tauri', name), join(app, name), { recursive: true })
+}
+// A separate executable name lets Cargo reuse its dependency cache without
+// replacing the default debug executable next to it.
+cpSync(join(app, 'src/main.rs'), join(app, 'src/bin/mellorin-check.rs'))
+const config = JSON.parse(readFileSync('src-tauri/tauri.conf.json', 'utf8'))
+config.identifier = id
+config.productName = 'Mellorin Check'
+config.plugins['deep-link'].desktop.schemes = ['mellorin-check']
+writeFileSync(join(app, 'tauri.conf.json'), JSON.stringify(config))
+await build({
+  configFile: false,
+  logLevel: 'error',
+  publicDir: false,
+  define: { __CHECK_ID__: JSON.stringify(id) },
+  build: {
+    target: ['es2022', 'safari16'],
+    emptyOutDir: false,
+    outDir: web,
+    lib: { entry: 'scripts/desktop-page.mjs', formats: ['es'], fileName: () => 'check.js' },
+  },
+})
+const index = join(web, 'index.html')
+const html = readFileSync(index, 'utf8')
+assert(html.includes('</body>'))
+writeFileSync(index, html.replace('</body>', '<script type="module" src="/check.js"></script></body>'))
+execFileSync(
+  'cargo',
+  [
+    'build',
+    '--locked',
+    '--manifest-path',
+    join(app, 'Cargo.toml'),
+    '--target-dir',
+    target,
+    '--features',
+    'tauri/custom-protocol',
+    '--bin',
+    'mellorin-check',
+  ],
+  { stdio: 'inherit' },
+)
+const executable = join(target, 'debug', host === 'win32' ? 'mellorin-check.exe' : 'mellorin-check')
+let previous
+for (const expected of ['Created in Mellorin', 'Reopened in Mellorin']) {
+  const start = performance.now()
+  execFileSync(executable, [], { stdio: 'inherit', timeout: 50000, cwd: root })
+  const db = new DatabaseSync(file, { readOnly: true })
+  try {
+    assert.equal(db.prepare('PRAGMA integrity_check').get().integrity_check, 'ok')
+    const tasks = db.prepare("SELECT id, data FROM calendar WHERE bucket = 'tasks'").all()
+    assert.equal(tasks.length, 1)
+    const { id, data } = tasks[0]
+    const task = JSON.parse(data)
+    assert.equal(task.title, expected)
+    assert.equal(task.start, null)
+    assert.ok(task.date && task.list)
+    if (previous) assert.deepEqual({ id, date: task.date, list: task.list }, previous)
+    previous = { id, date: task.date, list: task.list }
+    console.log(
+      expected,
+      '· launch, edit, exit and database verification',
+      Math.round(performance.now() - start),
+      'ms',
+    )
+  } finally {
+    db.close()
+  }
+}
+// Keep synthetic records beside the temporary test build after a local run.
+if (!process.env.CI) {
+  try {
+    renameSync(join(folder, id), join(root, 'profile'))
+  } catch {
+    // A cross-volume move or a WebView process still using its cache can
+    // prevent relocation. This never touches another profile.
+    console.warn('Check profile remains in the application data directory', id)
+  }
+}

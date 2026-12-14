@@ -1963,7 +1963,7 @@ dependencies = [
 
 [[package]]
 name = "mellorin-calendar"
-version = "1.0.0-alpha.3"
+version = "1.0.0-alpha.4"
 dependencies = [
  "percent-encoding",
  "reqwest 0.12.28",
