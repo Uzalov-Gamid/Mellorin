@@ -30,6 +30,8 @@ import {
   type Zone,
   forLayer,
   schedulePositions,
+  cardHitSize,
+  cardPitch,
   nestingStyle,
   quarter,
   snap,
@@ -142,28 +144,43 @@ export default function Grid(props: Props) {
         days.map((date) => {
           const { front, back } = forLayer(byDay.get(date)!.timed, layer, (v) => v.occ.layer)
           const blocks = forLayer(zones.get(date)!, layer, (v) => v.layer)
-          const { groups, cards } = schedulePositions(front, blocks.front, 16 / scale)
-          const bands = backdropBands(blocks.front, front, 16 / scale)
+          const { groups, cards } = schedulePositions(front, blocks.front, cardPitch / scale)
+          const bands = backdropBands(blocks.front, front, cardPitch / scale)
           const compactHeads = new Set<string>()
           let minWidth = 0
-          for (const { item, group, width } of cards) {
-            const offset = group ? Math.max(0, 19 - (item.start - group.start) * scale) : 0
-            if (group && offset && (item.end - item.start) * scale - offset < 13)
+          for (const { item, group } of cards) {
+            if (
+              group &&
+              (item.start - group.start) * scale < cardPitch &&
+              (item.end - group.start) * scale < 2 * cardPitch
+            )
               compactHeads.add(group.id)
-            if (width < 0.92)
-              minWidth = Math.max(minWidth, Math.min(64000, Math.ceil((group ? 92 : 72) / width)))
           }
           for (const { item, group } of groups)
-            if (group && (item.start - group.start) * scale < 18) compactHeads.add(group.id)
+            if (group && (item.start - group.start) * scale < cardPitch) compactHeads.add(group.id)
           const inherited = new Map<string, number>()
           for (const { item, group, width } of groups) {
             const offset = group
-              ? (inherited.get(group.id) || 0) + (compactHeads.has(group.id) ? 18 : 0)
+              ? (inherited.get(group.id) || 0) + (compactHeads.has(group.id) ? cardPitch : 0)
               : 0
             inherited.set(item.id, offset)
             if (offset) minWidth = Math.max(minWidth, Math.min(64000, Math.ceil((offset + 98) / width)))
           }
-          return [date, { front, back, blocks, groups, cards, bands, compactHeads, minWidth, inherited }]
+          // Reserve room for the title and checkbox after every ancestor's side caption.
+          const cardIndent = (group?: Zone) =>
+            group
+              ? (inherited.get(group.id) || 0) + 5 + (compactHeads.has(group.id) ? cardHitSize : 0)
+              : 2
+          for (const { group, width } of cards) {
+            if (group || width < 0.92) {
+              const needed = cardIndent(group) + (group ? 5 : 3) + 66
+              minWidth = Math.max(minWidth, Math.min(64000, Math.ceil(needed / width)))
+            }
+          }
+          return [
+            date,
+            { front, back, blocks, groups, cards, bands, compactHeads, minWidth, inherited, cardIndent },
+          ]
         }),
       ),
     [byDay, zones, layer, scale, days],
@@ -171,6 +188,24 @@ export default function Grid(props: Props) {
   const lists = useMemo(() => new Map(data.lists.map((l) => [l.id, l])), [data.lists])
   const mark = (key: string) => lists.get(key)?.mark || 'solid'
   const isMonth = mode === 'month'
+  const [monthSlots, setMonthSlots] = useState(2)
+  // Reserve the last visible row for the overflow link instead of clipping it
+  // on a short laptop screen. All six weeks share the same cell height.
+  useLayoutEffect(() => {
+    const grid = wrap.current
+    if (!isMonth || !grid) return
+    const measure = () => {
+      const cell = grid.querySelector<HTMLElement>('.month-cell')
+      const head = cell?.firstElementChild
+      if (!cell || !head) return
+      const available = cell.clientHeight - head.clientHeight - 6
+      setMonthSlots(clamp(Math.floor(available / cardPitch), 2, 4))
+    }
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(grid)
+    return () => observer.disconnect()
+  }, [isMonth])
   const initialScroll = useRef(-1)
   const visible = (data.settings[0].area || 'calendar') === 'calendar'
   useSelection(
@@ -583,9 +618,14 @@ export default function Grid(props: Props) {
           const rows = [...day.allDay, ...day.timed.map((x) => x.occ)].sort((a, b) =>
             layer ? +(a.layer !== layer) - +(b.layer !== layer) : 0,
           )
+          const listed = rows.length > monthSlots ? monthSlots - 1 : rows.length
+          const dateTitle = format(d, { dateStyle: 'full' })
           return (
             <div
               key={d}
+              data-day={d}
+              role="group"
+              aria-label={dateTitle}
               className={
                 'month-cell ' +
                 (d.slice(0, 7) !== anchor.slice(0, 7) ? 'outside ' : '') +
@@ -607,6 +647,8 @@ export default function Grid(props: Props) {
             >
               <div>
                 <button
+                  aria-label={dateTitle}
+                  aria-current={d === now.date ? 'date' : undefined}
                   onClick={(e) => {
                     e.stopPropagation()
                     select(d)
@@ -615,7 +657,7 @@ export default function Grid(props: Props) {
                   {Number(d.slice(8))}
                 </button>
                 <IconButton
-                  label={t('Add', 'Добавить')}
+                  label={t('Add', 'Добавить') + ' · ' + dateTitle}
                   onClick={(e) => {
                     e.stopPropagation()
                     create(d, null)
@@ -624,7 +666,7 @@ export default function Grid(props: Props) {
                   <Plus />
                 </IconButton>
               </div>
-              {rows.slice(0, 3).map((o) => draggable(o))}
+              {rows.slice(0, listed).map((o) => draggable(o))}
               {!!rows.length && (
                 <div className="mini-marks">
                   {rows.slice(0, 4).map((o) => (
@@ -632,9 +674,9 @@ export default function Grid(props: Props) {
                   ))}
                 </div>
               )}
-              {rows.length > 3 && (
+              {rows.length > listed && (
                 <button className="month-more">
-                  +{rows.length - 3} {t('more', 'ещё')}
+                  +{rows.length - listed} {t('more', 'ещё')}
                 </button>
               )}
             </div>
@@ -680,6 +722,8 @@ export default function Grid(props: Props) {
               return (
                 <div
                   className="all-cell"
+                  role="group"
+                  aria-label={t('All day', 'Весь день') + ' · ' + format(d, { dateStyle: 'full' })}
                   key={d}
                   data-day={d}
                   onClick={() => create(d, null)}
@@ -762,7 +806,7 @@ export default function Grid(props: Props) {
             {days.includes(now.date) && <b style={{ top: now.time * scale }}>{clock(now.time)}</b>}
           </div>
           {days.map((date) => {
-            const { front, back, blocks, groups, cards, bands, compactHeads, inherited } =
+            const { front, back, blocks, groups, cards, bands, compactHeads, inherited, cardIndent } =
               lanes.get(date)!
             const parts = visibleParts(previews, date)
             const dropTime = (e: React.DragEvent<HTMLDivElement>) =>
@@ -773,6 +817,7 @@ export default function Grid(props: Props) {
               <div
                 key={date}
                 data-day={date}
+                role="group"
                 aria-label={format(date, { dateStyle: 'full' })}
                 className={
                   'day-cell ' +
@@ -885,7 +930,7 @@ export default function Grid(props: Props) {
                       data-mark={b.mark || mark(b.list)}
                       style={{
                         top: b.start * scale,
-                        height: (b.end - b.start) * scale,
+                        height: Math.max(cardPitch, (b.end - b.start) * scale),
                         left: 'calc(' + left * 100 + '% + ' + (2 + side) + 'px)',
                         width: 'calc(' + width * 100 + '% - ' + (4 + side) + 'px)',
                       }}
@@ -912,14 +957,12 @@ export default function Grid(props: Props) {
                 })}
                 {cards.map(({ item: s, left, width, group, nesting }) => {
                   const o = s.occ
-                  const header = group ? Math.max(0, 19 - (s.start - group.start) * scale) : 0
+                  const header = group ? Math.max(0, cardPitch - (s.start - group.start) * scale) : 0
                   const full = (s.end - s.start) * scale
-                  const inset = group && !compactHeads.has(group.id) && full - header >= 13 ? header : 0
+                  const inset = group && !compactHeads.has(group.id) ? header : 0
                   const short = full - inset < 40
                   const label = o.title + ' · ' + clock(o.start!) + '–' + clock(o.start! + o.duration)
-                  const indent = group
-                    ? (inherited.get(group.id) || 0) + (compactHeads.has(group.id) ? 21 : 5)
-                    : 2
+                  const indent = cardIndent(group)
                   return (
                     <div
                       key={o.key}
@@ -934,7 +977,7 @@ export default function Grid(props: Props) {
                         (short ? 'brief ' : '') +
                         (o.done ? 'completed ' : '') +
                         (movingKeys.has(o.key) ? 'moving ' : '') +
-                        (full - inset <= 19 ? 'tiny ' : '') +
+                        (full - inset <= cardPitch ? 'tiny ' : '') +
                         (full - inset >= 58 ? 'tall ' : '')
                       }
                       data-mark={mark(o.list)}
@@ -942,7 +985,7 @@ export default function Grid(props: Props) {
                       style={{
                         ...nestingStyle(nesting, scale, inset),
                         top: s.start * scale + inset + 1,
-                        height: Math.max(14, full - inset - 2),
+                        height: Math.max(cardHitSize, full - inset - 2),
                         left: 'calc(' + left * 100 + '% + ' + indent + 'px)',
                         width: 'calc(' + width * 100 + '% - ' + (indent + (group ? 5 : 3)) + 'px)',
                       }}
@@ -1025,7 +1068,7 @@ export default function Grid(props: Props) {
                         top: part.begin * scale,
                         left: 'calc(' + left * 100 + '% + 1px)',
                         width: 'calc(' + width * 100 + '% - 2px)',
-                        height: Math.max(12, (part.finish - part.begin) * scale),
+                        height: Math.max(cardHitSize, (part.finish - part.begin) * scale),
                       }}
                     >
                       <strong>

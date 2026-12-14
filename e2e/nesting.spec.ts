@@ -153,3 +153,50 @@ test('a crowded frame leaves all titles, checkboxes and edges reachable at minim
   await expect(event(p, 'B').locator('.tick')).toHaveAttribute('aria-pressed', 'true')
   await expect(event(p, 'C').locator('.tick')).toHaveAttribute('aria-pressed', 'false')
 })
+
+test('consecutive quarter hours have independent completion buttons and keep exact times at minimum zoom', async ({
+  page: p,
+}) => {
+  await load(
+    p,
+    [
+      ['A', 540, 15],
+      ['B', 555, 15],
+      ['C', 570, 15],
+      ['D', 585, 15],
+    ],
+    true,
+    36,
+  )
+  const buttons = p.locator('.event-body,.event>.tick,.block-name')
+  await expect(buttons).toHaveCount(9)
+  await hitTargets(p)
+  expect(
+    await buttons.evaluateAll((nodes) =>
+      nodes
+        .filter((n) => {
+          const rect = n.getBoundingClientRect()
+          if (rect.width < 24 || rect.height < 24) return true
+          if (!n.matches('.tick')) return false
+          for (const x of [2, 22])
+            for (const y of [2, 22]) {
+              const hit = document.elementFromPoint(rect.x + x, rect.y + y)
+              if (!hit || !n.contains(hit)) return true
+            }
+          return false
+        })
+        .map((n) => n.getAttribute('aria-label') || n.className),
+    ),
+  ).toEqual([])
+  const tick = event(p, 'B').locator('.tick')
+  await tick.click({ position: { x: 2, y: 2 } })
+  await expect(tick).toHaveAttribute('aria-pressed', 'true')
+  await expect(p.locator('.event.completed')).toHaveCount(1)
+  await expect(event(p, 'B').locator('.event-body')).toHaveAccessibleName('B · 09:15–09:30')
+  await expect(p.getByRole('dialog')).toHaveCount(0)
+  await event(p, 'C').locator('.event-body').click()
+  const sheet = p.getByRole('dialog')
+  await expect(sheet.getByLabel('Title', { exact: true })).toHaveValue('C')
+  await expect(sheet.getByLabel('Start', { exact: true })).toHaveValue('09:30')
+  await expect(sheet.getByLabel('End', { exact: true })).toHaveValue('09:45')
+})

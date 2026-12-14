@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### 1.0.0-alpha.4
+
+- Start the first task without assigning a time. Find it immediately in the task panel. Keep unfinished text when pressing Escape and return focus to the control that opened a dialog.
+- Navigate the mini calendar and activity history with the arrow keys. Use Enter or Space to select a date. Keep undo and redo availability in sync with the calendar.
+- Make the completion buttons and block titles easier to hit on short and overlapping entries. Name day groups for screen readers and show a reachable overflow button in short month views.
+- Exercise a real WebView and SQLite across two launches on an isolated test profile in desktop CI.
+
 ### 1.0.0-alpha.3
 
 - Zoom around the pointer or use the keyboard. Adjust the all-day row with the pointer or arrow keys, retain its height and see remaining free time for each day.

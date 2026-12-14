@@ -374,6 +374,13 @@ function Calendar({
   const [exportMessage, setExportMessage] = useState('')
   const [small, setSmall] = useState(window.innerWidth < 980)
   const [sideOpen, setSideOpen] = useState(false)
+  const sidebarTrigger = useRef<HTMLButtonElement | null>(null)
+  const focusFirstTask = useRef(false)
+  const toolbar = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (small && sideOpen)
+      document.querySelector<HTMLElement>('.sidebar .mobile-close')?.focus({ preventScroll: true })
+  }, [small, sideOpen])
   const [nowCount, goNow] = useState(0)
   const [reveal, setReveal] = useState<{ date: Day; start: number | null } | null>(null)
   const [history, setHistory] = useState<Change[]>([]),
@@ -503,16 +510,26 @@ function Calendar({
     write(replay(data, next, true))
     notify(t('Change restored', 'Изменение возвращено'))
   }
+  // Focus the persistent control before its menu disappears. A dialog can
+  // then restore that control even when its content is loaded lazily.
+  function dismissPanels() {
+    if (sideOpen && small) sidebarTrigger.current?.focus({ preventScroll: true })
+    else if (menu)
+      toolbar.current
+        ?.querySelector<HTMLElement>('.popup-root > button[aria-expanded="true"]')
+        ?.focus({ preventScroll: true })
+    setMenu('')
+    setSideOpen(false)
+  }
   function close() {
     if (position?.task && sheet && typeof sheet === 'object' && ['task', 'scope'].includes(sheet.type)) {
       window.setTimeout(() => void dismissWindow(), 120)
     }
     setSheet(null)
-    setMenu('')
+    if (menu) dismissPanels()
   }
   function dialog(d: Dialog) {
-    setMenu('')
-    setSideOpen(false)
+    dismissPanels()
     setSheet(d)
   }
   async function separate(o?: Occurrence) {
@@ -703,6 +720,7 @@ function Calendar({
     })
     if (draft?.task.id === task.id) keepDraft(null)
     if (task.date) setReveal({ date: task.date, start: task.start })
+    else if (area === 'calendar' && isEmpty && prefs.onscreen && !demo) focusFirstTask.current = true
     commit(
       v,
       task.date
@@ -833,6 +851,32 @@ function Calendar({
         document.querySelector('dialog[open]')
       )
         return
+      // A narrow sidebar covers the workspace. Return to its visible toggle
+      // when tabbing past either end instead of focusing a covered control.
+      if (
+        e.key === 'Tab' &&
+        sideOpen &&
+        small &&
+        e.target instanceof Element &&
+        e.target.matches(
+          e.shiftKey ? '.sidebar .mobile-close' : '.sidebar .side-footer > button:last-child',
+        )
+      ) {
+        e.preventDefault()
+        dismissPanels()
+        return
+      }
+      const input =
+        e.target instanceof Element
+          ? e.target.closest<HTMLElement>('input,textarea,select,[contenteditable]')
+          : null
+      if (input) {
+        if (e.key === 'Escape') {
+          e.preventDefault()
+          input.blur()
+        }
+        return
+      }
       if (
         e.key === 'Escape' &&
         area === 'calendar' &&
@@ -844,14 +888,13 @@ function Calendar({
         return
       }
       if (e.key === 'Escape') {
-        setMenu('')
-        setSideOpen(false)
+        if (e.repeat) return
+        dismissPanels()
         if (!menu && !sideOpen && area === 'calendar' && prefs.drawer) showTasks()
         else if (!menu && !sideOpen && area !== 'calendar') navigate('calendar')
         else if (!menu && !sideOpen && expanded) void fullscreen()
         return
       }
-      if ((e.target as Element).closest('input,textarea,select,[contenteditable]')) return
       if (e.metaKey || e.ctrlKey) {
         if (area === 'calendar' && mode !== 'month' && ['+', '=', '-', '0'].includes(e.key)) {
           e.preventDefault()
@@ -917,7 +960,12 @@ function Calendar({
     update: write,
     undo,
     redo,
-    toggleSide: () => (small ? setSideOpen((old) => !old) : setPrefs({ sidebar: !prefs.sidebar })),
+    toggleSide: (e?: React.MouseEvent<HTMLButtonElement>) => {
+      if (!small) return setPrefs({ sidebar: !prefs.sidebar })
+      if (sideOpen) return dismissPanels()
+      sidebarTrigger.current = e?.currentTarget ?? null
+      setSideOpen(true)
+    },
     find: () => dialog('search'),
     selectDate: select,
     notifyPermission: () => void permission(),
@@ -996,11 +1044,7 @@ function Calendar({
       )}
       <div className="workspace" inert={!!error}>
         {small && showSide && (
-          <button
-            className="scrim"
-            aria-label={t('Dismiss', 'Скрыть')}
-            onClick={() => setSideOpen(false)}
-          />
+          <button className="scrim" aria-label={t('Dismiss', 'Скрыть')} onClick={dismissPanels} />
         )}
         {showSide && (
           <Sidebar
@@ -1015,7 +1059,7 @@ function Calendar({
                 lists: data.lists.map((l) => (l.id === item.id ? { ...l, hidden: !l.hidden } : l)),
               })
             }
-            close={() => setSideOpen(false)}
+            close={dismissPanels}
             settings={() => dialog('settings')}
             connections={() => dialog('sources')}
             navigate={navigate}
@@ -1054,6 +1098,8 @@ function Calendar({
               actions={taskActions}
               anchor={anchor}
               slot={plannerSlot}
+              canUndo={history.length > 0}
+              canRedo={future.length > 0}
               close={() => navigate('calendar')}
             />
           )}
@@ -1069,18 +1115,23 @@ function Calendar({
           )}
         </Suspense>
         <main className="calendar-main" hidden={area !== 'calendar'}>
-          <div className="toolbar">
-            <IconButton label={t('Toggle sidebar', 'Боковая панель')} onClick={taskActions.toggleSide}>
+          {/* Explicit tab stops keep the toolbar and its menus reachable in WebKit. */}
+          <div className="toolbar" ref={toolbar}>
+            <IconButton
+              tabIndex={0}
+              label={t('Toggle sidebar', 'Боковая панель')}
+              onClick={taskActions.toggleSide}
+            >
               <PanelLeft />
             </IconButton>
             <div className="date-nav">
-              <button onClick={reset} className="today-btn">
+              <button tabIndex={0} onClick={reset} className="today-btn">
                 {t('Today', 'Сегодня')}
               </button>
-              <IconButton label={t('Previous period', 'Назад')} onClick={() => step(-1)}>
+              <IconButton tabIndex={0} label={t('Previous period', 'Назад')} onClick={() => step(-1)}>
                 <ChevronLeft />
               </IconButton>
-              <IconButton label={t('Next period', 'Вперёд')} onClick={() => step(1)}>
+              <IconButton tabIndex={0} label={t('Next period', 'Вперёд')} onClick={() => step(1)}>
                 <ChevronRight />
               </IconButton>
             </div>
@@ -1088,6 +1139,7 @@ function Calendar({
             <span className="spacer" />
             <div className="extras">
               <IconButton
+                tabIndex={0}
                 label={t('Undo', 'Отменить действие')}
                 disabled={!history.length}
                 onClick={undo}
@@ -1095,6 +1147,7 @@ function Calendar({
                 <Undo2 />
               </IconButton>
               <IconButton
+                tabIndex={0}
                 label={t('Redo', 'Повторить действие')}
                 disabled={!future.length}
                 onClick={redo}
@@ -1103,6 +1156,7 @@ function Calendar({
               </IconButton>
             </div>
             <IconButton
+              tabIndex={0}
               className="search-top"
               label={t('Search', 'Поиск')}
               onClick={() => dialog('search')}
@@ -1111,6 +1165,7 @@ function Calendar({
             </IconButton>
             <div className="popup-root view-control">
               <button
+                tabIndex={0}
                 className="view-button"
                 aria-expanded={menu === 'views'}
                 onClick={() => toggle('views')}
@@ -1122,6 +1177,7 @@ function Calendar({
                 <div className="pop">
                   {modes.map(([k, label], i) => (
                     <button
+                      tabIndex={0}
                       key={k}
                       className={k === mode ? 'picked' : ''}
                       onClick={() => {
@@ -1136,6 +1192,7 @@ function Calendar({
                   {mode === 'multi' && (
                     <div className="step-count">
                       <IconButton
+                        tabIndex={0}
                         label={t('Fewer days', 'Меньше дней')}
                         disabled={prefs.count === 1}
                         onClick={() => setPrefs({ count: prefs.count - 1 })}
@@ -1144,6 +1201,7 @@ function Calendar({
                       </IconButton>
                       {prefs.count} {t('days', 'дн.')}
                       <IconButton
+                        tabIndex={0}
                         label={t('More days', 'Больше дней')}
                         disabled={prefs.count === 14}
                         onClick={() => setPrefs({ count: prefs.count + 1 })}
@@ -1157,6 +1215,7 @@ function Calendar({
             </div>
             <div className="popup-root layer-picker">
               <IconButton
+                tabIndex={0}
                 label={t('Calendar layers', 'Слои календаря')}
                 className={focusMode ? 'accent' : ''}
                 aria-expanded={menu === 'layers'}
@@ -1170,6 +1229,7 @@ function Calendar({
                   <strong>{t('Focus layer', 'Активный слой')}</strong>
                   {[t('All layers', 'Все слои'), ...prefs.names].map((n, i) => (
                     <button
+                      tabIndex={0}
                       key={i}
                       className={prefs.layer === i ? 'picked' : ''}
                       onClick={() => {
@@ -1192,6 +1252,7 @@ function Calendar({
             </div>
             <div className="popup-root">
               <IconButton
+                tabIndex={0}
                 label={t('More options', 'Ещё')}
                 onClick={() => toggle('more')}
                 aria-expanded={menu === 'more'}
@@ -1201,6 +1262,7 @@ function Calendar({
               {menu === 'more' && (
                 <div className="pop options">
                   <button
+                    tabIndex={0}
                     aria-pressed={editing}
                     onClick={() => {
                       if (editing) endSelection()
@@ -1231,6 +1293,7 @@ function Calendar({
                     </select>
                   </label>
                   <button
+                    tabIndex={0}
                     aria-pressed={!!prefs.showCountdowns}
                     onClick={() => {
                       setPrefs({ showCountdowns: !prefs.showCountdowns })
@@ -1241,23 +1304,23 @@ function Calendar({
                     {t('Show countdowns in calendar', 'Отсчёты в календаре')}
                     {prefs.showCountdowns && <Check />}
                   </button>
-                  <button onClick={() => arrange()}>
+                  <button tabIndex={0} onClick={() => arrange()}>
                     <PanelRight />
                     {t('Arrange tasks', 'Разобрать задачи')}
                   </button>
-                  <button onClick={() => navigate('lists')}>
+                  <button tabIndex={0} onClick={() => navigate('lists')}>
                     <Inbox />
                     {t('Task lists', 'Списки задач')}
                   </button>
-                  <button onClick={() => block()}>
+                  <button tabIndex={0} onClick={() => block()}>
                     <SquaresSubtract />
                     {t('New time block', 'Новый блок')}
                   </button>
-                  <button onClick={() => create(null, null)}>
+                  <button tabIndex={0} onClick={() => create(null, null)}>
                     <Inbox />
                     {t('Task without a date', 'Задача без даты')}
                   </button>
-                  <button onClick={() => dialog('search')}>
+                  <button tabIndex={0} onClick={() => dialog('search')}>
                     <Search />
                     {t('Search', 'Поиск')}
                     <kbd>F</kbd>
@@ -1267,6 +1330,7 @@ function Calendar({
                     {t('Zoom', 'Масштаб')}
                     <span className="spacer" />
                     <IconButton
+                      tabIndex={0}
                       label={t('Zoom out', 'Уменьшить')}
                       disabled={prefs.zoom <= 36}
                       onClick={() => scale(-1)}
@@ -1275,6 +1339,7 @@ function Calendar({
                     </IconButton>
                     <span>{Math.round((prefs.zoom / 64) * 100)}%</span>
                     <IconButton
+                      tabIndex={0}
                       label={t('Zoom in', 'Увеличить')}
                       disabled={prefs.zoom >= 152}
                       onClick={() => scale(1)}
@@ -1284,6 +1349,7 @@ function Calendar({
                   </div>
                   <div className="mobile-options">
                     <button
+                      tabIndex={0}
                       disabled={!history.length}
                       onClick={() => {
                         undo()
@@ -1294,6 +1360,7 @@ function Calendar({
                       {t('Undo', 'Отменить действие')}
                     </button>
                     <button
+                      tabIndex={0}
                       disabled={!future.length}
                       onClick={() => {
                         redo()
@@ -1303,29 +1370,29 @@ function Calendar({
                       <Redo2 />
                       {t('Redo', 'Повторить действие')}
                     </button>
-                    <button onClick={() => toggle('layers')}>
+                    <button tabIndex={0} onClick={() => toggle('layers')}>
                       <Layers3 />
                       {t('Layers', 'Слои')}
                     </button>
                   </div>
                   <hr />
-                  <button onClick={() => void fullscreen()}>
+                  <button tabIndex={0} onClick={() => void fullscreen()}>
                     {expanded ? <Minimize /> : <Maximize />}
                     {expanded
                       ? t('Exit full screen', 'Выйти из полного экрана')
                       : t('Fill window', 'На весь экран')}
                   </button>
                   {!demo && (
-                    <button onClick={() => void separate()}>
+                    <button tabIndex={0} onClick={() => void separate()}>
                       <ExternalLink />
                       {t('Open calendar in new window', 'Открыть календарь в новом окне')}
                     </button>
                   )}
-                  <button onClick={() => dialog('sources')}>
+                  <button tabIndex={0} onClick={() => dialog('sources')}>
                     <Link2 />
                     {t('Sources and backups', 'Источники и копии')}
                   </button>
-                  <button onClick={() => dialog('settings')}>
+                  <button tabIndex={0} onClick={() => dialog('settings')}>
                     <Settings2 />
                     {t('Settings', 'Настройки')}
                   </button>
@@ -1333,6 +1400,7 @@ function Calendar({
               )}
             </div>
             <button
+              tabIndex={0}
               onClick={() => quickCreate()}
               className="primary add-main"
               aria-label={t('Create', 'Создать')}
@@ -1341,6 +1409,7 @@ function Calendar({
               <span>{t('Create', 'Создать')}</span>
             </button>
             <IconButton
+              tabIndex={0}
               className={'task-toggle ' + (prefs.drawer ? 'accent' : '')}
               label={t('Toggle tasks', 'Панель задач')}
               onClick={showTasks}
@@ -1429,17 +1498,18 @@ function Calendar({
                     )}
                   </p>
                   <div>
-                    <button className="primary" onClick={() => create()}>
+                    <button tabIndex={0} className="primary" onClick={() => quickCreate()}>
                       <Plus />
                       {t('Create task', 'Создать задачу')}
                     </button>
-                    <button className="text-button" onClick={exampleMode}>
+                    <button tabIndex={0} className="text-button" onClick={exampleMode}>
                       {t('Try an example week', 'Пример недели')}
                       <ArrowRight size={14} />
                     </button>
                   </div>
                 </div>
                 <IconButton
+                  tabIndex={0}
                   label={t('Hide hint', 'Скрыть подсказку')}
                   onClick={() => setPrefs({ onscreen: false })}
                 >
@@ -1465,7 +1535,12 @@ function Calendar({
         {area === 'calendar' && prefs.drawer && (
           <aside className="drawer">
             <Suspense fallback={null}>
-              <Arrange data={data} actions={taskActions} close={() => setPrefs({ drawer: false })} />
+              <Arrange
+                data={data}
+                actions={taskActions}
+                focusFirst={focusFirstTask}
+                close={() => setPrefs({ drawer: false })}
+              />
             </Suspense>
           </aside>
         )}

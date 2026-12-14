@@ -4,7 +4,7 @@
   min-height: min(34px, var(--cell-height));
   height: var(--all-day-height, auto);
   max-height: min(var(--all-day-limit, 117px), var(--all-day-height, 117px));
-  padding-block: clamp(1px, calc((var(--cell-height) - 22px) / 2), 4px);
+  padding-block: clamp(0px, calc((var(--cell-height) - 24px) / 2), 4px);
   justify-content: flex-start;
 }
 .all-day-handle {

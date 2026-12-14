@@ -35,14 +35,17 @@
   white-space: nowrap;
 }
 .day-cell .event[data-nesting='host'] > .tick {
-  top: calc(var(--caption-top) + var(--caption-padding) + 2px);
+  top: calc(var(--caption-top) + var(--caption-padding) - 4px);
   transform: none;
 }
 .day-cell .event[data-nesting='host'] > .handle {
-  left: 0;
+  left: var(--resize-start);
   right: auto;
   width: 14%;
   height: 5px;
+}
+.day-cell .event[data-nesting='host'] > .handle.lower {
+  left: var(--resize-end);
 }
 .day-cell .event[data-nesting='host'] > .handle:hover::after {
   max-width: 90%;

@@ -273,6 +273,11 @@ function pairBrief(row: (Zone | Segment)[], nested: Map<Segment, Segment[]>) {
   return row.filter((item) => !('occ' in item) || !inset.has(item))
 }
 
+// Reserve an independent pointer target and two pixels of separation. Only
+// display geometry uses this footprint. Time, duration and conflicts stay exact.
+export const cardHitSize = 24
+export const cardPitch = cardHitSize + 2
+
 // Keep the caption and checkbox outside all inset hit areas, including the
 // minimum height of tiny cards. If no clear interval exists, reserve a strip.
 function caption(
@@ -281,9 +286,9 @@ function caption(
   brief: Segment[],
   minMinutes: number,
 ): HostCaption {
-  const scale = minMinutes ? 16 / minMinutes : 1
+  const scale = minMinutes ? cardPitch / minMinutes : 1
   const duration = host.end - host.start
-  let cursor = group ? Math.max(host.start, group.start + 19 / scale) : host.start
+  let cursor = group ? Math.max(host.start, group.start + cardPitch / scale) : host.start
   let start = 0,
     end = 0
   function gap(to: number) {
@@ -298,7 +303,7 @@ function caption(
     cursor = Math.max(cursor, entry.end, entry.start + minMinutes)
   }
   if ((end - start) * scale < 42) gap(host.end)
-  const shared = (end - start) * scale < 20
+  const shared = (end - start) * scale < cardPitch
   return { type: 'host', start: shared ? 0 : start, end: shared ? duration : end, duration, shared }
 }
 
@@ -306,14 +311,16 @@ export function nestingStyle(nesting: Nesting | undefined, scale: number, inset:
   if (nesting?.type !== 'host') return {}
   const width = nesting.shared ? sharedWidth : 1
   const top = Math.max(0, nesting.start * scale - inset)
-  const full = Math.max(14, nesting.duration * scale - inset - 2)
-  const height = Math.min(full - top, Math.max(14, nesting.end * scale - inset - top - 2))
+  const full = Math.max(cardHitSize, nesting.duration * scale - inset - 2)
+  const height = Math.min(full - top, Math.max(cardHitSize, nesting.end * scale - inset - top - 2))
   return {
     '--caption-top': top + 'px',
     '--caption-height': height + 'px',
     '--caption-width': width * 100 + '%',
     '--caption-padding': height >= 38 ? '6px' : Math.max(0, (height - 16) / 2) + 'px',
     '--caption-time': height >= 38 ? 'block' : 'none',
+    '--resize-start': top < 6 ? cardPitch + 2 + 'px' : '0px',
+    '--resize-end': full - top - height < 6 ? cardPitch + 2 + 'px' : '0px',
     '--host-height': full + 'px',
     '--host-width': 100 / width + '%',
   }

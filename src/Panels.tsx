@@ -35,6 +35,7 @@ import {
 import { closed, groupedLists, smartLabels, smartViews } from './lists'
 import { native } from './storage'
 import { IconButton, Sheet, MarkSample, useText, capital } from './ui'
+import { useDateNavigation } from './dateNavigation'
 
 type Shared = { data: Snapshot; close: () => void }
 export function Sidebar({
@@ -70,10 +71,29 @@ export function Sidebar({
 }) {
   const { t, format } = useText()
   const [month, setMonth] = useState(monthAt(anchor, 0))
-  useEffect(() => setMonth(monthAt(anchor, 0)), [anchor])
   const firstDay = monday(month)
   const gridDates = range(firstDay, 42)
   const mini = gridDates[35].slice(0, 7) === month.slice(0, 7) ? gridDates : gridDates.slice(0, 35)
+  const {
+    group,
+    button: dateButton,
+    setCursor,
+  } = useDateNavigation({
+    days: mini,
+    initial: monthAt(anchor, 0) === month ? anchor : month,
+    selected: anchor,
+    choose,
+    month,
+    changeMonth: setMonth,
+  })
+  useEffect(() => {
+    setMonth(monthAt(anchor, 0))
+    setCursor(undefined)
+  }, [anchor, setCursor])
+  function browseMonth(offset: number) {
+    setCursor(undefined)
+    setMonth(monthAt(month, offset))
+  }
   const prefs = data.settings[0]
   const current = prefs.area || 'calendar'
   const inLists = current === 'lists'
@@ -109,6 +129,7 @@ export function Sidebar({
         }}
       >
         <button
+          tabIndex={0}
           className="list-toggle"
           draggable
           onDragStart={(e) => {
@@ -128,10 +149,15 @@ export function Sidebar({
             </small>
           )}
         </button>
-        <IconButton className="list-eye" label={show + ' · ' + l.title} onClick={() => showList(l)}>
+        <IconButton
+          tabIndex={0}
+          className="list-eye"
+          label={show + ' · ' + l.title}
+          onClick={() => showList(l)}
+        >
           {l.hidden ? <EyeOff /> : <Eye />}
         </IconButton>
-        <IconButton label={t('Edit ', 'Изменить ') + l.title} onClick={() => editList(l)}>
+        <IconButton tabIndex={0} label={t('Edit ', 'Изменить ') + l.title} onClick={() => editList(l)}>
           <Ellipsis />
         </IconButton>
       </div>
@@ -143,7 +169,12 @@ export function Sidebar({
         <img src={new URL('../docs/mark.svg', import.meta.url).href} alt="" draggable={false} />
         Mellorin
         <span className="spacer" />
-        <IconButton className="mobile-close" label={t('Hide sidebar', 'Скрыть панель')} onClick={close}>
+        <IconButton
+          tabIndex={0}
+          className="mobile-close"
+          label={t('Hide sidebar', 'Скрыть панель')}
+          onClick={close}
+        >
           <X />
         </IconButton>
       </div>
@@ -154,35 +185,44 @@ export function Sidebar({
               <b>{capital(format(month, { month: 'long', year: 'numeric' }).replace(' г.', ''))}</b>
               <span className="spacer" />
               <IconButton
+                tabIndex={0}
                 label={t('Previous month', 'Предыдущий месяц')}
-                onClick={() => setMonth(monthAt(month, -1))}
+                onClick={() => browseMonth(-1)}
               >
                 <ChevronLeft />
               </IconButton>
               <IconButton
+                tabIndex={0}
                 label={t('Next month', 'Следующий месяц')}
-                onClick={() => setMonth(monthAt(month, 1))}
+                onClick={() => browseMonth(1)}
               >
                 <ChevronRight />
               </IconButton>
             </div>
-            <div className="mini-days">
+            <div
+              className="mini-days"
+              ref={group}
+              role="group"
+              aria-label={t('Mini calendar', 'Мини-календарь')}
+              aria-description={t(
+                'Left and right move by day. Up and down move by week. Press Enter or Space to select.',
+                'Влево и вправо — по дням, вверх и вниз — по неделям. Для выбора нажмите Enter или пробел.',
+              )}
+            >
               {mini.slice(0, 7).map((d) => (
                 <span key={d}>{format(d, { weekday: 'short' }).slice(0, 2)}</span>
               ))}
               {mini.map((d) => (
                 <button
                   key={d}
+                  {...dateButton(d)}
                   title={format(d, { dateStyle: 'long' })}
-                  aria-label={format(d, { dateStyle: 'long' })}
-                  aria-current={d === today() ? 'date' : undefined}
                   className={
                     (days.length < 15 && days.includes(d) ? 'inrange ' : '') +
                     (d === anchor ? 'selected ' : '') +
                     (d.slice(0, 7) !== month.slice(0, 7) ? 'outside ' : '') +
                     (d === today() ? 'today' : '')
                   }
-                  onClick={() => choose(d)}
                 >
                   <span>{Number(d.slice(8))}</span>
                 </button>
@@ -192,6 +232,7 @@ export function Sidebar({
         )}
         <nav className="main-nav" aria-label={t('Workspace', 'Разделы')}>
           <button
+            tabIndex={0}
             className={'side-btn ' + (current === 'calendar' ? 'selected' : '')}
             onClick={() => navigate('calendar')}
             onDragEnter={(e) => {
@@ -208,6 +249,7 @@ export function Sidebar({
             {t('Calendar', 'Календарь')}
           </button>
           <button
+            tabIndex={0}
             className={
               'side-btn ' +
               (inLists && !activeList && !activeFolder && (!prefs.smart || prefs.smart === 'all')
@@ -222,6 +264,7 @@ export function Sidebar({
           {inLists &&
             smartViews.slice(1).map((smart) => (
               <button
+                tabIndex={0}
                 key={smart}
                 className={
                   'side-btn smart-link ' +
@@ -234,6 +277,7 @@ export function Sidebar({
             ))}
           {!inLists && (
             <button
+              tabIndex={0}
               className={'side-btn ' + (current === 'calendar' && prefs.drawer ? 'selected' : '')}
               onClick={() => arrange()}
             >
@@ -245,7 +289,7 @@ export function Sidebar({
         <div className="section-title">
           {t('Lists', 'Списки')}
           <span className="spacer" />
-          <IconButton label={t('Add list', 'Добавить список')} onClick={() => editList()}>
+          <IconButton tabIndex={0} label={t('Add list', 'Добавить список')} onClick={() => editList()}>
             <Plus />
           </IconButton>
         </div>
@@ -256,6 +300,7 @@ export function Sidebar({
             <section key={folder} className="folder">
               <div className={'folder-link ' + (activeFolder === folder ? 'selected' : '')}>
                 <button
+                  tabIndex={0}
                   className="icon"
                   aria-expanded={!folded.has(folder)}
                   aria-label={
@@ -273,7 +318,11 @@ export function Sidebar({
                 >
                   {folded.has(folder) ? <ChevronRight /> : <ChevronDown />}
                 </button>
-                <button className="side-btn" onClick={() => navigate('lists', '', 'all', folder)}>
+                <button
+                  tabIndex={0}
+                  className="side-btn"
+                  onClick={() => navigate('lists', '', 'all', folder)}
+                >
                   <span className="ellipsis">{folder}</span>
                 </button>
               </div>
@@ -283,6 +332,7 @@ export function Sidebar({
         )}
         <div className="section-title">{t('Tools', 'Инструменты')}</div>
         <button
+          tabIndex={0}
           className={'side-btn ' + (current === 'planner' ? 'selected' : '')}
           onClick={() => navigate('planner')}
         >
@@ -290,6 +340,7 @@ export function Sidebar({
           {t('Day planner', 'План дня')}
         </button>
         <button
+          tabIndex={0}
           className={'side-btn ' + (current === 'countdowns' ? 'selected' : '')}
           onClick={() => navigate('countdowns')}
         >
@@ -297,20 +348,21 @@ export function Sidebar({
           {t('Countdown', 'Отсчёты')}
         </button>
         <button
+          tabIndex={0}
           className={'side-btn ' + (current === 'focus' ? 'selected' : '')}
           onClick={() => navigate('focus')}
         >
           <Timer />
           {t('Focus', 'Фокус')}
         </button>
-        <button className="connect-link" onClick={connections}>
+        <button tabIndex={0} className="connect-link" onClick={connections}>
           <Link2 />
           {t('Connect a source', 'Подключить источник')}
         </button>
       </div>
       <div className="side-footer">
         {running}
-        <button className="side-btn" onClick={settings}>
+        <button tabIndex={0} className="side-btn" onClick={settings}>
           <Settings2 />
           {t('Settings', 'Настройки')}
         </button>
