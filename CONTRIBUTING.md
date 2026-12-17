@@ -28,7 +28,7 @@ For Playwright Chromium, run `npx playwright install chromium` and set `MELLORIN
 
 Edit React components and CSS with the development server running. Native builds are needed for Rust and Tauri configuration changes. Packaging creates binaries under `src-tauri/target/release/bundle`. The first dependency compilation can take longer. See [measurements](docs/performance.md), [platform paths](docs/architecture.md) and [the status checklist](docs/calendar-status.md).
 
-The desktop check copies the production web assets and native sources into a temporary directory, adds a [test driver](scripts/desktop-page.mjs) to that copy and builds a separately named debug executable. It opens a new OS WebView, creates an all-day task via the editor, closes the app, opens the same record and edits it. After each exit the [test runner](scripts/desktop-check.mjs) reads SQLite independently and verifies the record and database integrity. Each run uses its own profile identifier. For headless Linux with Xvfb, use `dbus-run-session -- xvfb-run -a npm run test:desktop`.
+The desktop check copies the production web assets and native sources into a temporary directory, adds a [test driver](scripts/desktop-page.mjs) to that copy and builds a separately named debug executable. It starts the OS WebView three times in a fresh profile. The first launch creates an all-day task and a subtask through the editor. The next launch edits the task and detaches the child. The third links the same child again through search. After each exit the [test runner](scripts/desktop-check.mjs) independently checks SQLite integrity, task IDs, links and field values. For headless Linux with Xvfb, use `dbus-run-session -- xvfb-run -a npm run test:desktop`.
 
 ## Pull requests
 

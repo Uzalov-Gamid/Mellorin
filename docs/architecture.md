@@ -49,6 +49,14 @@ Native windows receive revision notices after a commit. Each keeps its own date,
 
 The browser development build uses a separate IndexedDB database, `mellorin-web`, at version 2. The upgrade retains the version 1 `calendar` object store and its `data` key. A single read-write transaction checks the revision and replaces the snapshot, including trash. Older builds requesting version 1 cannot reopen the upgraded database.
 
+## Editing a task and its children
+
+The [editor](../src/Editors.tsx) keeps one dialog anchored to the calendar. Opening a subtask replaces its active form while retaining the parent’s input, scroll position and return target. Each level keeps its own draft. A child opened directly from the calendar can resume its draft from the parent. Only the exact drafts consumed by the saved edit are cleared.
+
+The [working view](../src/useSubtasks.ts) includes a temporary parent for an unsaved task. [Card changes](../src/editorChanges.ts) keep the before and after records for touched IDs and any pending trash entries. A child uses the same scheduling, completion and recurrence rules as a top-level task. Returning to the parent stages edits locally. The outer save submits a single revision and undo step. Discarding an unsaved child creates no trash entry.
+
+Linking an existing task through the card retains its ID, descendants and board sections. Candidate selection excludes ancestors and descendants. The editor checks the affected paths again before saving. A concurrent change to a touched record blocks the save. Recovery creates new IDs for edited records and the ancestors needed to reach them, without replaying pending deletions. The existing database schema and backup format are sufficient.
+
 ## Backups and interoperability
 
 [JSON backup version 3](../src/backup.ts) includes trash and single-occurrence flags. The [reader](../src/imports.ts) accepts versions 1 and 2, treating absent newer collections as empty. A version 3 backup must include the `trash` array, even when empty. Restore validates identities, bounds, repeat rules and live references, shows a preview and requires a separate replacement action. A trash entry preserves the original task, deletion time and scope. Historical references can outlive a list, parent or source. An iCalendar export omits trash, application-only settings and grouping. Treat local files as private. This alpha has no application-level encryption.

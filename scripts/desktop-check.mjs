@@ -1,4 +1,4 @@
-// Run the actual desktop WebView twice in a disposable build. Keep all test
+// Run the actual desktop WebView three times in a disposable build. Keep all test
 // code out of the shipping app and leave the developer's two profiles alone.
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
