@@ -543,6 +543,9 @@ dialog .editor-form .dialog-content {
   padding-inline: 12px;
   padding-bottom: 7px;
 }
+dialog .editor-form .dialog-content:focus {
+  outline: none;
+}
 dialog .editor-form .dialog-content input.title-input {
   font-size: 17px;
   font-weight: 600;
@@ -561,8 +564,11 @@ dialog .editor-form .dialog-content input.title-input:focus-visible {
 dialog .editor-form .dialog-content .editor-description {
   width: 100%;
   padding: 2px 3px;
-  resize: vertical;
-  min-height: 91px;
+  resize: none;
+  field-sizing: content;
+  min-height: 28px;
+  max-height: min(32dvh, 240px);
+  overflow-y: auto;
   font-size: 13px;
   line-height: 1.48;
 }

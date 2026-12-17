@@ -69,6 +69,43 @@ import { listContents, listDestinations } from './listRemoval'
 import './editor.css'
 
 type Basic = { data: Snapshot; close: () => void }
+
+// Older desktop WebViews need a fallback for field-sizing. The dialog is
+// initially hidden, so measure again when it opens or its text reflows.
+function fitDescription(field: HTMLTextAreaElement) {
+  if (!field.clientWidth) return
+  const top = field.scrollTop
+  field.style.height = 'auto'
+  field.style.height = field.scrollHeight + (field.offsetHeight - field.clientHeight) + 'px'
+  field.scrollTop = top
+}
+
+function useDescription(notes: string) {
+  const ref = useRef<HTMLTextAreaElement>(null)
+  useLayoutEffect(() => {
+    if (CSS.supports('field-sizing', 'content')) return
+    const field = ref.current!
+    let width = 0
+    let frame = 0
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry.contentRect.width === width) return
+      width = entry.contentRect.width
+      // Avoid resizing the observed textarea during observer delivery.
+      cancelAnimationFrame(frame)
+      if (width) frame = requestAnimationFrame(() => fitDescription(field))
+    })
+    observer.observe(field)
+    return () => {
+      observer.disconnect()
+      cancelAnimationFrame(frame)
+    }
+  }, [])
+  useLayoutEffect(() => {
+    if (!CSS.supports('field-sizing', 'content')) fitDescription(ref.current!)
+  }, [notes])
+  return ref
+}
+
 export type DraftSlot = Pick<Fields, 'date' | 'start' | 'duration' | 'list' | 'color' | 'kind'>
 export type EditorState = {
   task: Task
@@ -142,6 +179,8 @@ export function TaskEditor({
   const childrenHint = t('Only tasks can have subtasks.', 'Подзадачи могут быть только у задач.')
   const [error, setError] = useState('')
   const ref = useRef<HTMLInputElement>(null)
+  const description = useDescription(fields.notes)
+  const focusTitle = !instance && !task.title
   const form = useRef<HTMLFormElement>(null)
   const list = data.lists.find((l) => l.id === fields.list)
   const stale = !!instance && changedTask(task, data)
@@ -327,6 +366,7 @@ export function TaskEditor({
           }}
         >
           <EditorSchedule
+            focusContent={!focusTitle}
             fields={fields}
             patch={patch}
             rule={repeat}
@@ -365,7 +405,7 @@ export function TaskEditor({
                 <input
                   ref={ref}
                   required
-                  data-focus
+                  data-focus={focusTitle ? '' : undefined}
                   aria-label={t('Title', 'Название')}
                   className="title-input"
                   maxLength={500}
@@ -393,10 +433,11 @@ export function TaskEditor({
                   }}
                 />
                 <textarea
+                  ref={description}
                   className="editor-description"
                   value={fields.notes}
                   maxLength={100000}
-                  rows={note ? 5 : 3}
+                  rows={1}
                   aria-label={note ? t('Note text', 'Текст заметки') : t('Notes', 'Заметки')}
                   placeholder={note ? t('Note text', 'Текст заметки') : t('Description', 'Описание')}
                   onChange={(e) => patch({ notes: e.target.value })}

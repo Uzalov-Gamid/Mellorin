@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Open saved entries without selecting their titles. A blank new task still accepts the first keystroke. Descriptions grow and shrink with the text, with scrolling for long notes.
+
 ### 1.0.0-alpha.20
 
 - Keep slow horizontal gestures under the pointer in Day, Week and Multi-day. A short pause or reversal no longer triggers a turn from the previous animation. Remove system title bubbles over task cards and preserve their accessible names.

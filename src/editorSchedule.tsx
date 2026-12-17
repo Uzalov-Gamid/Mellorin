@@ -360,6 +360,7 @@ function Alert({ fields, patch, canNotify }: { fields: Fields; patch: Change; ca
 }
 
 export function EditorSchedule({
+  focusContent,
   fields,
   patch,
   rule,
@@ -371,6 +372,7 @@ export function EditorSchedule({
   actions,
   children,
 }: {
+  focusContent: boolean
   leading: ReactNode
   entry: ReactNode
   actions: ReactNode
@@ -651,7 +653,16 @@ export function EditorSchedule({
           </div>
         )}
       </div>
-      <div className="dialog-content">
+      {/* Keep the first Tab on the title without making a saved entry editable on open. */}
+      <div
+        className="dialog-content"
+        tabIndex={focusContent ? -1 : undefined}
+        data-focus={focusContent ? '' : undefined}
+        onKeyDown={(e) => {
+          // Backspace outside an input can navigate away in WebKit.
+          if (e.target === e.currentTarget && e.key === 'Backspace') e.preventDefault()
+        }}
+      >
         {entry}
         {fields.kind !== 'note' && (
           <PriorityPicker value={fields.priority} onChange={(priority) => patch({ priority })} />

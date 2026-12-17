@@ -21,6 +21,26 @@ const storedTask = async () => {
   const { rows } = await invoke('read_calendar')
   return rows.find((row) => row.bucket === 'tasks')?.data
 }
+function input(field, value) {
+  Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), 'value').set.call(field, value)
+  field.dispatchEvent(new Event('input', { bubbles: true }))
+}
+
+async function checkEditor(field, saved) {
+  const target = saved ? field.closest('.dialog-content') : field
+  await waitFor(() => document.activeElement === target, 'editor focus')
+  if (saved && field.selectionStart !== field.selectionEnd)
+    throw new Error('Saved title selected on open')
+  const notes = await select('dialog[open] .editor-description')
+  const text = 'First line\nSecond line\nThird line'
+  if (getComputedStyle(notes).resize !== 'none' || notes.value !== (saved ? text : ''))
+    throw new Error('Unexpected description on open')
+  const fits = () => (notes.value ? notes.clientHeight > 50 : notes.clientHeight < 42)
+  await waitFor(fits, 'initial description height')
+  input(notes, saved ? '' : text)
+  await waitFor(fits, 'description height after typing')
+}
+
 // Exercise the actual embedded WebView with deterministic two-finger wheel
 // samples. Return to the test task before the ordinary restart check.
 async function swipeCalendar(title) {
@@ -60,9 +80,9 @@ async function run() {
   first.click()
   const field = await select('dialog[open] .title-input')
   if (field.value !== (task?.title ?? '')) throw new Error('Task title did not survive restart')
+  await checkEditor(field, !!task)
   // Use the input, submit button and native storage used by a regular user.
-  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(field, title)
-  field.dispatchEvent(new Event('input', { bubbles: true }))
+  input(field, title)
   const submit = await select('dialog[open] button[type=submit].primary:not(:disabled)')
   submit.click()
   await waitFor(() => showsTask(document.querySelector('.all-item'), title), 'calendar update')
