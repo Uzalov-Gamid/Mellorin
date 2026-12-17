@@ -381,6 +381,7 @@ type SelectProps = Omit<ComponentPropsWithRef<'button'>, 'type' | 'onChange' | '
   value: string | number
   onValueChange: (v: string) => void
   submenu?: Submenu
+  leading?: ReactNode
   suffix?: string
 }
 
@@ -389,6 +390,7 @@ export function AppSelect({
   children,
   onValueChange,
   submenu,
+  leading,
   suffix,
   className = '',
   ref,
@@ -417,6 +419,7 @@ export function AppSelect({
           else menu.show()
         }}
       >
+        {leading}
         <span className="choice-label">{selected?.label}</span>
         {suffix && <span className="choice-suffix">› {suffix}</span>}
         <ChevronDown className="choice-arrow" size={14} aria-hidden="true" />

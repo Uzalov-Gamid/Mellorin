@@ -286,6 +286,7 @@ function Alert({ fields, patch, canNotify }: { fields: Fields; patch: Change; ca
       >
         <span aria-hidden="true">
           <Bell />
+          <span>{t('Reminder', 'Напоминание')}</span>
         </span>
         <AppSelect
           aria-label={t('Reminder', 'Напоминание')}
@@ -664,9 +665,33 @@ export function EditorSchedule({
         }}
       >
         {entry}
-        {fields.kind !== 'note' && (
-          <PriorityPicker value={fields.priority} onChange={(priority) => patch({ priority })} />
-        )}
+        <div className="editor-properties">
+          {fields.kind !== 'note' && (
+            <PriorityPicker value={fields.priority} onChange={(priority) => patch({ priority })} />
+          )}
+          <div className="editor-layers" role="radiogroup" aria-label={t('Layer', 'Слой')}>
+            <span aria-hidden="true">{t('Layer', 'Слой')}</span>
+            {([1, 2, 3] as const).map((layer) => {
+              const name = prefs.names?.[layer - 1]
+              const fallback = t('Layer ', 'Слой ') + layer
+              const label = name && name !== fallback ? fallback + ' · ' + name : fallback
+              return (
+                <label key={layer} title={label}>
+                  <input
+                    type="radio"
+                    name="entry-layer"
+                    aria-label={label}
+                    value={layer}
+                    checked={fields.layer === layer}
+                    tabIndex={fields.layer === layer ? 0 : -1}
+                    onChange={() => patch({ layer })}
+                  />
+                  <span>{layer}</span>
+                </label>
+              )
+            })}
+          </div>
+        </div>
         <div
           className={expanded ? 'editor-schedule editor-stack' : 'editor-quick-actions'}
           id="entry-schedule"

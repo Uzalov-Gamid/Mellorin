@@ -39,6 +39,18 @@ async function checkEditor(field, saved) {
   await waitFor(fits, 'initial description height')
   input(notes, saved ? '' : text)
   await waitFor(fits, 'description height after typing')
+  const priority = await select('dialog[open] .editor-priority')
+  const selected = await select('dialog[open] .editor-layers :checked')
+  if (priority.value !== (saved ? '3' : '0') || selected.value !== (saved ? '2' : '1'))
+    throw new Error('Unexpected priority or layer on open')
+  const level = saved ? '1' : '3'
+  priority.click()
+  const option = await select(`.choice-popup [role=option][data-value="${level}"]`)
+  option.click()
+  await waitFor(() => priority.value === level, 'selected priority')
+  const next = await select(`.editor-layers input[value="${saved ? 3 : 2}"]`)
+  next.click()
+  await waitFor(() => next.checked, 'selected layer')
 }
 
 // Exercise the actual embedded WebView with deterministic two-finger wheel

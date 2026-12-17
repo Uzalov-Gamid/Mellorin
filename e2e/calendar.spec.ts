@@ -295,7 +295,7 @@ test('saving an evening task brings it into view without an extra search', async
 
 test('checklist and tags are searchable and persist across restart', async ({ page: p }) => {
   const d = await draft(p, 'Study')
-  await button(d, 'Notes, checklist and more').click()
+  await button(d, 'Details').click()
   await d.getByPlaceholder('Add a checklist item').fill('Read a chapter')
   await p.keyboard.press('Enter')
   await d.getByRole('checkbox', { name: 'Read a chapter' }).check()

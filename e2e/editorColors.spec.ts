@@ -233,7 +233,7 @@ test('narrow Russian editor keeps the action row visible through long forms and 
   await field(d, 'Название').fill('Текст '.repeat(60))
   await button(d, 'Ко времени').click()
   await choose(field(d, 'Повтор'), { label: 'Еженедельно' })
-  await button(d, 'Заметки, чек-лист и другое').click()
+  await button(d, 'Детали').click()
   await field(d, 'Теги').fill('Проект, Заметки')
   const body = d.locator('.dialog-content')
   expect(await body.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true)

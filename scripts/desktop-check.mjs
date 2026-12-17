@@ -84,6 +84,9 @@ for (const expected of ['Created in Mellorin', 'Reopened in Mellorin']) {
     const { id, data } = tasks[0]
     const task = JSON.parse(data)
     assert.equal(task.title, expected)
+    assert.equal(task.layer, previous ? 3 : 2)
+    assert.equal(task.priority, previous ? 1 : 3)
+    assert.equal(task.notes, previous ? '' : 'First line\nSecond line\nThird line')
     assert.equal(task.start, null)
     assert.ok(task.date && task.list)
     if (previous) assert.deepEqual({ id, date: task.date, list: task.list }, previous)

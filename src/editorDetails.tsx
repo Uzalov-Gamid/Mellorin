@@ -1,15 +1,7 @@
 import { AppSelect } from './AppSelect'
 import { useMemo, useState } from 'react'
-import { ArrowDown, ArrowUp, ChevronRight, Layers3, ListTree, Plus, X } from 'lucide-react'
-import {
-  type Task,
-  type Check,
-  type Snapshot,
-  type Fields,
-  type Layer,
-  id,
-  type Occurrence,
-} from './model'
+import { ArrowDown, ArrowUp, ChevronRight, ListTree, Plus, X } from 'lucide-react'
+import { type Task, type Check, type Snapshot, type Fields, id, type Occurrence } from './model'
 import { parseTags, reordered } from './editorModel'
 import { parentsFor, representative, searchKey } from './lists'
 import { IconButton, useText } from './ui'
@@ -155,23 +147,6 @@ export function EditorDetails({
           )}
         </div>
       )}
-      <label className="field-pair">
-        <span>
-          <Layers3 />
-          {t('Layer', 'Слой')}
-        </span>
-        <AppSelect
-          aria-label={t('Layer', 'Слой')}
-          value={fields.layer}
-          onValueChange={(next) => patch({ layer: Number(next) as Layer })}
-        >
-          {data.settings[0].names.map((n, i) => (
-            <option key={i} value={i + 1}>
-              {n}
-            </option>
-          ))}
-        </AppSelect>
-      </label>
       <label className="field-pair">
         <span>{t('Tags', 'Теги')}</span>
         <input

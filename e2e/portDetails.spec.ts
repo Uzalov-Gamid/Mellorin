@@ -71,7 +71,7 @@ test('separate edits survive switching cards, and cancel discards only one draft
   await button(d, 'Create').click()
   await cards(p, 'One').click()
   await field(d, 'Title').fill('One revised')
-  await button(d, 'Notes, checklist and more').click()
+  await button(d, 'Details').click()
   await field(d, 'Notes').fill('Working notes')
   await p.mouse.click(4, 4)
   await cards(p, 'Two').click()

@@ -506,16 +506,34 @@ dialog .editor-form .editor-quick-date input {
   line-height: 1.25;
   border-radius: 4px;
 }
+dialog .editor-form .editor-quick-date input.date-input {
+  min-width: calc(10ch + 5px);
+}
 dialog .editor-form .editor-quick-actions .editor-option {
   position: relative;
-  display: grid;
-  place-items: center;
-  grid-template-columns: minmax(0, 1fr);
-  flex: none;
-  width: 28px;
+  display: inline-flex;
+}
+dialog .editor-form .editor-quick-actions .editor-option,
+.editor-form .editor-more,
+.editor-form .kinds button {
   height: 28px;
-  border-radius: 5px;
+  padding-inline: 6px;
+  gap: 5px;
+  font-size: 12px;
   color: var(--muted);
+  border-radius: 5px;
+}
+dialog .editor-form .editor-quick-actions .editor-option > :is(label, span) {
+  color: inherit;
+  text-align: left;
+  white-space: nowrap;
+}
+.editor-form .editor-more svg:last-child {
+  width: 13px;
+  height: 13px;
+}
+.editor-form .editor-more[aria-expanded='true'] svg:last-child {
+  transform: rotate(180deg);
 }
 dialog .editor-form .editor-quick-actions .editor-option .app-select {
   position: absolute;
@@ -527,6 +545,7 @@ dialog .editor-form .editor-quick-actions .editor-option .app-select {
   padding: 0;
 }
 dialog .editor-form .editor-quick-actions .editor-option:hover,
+.editor-form .editor-more:hover,
 dialog .editor-form .kinds button:hover:not(:disabled) {
   color: var(--ink);
   background: var(--hover);
@@ -576,6 +595,60 @@ dialog .editor-form .dialog-content .editor-description:focus-visible {
   background: var(--soft);
   border-color: var(--border);
 }
+.editor-properties,
+.editor-layers {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.editor-properties {
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+dialog .editor-sheet .editor-priority {
+  font-size: 12px;
+  gap: 6px;
+}
+dialog .editor-sheet .editor-priority[value='0'] {
+  color: var(--muted);
+}
+.editor-layers > span {
+  margin-right: 5px;
+}
+.editor-layers label {
+  position: relative;
+}
+.editor-layers input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.editor-layers input + span {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 5px;
+  font-variant-numeric: tabular-nums;
+}
+.editor-layers input:hover + span {
+  color: var(--ink);
+  background: var(--hover);
+}
+.editor-layers input:checked + span {
+  background: var(--menu-active);
+  color: var(--menu-selected);
+  font-weight: 600;
+}
+.editor-layers input:focus-visible + span {
+  outline: 1px solid var(--accent);
+}
 .editor-quick-actions,
 .editor-form .editor-kind,
 .editor-form .kinds {
@@ -590,10 +663,10 @@ dialog .editor-form .dialog-content .editor-description:focus-visible {
 .editor-plan-options {
   display: contents;
 }
-.editor-quick-actions > :not(.editor-plan-options, .editor-kind),
+.editor-quick-actions > :not(.editor-plan-options, .editor-kind, .editor-more),
 .editor-quick-actions .editor-plan-options > :not(.editor-option, :has(.editor-weekdays)),
 .editor-quick-actions .editor-indent > :not(.editor-weekdays),
-.editor-quick-actions .editor-repeat label > span,
+.editor-schedule .editor-reminder > span > span,
 .editor-schedule .editor-repeat label > svg {
   display: none;
 }
@@ -603,15 +676,20 @@ dialog .editor-form .dialog-content .editor-description:focus-visible {
   margin: 0 0 5px;
 }
 dialog .editor-form .editor-quick-actions .editor-option[data-active='true'],
-dialog .editor-form .editor-quick-actions .editor-option[data-active='true'] > :is(label, span),
 dialog .editor-form .editor-more[aria-expanded='true'],
 dialog .editor-form .kinds button.on {
   color: var(--ink);
   background: var(--hover);
 }
 .editor-form .editor-kind {
-  flex: 1;
+  flex: 1 1 100%;
   justify-content: flex-start;
+}
+.editor-quick-actions:has(.editor-repeat) .editor-more {
+  margin-left: auto;
+}
+.editor-schedule .editor-more {
+  align-self: flex-start;
 }
 .editor-form .editor-kind .kinds {
   position: relative;
@@ -624,12 +702,6 @@ dialog .editor-form .kinds button.on {
   height: 15px;
   width: 1px;
   background: var(--border);
-}
-.editor-form .kinds button {
-  width: 28px;
-  height: 28px;
-  color: var(--muted);
-  border-radius: 5px;
 }
 dialog .editor-form .editor-kind .remove {
   margin-left: auto;
@@ -1035,8 +1107,17 @@ dialog:has(> :is(.editor-form, .editor-block)) footer .remove {
   dialog .editor-form .editor-quick-actions .kinds {
     gap: 0;
   }
-  dialog .editor-form .editor-quick-actions :is(.icon, .editor-option, .kinds button) {
+  dialog .editor-form .editor-quick-actions .icon {
     width: 26px;
+  }
+  dialog .editor-form .editor-quick-actions .editor-option,
+  .editor-form .editor-more,
+  .editor-form .kinds button {
+    padding-inline: 4px;
+    gap: 3px;
+  }
+  .editor-form .kinds svg {
+    display: none;
   }
   dialog:has(> :is(.editor-form, .editor-block)) footer {
     gap: 2px;
@@ -1084,6 +1165,7 @@ dialog:has(> :is(.editor-form, .editor-block)) footer .remove {
     forced-color-adjust: none;
   }
   .editor-palette button[aria-pressed='true'],
+  .editor-layers input:checked + span,
   .editor-form .kinds button.on {
     border: 1px solid Highlight;
   }

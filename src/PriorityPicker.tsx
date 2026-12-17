@@ -1,10 +1,23 @@
 import { Check, Flag } from 'lucide-react'
 import type { KeyboardEvent } from 'react'
+import { AppSelect } from './AppSelect'
 import { priorityLabels } from './lists'
 import { useText } from './ui'
 import './priorityPicker.css'
 
 const levels = [3, 2, 1, 0]
+const colors = ['var(--muted)', '#7dbbff', '#ffbe5c', 'var(--danger)']
+
+function flag(level: number) {
+  return (
+    <Flag
+      aria-hidden="true"
+      data-priority={level}
+      style={{ color: colors[level] }}
+      fill={level ? 'currentColor' : 'none'}
+    />
+  )
+}
 
 type Props = {
   variant?: 'menu' | 'editor' | 'bulk'
@@ -16,6 +29,27 @@ export function PriorityPicker({ variant = 'editor', value, onChange }: Props) {
   const { t } = useText()
   const menu = variant === 'menu'
   const title = t('Priority', 'Приоритет')
+
+  if (variant === 'editor') {
+    const label = t(...priorityLabels[value])
+    return (
+      <AppSelect
+        className="editor-priority"
+        leading={flag(value)}
+        aria-label={title}
+        aria-description={label}
+        title={title + ' · ' + label}
+        value={value}
+        onValueChange={(next) => onChange(Number(next))}
+      >
+        {levels.map((level) => (
+          <option key={level} value={level} data-color={colors[level]}>
+            {t(...priorityLabels[level])}
+          </option>
+        ))}
+      </AppSelect>
+    )
+  }
 
   // The task menu owns its arrow keys. Form controls behave as one tab stop.
   function navigate(e: KeyboardEvent<HTMLButtonElement>, index: number) {
@@ -67,7 +101,7 @@ export function PriorityPicker({ variant = 'editor', value, onChange }: Props) {
             onKeyDown={menu ? undefined : (e) => navigate(e, index)}
             onClick={() => onChange(level)}
           >
-            <Flag aria-hidden="true" data-priority={level} fill={level ? 'currentColor' : 'none'} />
+            {flag(level)}
             {!menu && <span>{label}</span>}
             {selected && <Check aria-hidden="true" className="priority-check" />}
           </button>

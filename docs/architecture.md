@@ -15,7 +15,7 @@ Use [Tauri's process model](https://v2.tauri.app/concept/process-model/) to sepa
 
 - An edit has one stable identity. Overlapping items and tasks with identical titles remain independent.
 - A recurring exception is identified by the series and original local date. Moving the occurrence leaves its identity intact.
-- A layer switch never changes an appointment. Dropping a group writes one revision. A stale write fails explicitly.
+- Switching the calendar’s layer filter never edits an appointment. Selecting a layer in the editor updates only the draft until submission. Dropping a group writes one revision. A stale write fails explicitly.
 - Local edits work offline. Optional connectors may update the local copy only after selection and consent. A failure cannot erase a local schedule.
 - Future AI output is declarative data validated against a versioned schema. The model cannot execute scripts or write to arbitrary paths.
 

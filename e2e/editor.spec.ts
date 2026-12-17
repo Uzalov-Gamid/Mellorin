@@ -43,7 +43,7 @@ test('undated note survives outside click, switches back to task and saves with 
   await expect(field(d, 'Note text')).toHaveValue('Review the map\nAsk about the route')
   await expect(field(d, 'List')).toHaveAttribute('value', 'work')
   await button(d, 'Task').click()
-  await button(d, 'Notes, checklist and more').click()
+  await button(d, 'Details').click()
   await expect(field(d, 'Notes')).toHaveValue('Review the map\nAsk about the route')
   await button(d, 'Note').click()
   await button(d, 'Set time').click()
@@ -157,7 +157,7 @@ test('template preview asks before replacing content and preserves schedule, lis
   page: p,
 }) => {
   const d = await draft(p, 'Review materials')
-  await button(d, 'Notes, checklist and more').click()
+  await button(d, 'Details').click()
   await field(d, 'Notes').fill('Check references')
   for (const name of ['Review', 'Print']) {
     await field(d, 'Add a checklist item').fill(name)
@@ -211,7 +211,7 @@ test('subtasks are independent records in the same list and can be reopened thro
 }) => {
   const d = await draft(p, 'Prepare a talk', true)
   await choose(field(d, 'List'), 'work')
-  await button(d, 'Notes, checklist and more').click()
+  await button(d, 'Details').click()
   await button(d, 'Add subtask').click()
   await field(d, 'Subtask title').fill('Collect citations')
   await button(d, 'Create').click()
@@ -248,7 +248,7 @@ test('compact Russian form remains usable with long text and a note spanning two
   await button(d, 'Весь день').click()
   await button(d, 'Добавить дату окончания').click()
   await field(d, 'Дата окончания').fill('2030-04-16')
-  await button(d, 'Теги и слой').click()
+  await button(d, 'Детали').click()
   await field(d, 'Теги').fill('записи, прогулки')
   expect(
     await d.locator('.dialog-content').evaluate((el) => el.scrollWidth - el.clientWidth),
@@ -375,7 +375,7 @@ test('children inherit their parent section and changing the list disconnects th
   await field(d, 'Title').fill('Manuscript')
   await button(d, 'Set time').click()
   await choose(field(d, 'List'), { label: 'Drafts' })
-  await button(d, 'Notes, checklist and more').click()
+  await button(d, 'Details').click()
   await button(d, 'Add subtask').click()
   await field(d, 'Subtask title').fill('References')
   await button(d, 'Create').click()
@@ -403,11 +403,11 @@ test('children inherit their parent section and changing the list disconnects th
   await p.reload()
   await card(p, 'References').click()
   await expect(field(d, 'List')).toHaveAttribute('value', 'study')
-  await button(d, 'Notes, checklist and more').click()
+  await button(d, 'Details').click()
   await expect(button(d, 'Open parent task')).toHaveCount(0)
   await button(d, 'Cancel').click()
   await card(p, 'Manuscript').click()
-  await button(d, 'Notes, checklist and more').click()
+  await button(d, 'Details').click()
   await expect(button(d, 'References')).toHaveCount(0)
 })
 
@@ -477,7 +477,7 @@ test('the tag picker and duplicate action keep entries independent and status ch
   page: p,
 }) => {
   const d = await draft(p, 'Walk', true)
-  await button(d, 'Notes, checklist and more').click()
+  await button(d, 'Details').click()
   await field(d, 'Tags').fill('outdoors, Places')
   await field(d, 'Add a checklist item').fill('Pack')
   await button(d, 'Add item').click()
@@ -521,7 +521,7 @@ test('a stale draft can be saved as a copy without overwriting the other window'
   const other = await linkedCalendar(p)
   await card(p, 'Shared entry').click()
   await field(d, 'Title').fill('My local copy')
-  await button(d, 'Notes, checklist and more').click()
+  await button(d, 'Details').click()
   await field(d, 'Notes').fill('Local notes')
   await field(d, 'Add a checklist item').fill('Reviewed')
   await button(d, 'Add item').click()
@@ -696,7 +696,7 @@ test('same title in two lists stays independent through checklist edits, complet
   ]) {
     const d = await draft(p, title)
     await choose(field(d, 'List'), list)
-    await button(d, 'Notes, checklist and more').click()
+    await button(d, 'Details').click()
     await field(d, 'Add a checklist item').fill(item)
     await field(d, 'Add a checklist item').press('Enter')
     await button(d, 'Create').click()

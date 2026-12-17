@@ -1,5 +1,5 @@
 import { test, expect, type Locator, type Page } from '@playwright/test'
-import { choose } from './choose'
+import { choose, inspectChoices } from './choose'
 
 const button = (within: Page | Locator, name: string) =>
   within.getByRole('button', { name, exact: true })
@@ -40,7 +40,7 @@ test('a calendar click opens the short form, Tab goes straight to the descriptio
   await page.keyboard.press('Tab')
   await expect(field(d, 'Notes')).toBeFocused()
   await page.keyboard.insertText('First impressions\nFinal checklist')
-  await d.getByRole('radio', { name: 'High', exact: true }).click()
+  await choose(field(d, 'Priority'), '3')
   await choose(field(d, 'List'), { label: 'Work' })
   await field(d, 'Notes').press('Control+Enter')
   await expect(d).toHaveCount(0)
@@ -49,7 +49,7 @@ test('a calendar click opens the short form, Tab goes straight to the descriptio
   await card(page, 'Gallery project').click()
   await expect(field(d, 'Notes')).toHaveValue('First impressions\nFinal checklist')
   await expect(field(d, 'List')).toHaveAttribute('value', 'work')
-  await expect(d.getByRole('radio', { name: 'High', exact: true })).toBeChecked()
+  await expect(field(d, 'Priority')).toHaveAttribute('value', '3')
   await expect(button(d, 'Complete')).toBeVisible()
   await title.fill('Gallery')
   await title.press('Enter')
@@ -95,6 +95,167 @@ test('a saved task opens safely, but a new title accepts the first keystroke', a
   await expect(title).toHaveValue('Unsaved edit')
   await button(d, 'Cancel').click()
   await expect(card(page, 'Review draft today')).toBeVisible()
+})
+
+test('one click or an arrow changes the task layer and preserves the all-layers view', async ({
+  page,
+}) => {
+  const d = popup(page)
+  await button(page.locator('.sidebar'), 'Settings').click()
+  await button(d, 'Lists & layers').click()
+  await field(d, 'Layer 2').fill('Practice')
+  await button(d, 'Done').click()
+  await page.keyboard.press('n')
+  await field(d, 'Title').fill('Sketches')
+  await button(d, 'Set time').click()
+  await button(d, 'Schedule').click()
+  const group = d.getByRole('radiogroup', { name: 'Layer' })
+  const one = group.getByRole('radio', { name: 'Layer 1' })
+  const two = group.getByRole('radio', { name: 'Layer 2 · Practice' })
+  const three = group.getByRole('radio', { name: 'Layer 3' })
+  await expect(one).toBeChecked()
+  await field(d, 'Priority').press('Tab')
+  await expect(one).toBeFocused()
+  await page.keyboard.press('ArrowRight')
+  await expect(two).toBeChecked()
+  await expect(two).toBeFocused()
+  await three.click()
+  await expect(three).toBeChecked()
+  await expect(button(d, 'Details')).toHaveAttribute('aria-expanded', 'false')
+  await button(d, 'Details').click()
+  await expect(group.getByRole('radio')).toHaveCount(3)
+  await expect(d.getByRole('combobox', { name: 'Layer' })).toHaveCount(0)
+  await button(d, 'Create').click()
+  await card(page, 'Sketches').click()
+  await expect(three).toBeChecked()
+  await two.click()
+  await button(d, 'Cancel').click()
+  await card(page, 'Sketches').click()
+  await expect(three).toBeChecked()
+  await two.click()
+  await button(d, 'Save').click()
+  await expect(d).toHaveCount(0)
+  await expect(page.locator('.sr[aria-live]')).toBeEmpty()
+  await page.reload()
+  await card(page, 'Sketches').click()
+  await expect(two).toBeChecked()
+  await button(d, 'Cancel').click()
+  await button(page, 'Calendar layers').click()
+  await expect(button(page.locator('.layer-picker .pop'), 'All layers')).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+})
+
+test('a single-layer view follows the saved task only after the user confirms the move', async ({
+  page,
+}) => {
+  const d = popup(page)
+  const active = page.locator('.layer-picker > button small')
+  const task = card(page, 'Proofread')
+  await page.keyboard.press('Shift+Digit1')
+  await expect(active).toHaveText('1')
+  await page.keyboard.press('n')
+  await field(d, 'Title').fill('Proofread')
+  await button(d, 'Set time').click()
+  await button(d, 'Create').click()
+  await task.click()
+  const second = d.getByRole('radio', { name: 'Layer 2' })
+  await second.click()
+  await expect(active).toHaveText('1')
+  await button(d, 'Cancel').click()
+  await expect(active).toHaveText('1')
+  await task.click()
+  await expect(d.getByRole('radio', { name: 'Layer 1' })).toBeChecked()
+  await second.click()
+  await button(d, 'Save').click()
+  await expect(active).toHaveText('2')
+  await expect(task).toBeVisible()
+  await page.keyboard.press('Shift+Digit1')
+  await expect(task).toHaveCount(0)
+  await page.keyboard.press('Shift+Digit0')
+  await expect(task).toHaveCount(1)
+  await task.click()
+  await expect(second).toBeChecked()
+})
+
+async function captureMenu(d: Locator, menu: Locator, path: string) {
+  const box = (await d.boundingBox())!
+  const list = (await menu.boundingBox())!
+  const x = Math.min(box.x, list.x) - 8
+  const y = Math.min(box.y, list.y) - 8
+  await d.page().screenshot({
+    path,
+    animations: 'disabled',
+    clip: {
+      x,
+      y,
+      width: Math.max(box.x + box.width, list.x + list.width) - x + 8,
+      height: Math.max(box.y + box.height, list.y + list.height) - y + 8,
+    },
+  })
+}
+
+test.describe('calendar card in Russian', () => {
+  test.use({ locale: 'ru-RU', deviceScaleFactor: 2 })
+  test('the list and column picker preserves the layer and priority on a new card', async ({
+    page,
+  }, info) => {
+    await button(page, 'Пример недели').click()
+    await page.keyboard.press('n')
+    const d = popup(page)
+    await field(d, 'Название').fill('Подготовить слайды')
+    await choose(field(d, 'Приоритет'), '2')
+    const layer = d.getByRole('radio', { name: 'Слой 3' })
+    await layer.click()
+    const list = d.getByRole('combobox', { name: 'Список', exact: true })
+    await list.click()
+    const menu = page.getByRole('listbox', { name: 'Список', exact: true })
+    await menu.getByRole('option', { name: 'Работа', exact: true }).hover()
+    const column = menu.getByRole('option', { name: 'Подготовка', exact: true })
+    await expect(column).toBeVisible()
+    await captureMenu(d, menu, info.outputPath('dropdown-ru.png'))
+    await column.click()
+    await expect(list).toHaveAttribute('title', 'Работа › Подготовка')
+    await expect(layer).toBeChecked()
+    await expect(field(d, 'Приоритет')).toHaveText('Средний')
+    await button(d, 'Отмена').click()
+  })
+
+  test('the short form keeps priority, layer and named actions visible after restart', async ({
+    page,
+  }, info) => {
+    const d = popup(page)
+    const title = 'Обсудить эскизы'
+    await page.keyboard.press('n')
+    await field(d, 'Название').fill(title)
+    await button(d, 'Ко времени').click()
+    await field(d, 'Начало').fill('11:30')
+    await field(d, 'Конец').fill('12:00')
+    await button(d, 'Когда').click()
+    await field(d, 'Заметки').fill('Сравнить два варианта обложки')
+    await d.getByRole('radio', { name: 'Слой 2' }).click()
+    await choose(field(d, 'Приоритет'), '3')
+    await button(d, 'Создать').click()
+    await expect(card(page, title)).toBeVisible()
+    await expect(page.locator('.sr[aria-live]')).toBeEmpty()
+    await page.reload()
+    await card(page, title).click()
+    await expect(field(d, 'Название')).not.toBeFocused()
+    await expect(d.getByRole('radio', { name: 'Слой 2' })).toBeChecked()
+    await expect(field(d, 'Приоритет')).toHaveText('Высокий')
+    await expect(button(d, 'Детали')).toHaveAttribute('aria-expanded', 'false')
+    await d.screenshot({ path: info.outputPath('editor-saved.png') })
+    await inspectChoices(field(d, 'Приоритет'), async (menu) => {
+      await captureMenu(d, menu, info.outputPath('editor-choices.png'))
+    })
+    await page.setViewportSize({ width: 320, height: 480 })
+    await expect(button(d, 'Сохранить')).toBeInViewport({ ratio: 1 })
+    expect(await field(d, 'Дата').evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(
+      1,
+    )
+    await d.screenshot({ path: info.outputPath('editor-saved-narrow.png') })
+  })
 })
 
 test('the description fits its text, shrinks after edits and keeps long notes reachable', async ({

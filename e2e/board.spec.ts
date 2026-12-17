@@ -118,7 +118,7 @@ test('folder views keep sections, collapsible subtrees and preferences separate 
   const d = dialog(p)
   await field(d, 'Title').fill('Survey')
   await choose(field(d, 'List'), { label: 'Briefing' })
-  await button(d, 'Notes, checklist and more').click()
+  await button(d, 'Details').click()
   await button(d, 'Add subtask').click()
   await field(d, 'Subtask title').fill('Call')
   await button(d, 'Create').click()

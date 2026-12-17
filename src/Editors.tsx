@@ -7,9 +7,10 @@ import {
   CalendarDays,
   Square,
   CheckSquare2,
-  ListChecks,
+  ListTodo,
+  ChevronDown,
   ChevronRight,
-  MoreHorizontal,
+  SlidersHorizontal,
   Circle,
   Copy,
   FileText,
@@ -445,74 +446,74 @@ export function TaskEditor({
               </>
             }
             actions={
-              <div className="editor-kind">
-                <div className="kinds" role="group" aria-label={t('Entry type', 'Тип записи')}>
-                  {(['task', 'note', 'event'] as const).map((v, i) => {
-                    const name = [t('Task', 'Задача'), t('Note', 'Заметка'), t('Event', 'Событие')][i]
-                    return (
-                      <button
-                        key={v}
-                        type="button"
-                        aria-label={name}
-                        className={fields.kind === v ? 'on' : ''}
-                        aria-pressed={fields.kind === v}
-                        disabled={v !== 'task' && hasChildren}
-                        title={v !== 'task' && hasChildren ? childrenHint : name}
-                        onClick={() => {
-                          const next = { ...fields, kind: v }
-                          if (v === 'event' && !fields.date)
-                            Object.assign(next, timedFields(next, prefs))
-                          set(next)
-                          ref.current?.focus()
-                        }}
-                      >
-                        {v === 'task' ? (
-                          <CheckSquare2 />
-                        ) : v === 'note' ? (
-                          <FileText />
-                        ) : (
-                          <CalendarDays />
-                        )}
-                      </button>
-                    )
-                  })}
-                </div>
-                <IconButton
+              <>
+                <button
+                  type="button"
                   className="editor-more"
-                  label={
+                  title={
                     more
                       ? t('Fewer details', 'Свернуть подробности')
                       : note
-                        ? t('Tags and layer', 'Теги и слой')
-                        : t('Notes, checklist and more', 'Заметки, чек-лист и другое')
+                        ? t('Tags', 'Теги')
+                        : t('Checklist, tags and more', 'Чек-лист, теги и другое')
                   }
                   aria-expanded={more}
                   onClick={() => setMore(!more)}
                 >
-                  {note ? <MoreHorizontal /> : <ListChecks />}
-                </IconButton>
-                <IconButton label={t('Templates', 'Шаблоны')} onClick={() => setTemplates(true)}>
-                  <Bookmark />
-                </IconButton>
-                {instance && (
-                  <>
-                    <IconButton
-                      className="remove"
-                      label={t('Delete', 'Удалить')}
-                      disabled={stale}
-                      onClick={() => setRemoving(true)}
-                    >
-                      <Trash2 />
-                    </IconButton>
-                    <IconButton
-                      label={t('Duplicate', 'Дублировать')}
-                      onClick={() => leave(() => clone(duplicateTask(result())))}
-                    >
-                      <Copy />
-                    </IconButton>
-                  </>
-                )}
-              </div>
+                  <SlidersHorizontal aria-hidden="true" />
+                  {t('Details', 'Детали')}
+                  <ChevronDown aria-hidden="true" />
+                </button>
+                <div className="editor-kind">
+                  <div className="kinds" role="group" aria-label={t('Entry type', 'Тип записи')}>
+                    {(['task', 'note', 'event'] as const).map((v, i) => {
+                      const name = [t('Task', 'Задача'), t('Note', 'Заметка'), t('Event', 'Событие')][i]
+                      return (
+                        <button
+                          key={v}
+                          type="button"
+                          aria-label={name}
+                          className={fields.kind === v ? 'on' : ''}
+                          aria-pressed={fields.kind === v}
+                          disabled={v !== 'task' && hasChildren}
+                          title={v !== 'task' && hasChildren ? childrenHint : name}
+                          onClick={() => {
+                            const next = { ...fields, kind: v }
+                            if (v === 'event' && !fields.date)
+                              Object.assign(next, timedFields(next, prefs))
+                            set(next)
+                            ref.current?.focus()
+                          }}
+                        >
+                          {v === 'task' ? <ListTodo /> : v === 'note' ? <FileText /> : <CalendarDays />}
+                          {name}
+                        </button>
+                      )
+                    })}
+                  </div>
+                  <IconButton label={t('Templates', 'Шаблоны')} onClick={() => setTemplates(true)}>
+                    <Bookmark />
+                  </IconButton>
+                  {instance && (
+                    <>
+                      <IconButton
+                        className="remove"
+                        label={t('Delete', 'Удалить')}
+                        disabled={stale}
+                        onClick={() => setRemoving(true)}
+                      >
+                        <Trash2 />
+                      </IconButton>
+                      <IconButton
+                        label={t('Duplicate', 'Дублировать')}
+                        onClick={() => leave(() => clone(duplicateTask(result())))}
+                      >
+                        <Copy />
+                      </IconButton>
+                    </>
+                  )}
+                </div>
+              </>
             }
           >
             {' '}
