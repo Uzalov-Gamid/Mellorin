@@ -1,9 +1,9 @@
 import { AppSelect } from './AppSelect'
 import { useMemo, useState } from 'react'
-import { ArrowDown, ArrowUp, ChevronRight, Plus, X } from 'lucide-react'
-import { type Task, type Check, type Snapshot, type Fields, id, type Occurrence } from './model'
+import { ArrowDown, ArrowUp, Plus, X } from 'lucide-react'
+import { type Task, type Check, type Snapshot, type Fields, id } from './model'
 import { parseTags, reordered } from './editorModel'
-import { parentsFor, representative, searchKey } from './lists'
+import { parentsFor, searchKey } from './lists'
 import { IconButton, useText } from './ui'
 
 type Details = {
@@ -15,19 +15,8 @@ type Details = {
   setStep: (s: string) => void
   tags: string
   setTags: (s: string) => void
-  open: (o: Occurrence) => void
 }
-export function EditorDetails({
-  data,
-  fields,
-  patch,
-  task,
-  step,
-  setStep,
-  tags,
-  setTags,
-  open,
-}: Details) {
+export function EditorDetails({ data, fields, patch, task, step, setStep, tags, setTags }: Details) {
   const { t } = useText()
   const [search, filter] = useState('')
   const [showTags, toggleTags] = useState(false)
@@ -230,14 +219,6 @@ export function EditorDetails({
                 </option>
               ))}
             </AppSelect>
-            {parent && (
-              <IconButton
-                label={t('Open parent task', 'Открыть родительскую задачу')}
-                onClick={() => open(representative(parent))}
-              >
-                <ChevronRight />
-              </IconButton>
-            )}
           </div>
         </div>
       )}

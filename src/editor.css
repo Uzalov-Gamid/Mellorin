@@ -158,7 +158,28 @@
 .editor-parent .app-select {
   flex: 1;
 }
-.editor-parent .icon {
+.editor-relation {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  margin-bottom: -4px;
+}
+dialog .editor-sheet .editor-back {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  min-width: 0;
+  gap: 3px;
+  padding-inline: 1px 5px;
+  color: var(--accent);
+}
+.editor-back span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.editor-back svg {
   flex: none;
 }
 .editor-subtasks {

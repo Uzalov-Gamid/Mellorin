@@ -1890,7 +1890,16 @@ function Calendar({
               previewSlot={sheet.slot ? previewSlot : undefined}
               change={edit}
               add={add}
-              clone={(v, sourceDraft) => dialog({ type: 'task', item: { task: v, sourceDraft } })}
+              clone={(v, sourceDraft, changes) =>
+                dialog({
+                  type: 'task',
+                  item: {
+                    task: v,
+                    sourceDraft,
+                    draft: changes ? { step: '', tags: v.tags.join(', '), changes } : undefined,
+                  },
+                })
+              }
               canNotify={native && !demo}
               update={write}
               open={open}

@@ -1,7 +1,7 @@
 import { DateField } from './DateField'
 import { SuggestInput, AppSelect, choiceOpen } from './AppSelect'
 import { TIME_BLOCKS_ENABLED } from './features'
-import { useState, useRef, useMemo, useLayoutEffect, useEffect, type FormEvent } from 'react'
+import { useState, useRef, useMemo, useLayoutEffect, type RefObject, type FormEvent } from 'react'
 import {
   Bookmark,
   CalendarDays,
@@ -45,7 +45,7 @@ import {
   UnsupportedShift,
 } from './model'
 import { type Zone } from './layout'
-import { completion, closed } from './lists'
+import { completion, closed, representative } from './lists'
 import { useText, IconButton, Sheet, MarkSample, TaskTime } from './ui'
 import { EditorSchedule } from './editorSchedule'
 import { ColorPicker } from './ColorPicker'
@@ -55,7 +55,13 @@ import { TemplateLibrary } from './editorTemplates'
 import { EditorDetails } from './editorDetails'
 import { EditorSubtasks } from './editorSubtasks'
 import { useSubtasks, type SubtaskDraft } from './useSubtasks'
-import { type CardChanges, applyCardEdit, needsScope, withCardChanges } from './editorChanges'
+import {
+  type CardChanges,
+  applyCardEdit,
+  needsScope,
+  withCardChanges,
+  copyCardChanges,
+} from './editorChanges'
 import { BulkError } from './toolsBulk'
 import {
   withChecklist,
@@ -121,7 +127,40 @@ export type EditorState = {
   sourceDraft?: string
   draft?: SubtaskDraft & { step: string; tags: string; fields?: Fields; rule?: string }
 }
-export function TaskEditor({
+type EditorProps = Basic & {
+  state: EditorState
+  add: (t: Task, related?: CardChanges) => void
+  change: (edit: Edit, related?: CardChanges) => void
+  clone: (t: Task, sourceDraft?: string, related?: CardChanges) => void
+  canNotify: boolean
+  open: (o: Occurrence) => void
+  update: (s: Snapshot) => void
+  keepDraft: (d: EditorState | null) => void
+  previewSlot?: (slot: DraftSlot) => void
+}
+
+type CardWindow = {
+  title: (value: string) => void
+  handlers: RefObject<{ close: () => void; outside: () => void }>
+}
+
+// Keep one native dialog, its anchor and its focus trap through every level.
+// Only the active form is mounted, so field IDs and keyboard targets stay unique.
+export function TaskEditor(props: EditorProps) {
+  const handlers = useRef({ close: props.close, outside: props.close })
+  const [title, setTitle] = useState('')
+  return (
+    <Sheet
+      title={title}
+      close={() => handlers.current.close()}
+      onOutside={() => handlers.current.outside()}
+    >
+      <TaskForm {...props} host={{ title: setTitle, handlers }} />
+    </Sheet>
+  )
+}
+
+function TaskForm({
   data,
   state,
   close,
@@ -134,16 +173,9 @@ export function TaskEditor({
   keepDraft,
   previewSlot,
   nested,
-}: Basic & {
-  state: EditorState
-  add: (t: Task, related?: CardChanges) => void
-  change: (edit: Edit, related?: CardChanges) => void
-  clone: (t: Task, sourceDraft?: string) => void
-  canNotify: boolean
-  open: (o: Occurrence) => void
-  update: (s: Snapshot) => void
-  keepDraft: (d: EditorState | null) => void
-  previewSlot?: (slot: DraftSlot) => void
+  host,
+}: EditorProps & {
+  host: CardWindow
   nested?: { title: string; done: (next: Snapshot) => void }
 }) {
   const { t } = useText()
@@ -174,6 +206,7 @@ export function TaskEditor({
     setError('')
     set((old) => ({ ...old, ...p }))
   }
+  const [schedule, setSchedule] = useState(false)
   const [more, setMore] = useState(state.expanded ?? !!fields.checks.length)
   const [repeat, setRepeat] = useState(draft?.rule ?? task.rule)
   const [isRemoving, setRemoving] = useState(false)
@@ -191,30 +224,48 @@ export function TaskEditor({
   const focusTitle = !instance && !task.title
   const form = useRef<HTMLFormElement>(null)
   const position = useRef<{ top: number; notes: number; id: string } | null>(null)
-  useEffect(() => {
+  const inParent = !!nested
+  useLayoutEffect(() => {
+    if (child) return
     const saved = position.current
-    if (child || !saved) return
     const content = form.current?.querySelector<HTMLElement>('.dialog-content')
     if (!content) return
-    position.current = null
-    const trigger = content.querySelector<HTMLElement>('[data-child="' + CSS.escape(saved.id) + '"]')
-    ;(trigger || content).focus({ preventScroll: true })
-    content.scrollTop = saved.top
-    if (description.current) description.current.scrollTop = saved.notes
-  }, [child, description])
+    if (saved) {
+      position.current = null
+      const trigger = content.querySelector<HTMLElement>('[data-child="' + CSS.escape(saved.id) + '"]')
+      const target = trigger || content
+      target.focus({ preventScroll: true })
+      content.scrollTop = saved.top
+      if (description.current) description.current.scrollTop = saved.notes
+    } else if (inParent) content.focus({ preventScroll: true })
+  }, [child, description, inParent])
   const list = data.lists.find((l) => l.id === fields.list)
   const stale =
     useMemo(() => !!instance && changedTask(task, data), [instance, task, data]) || subtasks.conflict
+  const parent = useMemo(
+    () => (fields.parent ? subtasks.view.tasks.find((row) => row.id === fields.parent) : undefined),
+    [fields.parent, subtasks.view.tasks],
+  )
   const note = fields.kind === 'note'
   const rule = !fields.date || note ? '' : repeat
   const label = instance ? t('Edit', 'Изменить') : t('New', 'Добавить')
   const suffix =
     fields.kind === 'task' ? t('task', 'задачу') : note ? t('note', 'заметку') : t('event', 'событие')
+  useLayoutEffect(() => {
+    if (child) return
+    host.title(label + ' ' + suffix)
+    host.handlers.current = { close: instance ? outside : requestCancel, outside }
+  })
   const actions = fields.kind === 'task' && !!instance
   const result = () => cleanFields(withChecklist(fields, step, tags))
   function openChild(item: Occurrence) {
     const row = subtasks.view.tasks.find((v) => v.id === item.id)
     if (!row || stale) return
+    const invalid = form.current?.querySelector<HTMLInputElement>('.editor-schedule input:invalid')
+    if (invalid) {
+      invalid.reportValidity()
+      return
+    }
     position.current = {
       top: form.current?.querySelector('.dialog-content')?.scrollTop ?? 0,
       notes: description.current?.scrollTop ?? 0,
@@ -420,7 +471,8 @@ export function TaskEditor({
     const workspace = subtasks.workspace()
     const back = () => showChild(undefined)
     return (
-      <TaskEditor
+      <TaskForm
+        host={host}
         key={child.task.id}
         data={workspace}
         state={child}
@@ -428,8 +480,8 @@ export function TaskEditor({
         close={back}
         add={add}
         change={change}
-        clone={(copy) => {
-          subtasks.stage({ ...workspace, tasks: [...workspace.tasks, copy] })
+        clone={(copy, _key, related) => {
+          subtasks.stage(withCardChanges({ ...workspace, tasks: [...workspace.tasks, copy] }, related))
           back()
         }}
         open={back}
@@ -447,296 +499,309 @@ export function TaskEditor({
   }
   return (
     <>
-      <Sheet title={label + ' ' + suffix} close={instance ? outside : requestCancel} onOutside={outside}>
-        <form
-          className="editor-form editor-sheet"
-          ref={form}
-          onSubmit={submit}
-          onChange={() => setError('')}
-          onKeyDown={(e) => {
-            if (
-              e.key === 'Enter' &&
-              !e.defaultPrevented &&
-              !choiceOpen() &&
-              (e.ctrlKey || e.metaKey) &&
-              !e.shiftKey &&
-              !e.altKey &&
-              !e.nativeEvent.isComposing
-            ) {
-              e.preventDefault()
-              e.stopPropagation()
-              if (!e.repeat) e.currentTarget.requestSubmit()
-            }
+      <form
+        className="editor-form editor-sheet"
+        ref={form}
+        onSubmit={submit}
+        onChange={() => setError('')}
+        onKeyDown={(e) => {
+          if (
+            e.key === 'Enter' &&
+            !e.defaultPrevented &&
+            !choiceOpen() &&
+            (e.ctrlKey || e.metaKey) &&
+            !e.shiftKey &&
+            !e.altKey &&
+            !e.nativeEvent.isComposing
+          ) {
+            e.preventDefault()
+            e.stopPropagation()
+            if (!e.repeat) e.currentTarget.requestSubmit()
+          }
+        }}
+      >
+        <EditorSchedule
+          expanded={schedule}
+          setExpanded={setSchedule}
+          focusContent={!focusTitle}
+          fields={fields}
+          patch={patch}
+          rule={repeat}
+          setRule={(value) => {
+            setError('')
+            setRepeat(value)
           }}
-        >
-          <EditorSchedule
-            focusContent={!focusTitle}
-            fields={fields}
-            patch={patch}
-            rule={repeat}
-            setRule={(value) => {
-              setError('')
-              setRepeat(value)
-            }}
-            basis={prefs.recurrence}
-            canNotify={canNotify}
-            leading={
-              actions && (
-                <IconButton
-                  className="editor-completion"
-                  label={closed(fields) ? t('Reopen', 'Вернуть') : t('Complete', 'Завершить')}
-                  aria-pressed={closed(fields)}
-                  disabled={stale || !fields.title.trim()}
-                  onClick={() => {
-                    if (form.current?.reportValidity())
-                      submit(undefined, closed(fields) ? 'open' : 'done')
-                  }}
-                >
-                  {closed(fields) ? <CheckSquare2 /> : <Square />}
-                </IconButton>
-              )
-            }
-            entry={
-              <>
-                {nested && (
+          basis={prefs.recurrence}
+          canNotify={canNotify}
+          leading={
+            actions && (
+              <IconButton
+                className="editor-completion"
+                label={closed(fields) ? t('Reopen', 'Вернуть') : t('Complete', 'Завершить')}
+                aria-pressed={closed(fields)}
+                disabled={stale || !fields.title.trim()}
+                onClick={() => {
+                  if (form.current?.reportValidity()) submit(undefined, closed(fields) ? 'open' : 'done')
+                }}
+              >
+                {closed(fields) ? <CheckSquare2 /> : <Square />}
+              </IconButton>
+            )
+          }
+          entry={
+            <>
+              {(nested || parent) && (
+                <div className="editor-relation">
                   <button
                     type="button"
                     className="text-button editor-back"
                     aria-label={t('Open parent task', 'Открыть родительскую задачу')}
-                    onClick={() => form.current?.requestSubmit()}
+                    title={nested?.title ?? parent?.title}
+                    onClick={() => {
+                      if (nested) form.current?.requestSubmit()
+                      else if (parent) leave(() => open(representative(parent)))
+                    }}
                   >
                     <ChevronLeft aria-hidden="true" />
-                    <span>{nested.title}</span>
+                    <span>{nested?.title ?? parent?.title}</span>
                   </button>
-                )}
-                {instance && draft && !stale && (
-                  <p className="hint" role="status">
-                    {t(
-                      'Unsaved draft restored. Cancel to discard it.',
-                      'Открыт черновик. «Отмена» сбросит изменения.',
-                    )}
-                  </p>
-                )}
-                <input
-                  ref={ref}
-                  required
-                  data-focus={focusTitle ? '' : undefined}
-                  aria-label={t('Title', 'Название')}
-                  className="title-input"
-                  maxLength={500}
-                  placeholder={
-                    fields.kind === 'task'
-                      ? t('What needs doing?', 'Что нужно сделать?')
-                      : note
-                        ? t('Note title', 'Название заметки')
-                        : t('Event name', 'Название события')
-                  }
-                  value={fields.title}
-                  onChange={(e) => patch({ title: e.target.value })}
-                  onKeyDown={(e) => {
-                    if (
-                      e.key === 'Enter' &&
-                      !e.nativeEvent.isComposing &&
-                      !e.ctrlKey &&
-                      !e.metaKey &&
-                      !e.shiftKey &&
-                      !e.altKey
-                    ) {
-                      e.preventDefault()
-                      if (!e.repeat) form.current?.requestSubmit()
-                    }
-                  }}
-                />
-                <textarea
-                  ref={description}
-                  className="editor-description"
-                  value={fields.notes}
-                  maxLength={100000}
-                  rows={1}
-                  aria-label={note ? t('Note text', 'Текст заметки') : t('Notes', 'Заметки')}
-                  placeholder={note ? t('Note text', 'Текст заметки') : t('Description', 'Описание')}
-                  onChange={(e) => patch({ notes: e.target.value })}
-                />
-                {fields.kind === 'task' && (
-                  <EditorSubtasks
-                    items={subtasks.items}
-                    pending={pending}
-                    setPending={subtasks.setPending}
-                    accept={subtasks.accept}
-                    toggle={subtasks.toggle}
-                    open={openChild}
-                    disabled={stale}
-                  />
-                )}
-              </>
-            }
-            actions={
-              <>
-                <button
-                  type="button"
-                  className="editor-more"
-                  title={
-                    more
-                      ? t('Fewer details', 'Свернуть подробности')
-                      : note
-                        ? t('Tags', 'Теги')
-                        : t('Checklist, tags and more', 'Чек-лист, теги и другое')
-                  }
-                  aria-expanded={more}
-                  onClick={() => setMore(!more)}
-                >
-                  <SlidersHorizontal aria-hidden="true" />
-                  {t('Details', 'Детали')}
-                  <ChevronDown aria-hidden="true" />
-                </button>
-                <div className="editor-kind">
-                  <div className="kinds" role="group" aria-label={t('Entry type', 'Тип записи')}>
-                    {(['task', 'note', 'event'] as const).map((v, i) => {
-                      const name = [t('Task', 'Задача'), t('Note', 'Заметка'), t('Event', 'Событие')][i]
-                      return (
-                        <button
-                          key={v}
-                          type="button"
-                          aria-label={name}
-                          className={fields.kind === v ? 'on' : ''}
-                          aria-pressed={fields.kind === v}
-                          disabled={v !== 'task' && hasChildren}
-                          title={v !== 'task' && hasChildren ? childrenHint : name}
-                          onClick={() => {
-                            const next = { ...fields, kind: v }
-                            if (v === 'event' && !fields.date)
-                              Object.assign(next, timedFields(next, prefs))
-                            set(next)
-                            ref.current?.focus()
-                          }}
-                        >
-                          {v === 'task' ? <ListTodo /> : v === 'note' ? <FileText /> : <CalendarDays />}
-                          {name}
-                        </button>
-                      )
-                    })}
-                  </div>
-                  <IconButton label={t('Templates', 'Шаблоны')} onClick={() => setTemplates(true)}>
-                    <Bookmark />
-                  </IconButton>
-                  {instance && (
-                    <>
-                      <IconButton
-                        className="remove"
-                        label={t('Delete', 'Удалить')}
-                        disabled={stale}
-                        onClick={() => setRemoving(true)}
-                      >
-                        <Trash2 />
-                      </IconButton>
-                      <IconButton
-                        label={t('Duplicate', 'Дублировать')}
-                        onClick={() => leave(() => clone(duplicateTask(result())))}
-                      >
-                        <Copy />
-                      </IconButton>
-                    </>
-                  )}
                 </div>
-              </>
-            }
-          >
-            {' '}
-            {more && (
-              <EditorDetails
-                data={subtasks.view}
-                fields={fields}
-                patch={patch}
-                task={task}
-                tags={tags}
-                setTags={setTags}
-                step={step}
-                setStep={setStep}
-                open={(o) => leave(() => open(o))}
-              />
-            )}
-            {actions && more && (
-              <label className="field-pair">
-                <span>{t('Status', 'Статус')}</span>
-                <AppSelect
-                  aria-label={t('Status', 'Статус')}
-                  value={fields.done ? 'done' : fields.abandoned ? 'abandoned' : 'open'}
-                  onValueChange={(next) =>
-                    patch(completion({ ...instance, ...fields }, next as 'done' | 'open' | 'abandoned'))
+              )}
+              {instance && draft && !stale && (
+                <p className="hint" role="status">
+                  {t(
+                    'Unsaved draft restored. Cancel to discard it.',
+                    'Открыт черновик. «Отмена» сбросит изменения.',
+                  )}
+                </p>
+              )}
+              <input
+                ref={ref}
+                required
+                data-focus={focusTitle ? '' : undefined}
+                aria-label={t('Title', 'Название')}
+                className="title-input"
+                maxLength={500}
+                placeholder={
+                  fields.kind === 'task'
+                    ? t('What needs doing?', 'Что нужно сделать?')
+                    : note
+                      ? t('Note title', 'Название заметки')
+                      : t('Event name', 'Название события')
+                }
+                value={fields.title}
+                onChange={(e) => patch({ title: e.target.value })}
+                onKeyDown={(e) => {
+                  if (
+                    e.key === 'Enter' &&
+                    !e.nativeEvent.isComposing &&
+                    !e.ctrlKey &&
+                    !e.metaKey &&
+                    !e.shiftKey &&
+                    !e.altKey
+                  ) {
+                    e.preventDefault()
+                    if (!e.repeat) form.current?.requestSubmit()
                   }
-                >
-                  <option value="open">{t('Open', 'Открыта')}</option>
-                  <option value="done">{t('Completed', 'Выполнена')}</option>
-                  <option value="abandoned">{t('Won’t do', 'Не буду делать')}</option>
-                </AppSelect>
-              </label>
-            )}
-          </EditorSchedule>
-          {stale && (
-            <p role="alert" className="warning editor-message">
-              {t(
-                'This entry changed in another window. Save your draft as a separate entry.',
-                'Запись изменилась в другом окне. Черновик можно сохранить отдельно.',
-              )}{' '}
+                }}
+              />
+              <textarea
+                ref={description}
+                className="editor-description"
+                value={fields.notes}
+                maxLength={100000}
+                rows={1}
+                aria-label={note ? t('Note text', 'Текст заметки') : t('Notes', 'Заметки')}
+                placeholder={note ? t('Note text', 'Текст заметки') : t('Description', 'Описание')}
+                onChange={(e) => patch({ notes: e.target.value })}
+              />
+              {fields.kind === 'task' && (
+                <EditorSubtasks
+                  items={subtasks.items}
+                  pending={pending}
+                  setPending={subtasks.setPending}
+                  accept={subtasks.accept}
+                  toggle={subtasks.toggle}
+                  open={openChild}
+                  disabled={stale}
+                />
+              )}
+            </>
+          }
+          actions={
+            <>
               <button
                 type="button"
-                className="text-button"
-                onClick={() => {
-                  const draft = result()
-                  const copy = duplicateTask(draft)
-                  copy.checks = copy.checks.map((item, i) => ({ ...item, done: draft.checks[i].done }))
-                  if (!validLocation(copy, data)) {
-                    copy.parent = undefined
-                    if (!list?.sections?.some((s) => s.id === copy.section)) copy.section = undefined
-                  }
-                  clone({ ...copy, rule }, instance?.key)
-                }}
+                className="editor-more"
+                title={
+                  more
+                    ? t('Fewer details', 'Свернуть подробности')
+                    : note
+                      ? t('Tags', 'Теги')
+                      : t('Checklist, tags and more', 'Чек-лист, теги и другое')
+                }
+                aria-expanded={more}
+                onClick={() => setMore(!more)}
               >
-                {t('Save as copy', 'Сохранить как копию')}
+                <SlidersHorizontal aria-hidden="true" />
+                {t('Details', 'Детали')}
+                <ChevronDown aria-hidden="true" />
               </button>
-            </p>
-          )}
-          {error && (
-            <p role="alert" className="error editor-message">
-              {error}
-            </p>
-          )}
-          {nested && (
-            <p className="hint editor-message">
-              {t(
-                'Changes will be saved with the main task.',
-                'Изменения сохранятся вместе с основной задачей.',
-              )}
-            </p>
-          )}
-          <footer>
-            <ColorPicker
-              label={
-                note
-                  ? t('Note color', 'Цвет заметки')
-                  : fields.kind === 'event'
-                    ? t('Event color', 'Цвет события')
-                    : t('Task color', 'Цвет задачи')
-              }
-              fallback={listColor(list)}
-              value={fields.color}
-              change={(color) => patch({ color })}
+              <div className="editor-kind">
+                <div className="kinds" role="group" aria-label={t('Entry type', 'Тип записи')}>
+                  {(['task', 'note', 'event'] as const).map((v, i) => {
+                    const name = [t('Task', 'Задача'), t('Note', 'Заметка'), t('Event', 'Событие')][i]
+                    return (
+                      <button
+                        key={v}
+                        type="button"
+                        aria-label={name}
+                        className={fields.kind === v ? 'on' : ''}
+                        aria-pressed={fields.kind === v}
+                        disabled={v !== 'task' && hasChildren}
+                        title={v !== 'task' && hasChildren ? childrenHint : name}
+                        onClick={() => {
+                          const next = { ...fields, kind: v }
+                          if (v === 'event' && !fields.date)
+                            Object.assign(next, timedFields(next, prefs))
+                          set(next)
+                          ref.current?.focus()
+                        }}
+                      >
+                        {v === 'task' ? <ListTodo /> : v === 'note' ? <FileText /> : <CalendarDays />}
+                        {name}
+                      </button>
+                    )
+                  })}
+                </div>
+                <IconButton label={t('Templates', 'Шаблоны')} onClick={() => setTemplates(true)}>
+                  <Bookmark />
+                </IconButton>
+                {instance && (
+                  <>
+                    <IconButton
+                      className="remove"
+                      label={t('Delete', 'Удалить')}
+                      disabled={stale}
+                      onClick={() => setRemoving(true)}
+                    >
+                      <Trash2 />
+                    </IconButton>
+                    <IconButton
+                      label={t('Duplicate', 'Дублировать')}
+                      onClick={() => leave(() => clone(duplicateTask(result())))}
+                    >
+                      <Copy />
+                    </IconButton>
+                  </>
+                )}
+              </div>
+            </>
+          }
+        >
+          {' '}
+          {more && (
+            <EditorDetails
+              data={subtasks.view}
+              fields={fields}
+              patch={patch}
+              task={task}
+              tags={tags}
+              setTags={setTags}
+              step={step}
+              setStep={setStep}
             />
-            <TaskLocation lists={data.lists} original={instance?.list} fields={fields} patch={patch} />
-            <button type="button" tabIndex={0} className="plain editor-cancel" onClick={requestCancel}>
-              {t('Cancel', 'Отмена')}
-            </button>
+          )}
+          {actions && more && (
+            <label className="field-pair">
+              <span>{t('Status', 'Статус')}</span>
+              <AppSelect
+                aria-label={t('Status', 'Статус')}
+                value={fields.done ? 'done' : fields.abandoned ? 'abandoned' : 'open'}
+                onValueChange={(next) =>
+                  patch(completion({ ...instance, ...fields }, next as 'done' | 'open' | 'abandoned'))
+                }
+              >
+                <option value="open">{t('Open', 'Открыта')}</option>
+                <option value="done">{t('Completed', 'Выполнена')}</option>
+                <option value="abandoned">{t('Won’t do', 'Не буду делать')}</option>
+              </AppSelect>
+            </label>
+          )}
+        </EditorSchedule>
+        {stale && (
+          <p role="alert" className="warning editor-message">
+            {subtasks.conflict
+              ? t(
+                  'A subtask changed in another window. Keep this draft and its edits as new entries.',
+                  'Подзадача изменилась в другом окне. Черновик и правки можно сохранить отдельными копиями.',
+                )
+              : t(
+                  'This entry changed in another window. Save your draft as a separate entry.',
+                  'Запись изменилась в другом окне. Черновик можно сохранить отдельно.',
+                )}{' '}
             <button
-              type="submit"
-              tabIndex={0}
-              className="primary"
-              disabled={stale || !fields.title.trim()}
+              type="button"
+              className="text-button"
+              onClick={() => {
+                const draft = result()
+                const copy = duplicateTask(draft)
+                copy.checks = copy.checks.map((item, i) => ({ ...item, done: draft.checks[i].done }))
+                if (!validLocation(copy, data)) {
+                  copy.parent = undefined
+                  if (!list?.sections?.some((s) => s.id === copy.section)) copy.section = undefined
+                }
+                clone(
+                  { ...copy, rule },
+                  instance?.key,
+                  copyCardChanges(subtasks.view, task.id, copy, changes, pending),
+                )
+              }}
             >
-              {nested ? t('Done', 'Готово') : instance ? t('Save', 'Сохранить') : t('Create', 'Создать')}
+              {t('Save as copy', 'Сохранить как копию')}
             </button>
-          </footer>
-        </form>
-      </Sheet>
+          </p>
+        )}
+        {error && (
+          <p role="alert" className="error editor-message">
+            {error}
+          </p>
+        )}
+        {nested && (
+          <p className="hint editor-message">
+            {t(
+              'Changes will be saved with the main task.',
+              'Изменения сохранятся вместе с основной задачей.',
+            )}
+          </p>
+        )}
+        <footer>
+          <ColorPicker
+            label={
+              note
+                ? t('Note color', 'Цвет заметки')
+                : fields.kind === 'event'
+                  ? t('Event color', 'Цвет события')
+                  : t('Task color', 'Цвет задачи')
+            }
+            fallback={listColor(list)}
+            value={fields.color}
+            change={(color) => patch({ color })}
+          />
+          <TaskLocation lists={data.lists} original={instance?.list} fields={fields} patch={patch} />
+          <button type="button" tabIndex={0} className="plain editor-cancel" onClick={requestCancel}>
+            {t('Cancel', 'Отмена')}
+          </button>
+          <button
+            type="submit"
+            tabIndex={0}
+            className="primary"
+            disabled={stale || !fields.title.trim()}
+          >
+            {nested ? t('Done', 'Готово') : instance ? t('Save', 'Сохранить') : t('Create', 'Создать')}
+          </button>
+        </footer>
+      </form>
       {scope && (
         <ScopeEditor
           edit={scope.edit}

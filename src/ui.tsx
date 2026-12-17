@@ -143,6 +143,8 @@ export function Sheet({
       className={wide ? 'wide' : small ? 'small' : ''}
       aria-label={title}
       onCancel={(e) => {
+        // React propagates cancel from a nested dialog to its containing sheet.
+        if (e.target !== e.currentTarget) return
         e.preventDefault()
         close()
       }}

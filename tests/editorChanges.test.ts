@@ -7,6 +7,7 @@ import {
   applyCardEdit,
   cardChanges,
   cardConflict,
+  copyCardChanges,
   cardReminder,
   needsScope,
   withCardChanges,
@@ -64,6 +65,33 @@ describe('changes within one task card', () => {
     const undo = replay(after, { before: data, after })
     expect(undo.tasks).toEqual(data.tasks)
     expect(replay(undo, { before: data, after }, true).tasks).toEqual(after.tasks)
+  })
+
+  it('recovers a deleted remote draft with new IDs and a path to the parent, without restoring a deletion', () => {
+    const { parent, cover, data } = setup()
+    const [leaf] = childTasks(cover, ['Scale'])
+    const [toDelete] = childTasks(parent, ['Crop'])
+    const base = { ...data, tasks: [...data.tasks, leaf, toDelete] }
+    const local = applyCardEdit(base, { occ: occurrence(toDelete), patch: null })
+    const edit = applyCardEdit(local, { occ: occurrence(leaf), patch: { notes: 'Choose resolution' } })
+    const changes = cardChanges(base, edit, parent.id)
+    const current = { ...base, tasks: base.tasks.filter((task) => task.id !== leaf.id) }
+    expect(cardConflict(current, changes)).toBe(true)
+    const view = withCardChanges(current, changes)
+    const again = cardChanges(current, view, parent.id, changes)
+    expect(cardConflict(current, again)).toBe(true)
+    const copy = newTask(parent.list, day, 650, 'Local')
+    const copies = copyCardChanges(view, parent.id, copy, again, 'Send')
+    expect(copies?.trash).toHaveLength(0)
+    expect(copies?.rows.size).toBe(3)
+    const recovered = withCardChanges({ ...current, tasks: [...current.tasks, copy] }, copies)
+    expect(recovered.tasks).toContain(toDelete)
+    const ancestor = recovered.tasks.find((t) => t.title === 'Cover' && t.parent === copy.id)!
+    expect(ancestor.id).not.toEqual(cover.id)
+    const row = recovered.tasks.find((t) => t.title === 'Scale')!
+    expect(row).toMatchObject({ notes: 'Choose resolution', parent: ancestor.id })
+    expect(row.id).not.toEqual(leaf.id)
+    expect(recovered.tasks.find((t) => t.title === 'Send')?.parent).toBe(copy.id)
   })
 
   it('keeps new rows out of Trash and stages a saved deletion with its restore data', () => {

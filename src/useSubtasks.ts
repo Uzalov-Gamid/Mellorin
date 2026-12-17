@@ -41,7 +41,7 @@ export function useSubtasks(
     return { ...view, tasks: [...view.tasks, owner] }
   }
   function stage(next: Snapshot) {
-    if (!conflict) setChanges(cardChanges(data, next, task.id))
+    setChanges(cardChanges(data, next, task.id, changes))
   }
   function append() {
     if (!pending?.trim()) return changes

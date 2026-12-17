@@ -361,6 +361,8 @@ function Alert({ fields, patch, canNotify }: { fields: Fields; patch: Change; ca
 }
 
 export function EditorSchedule({
+  expanded,
+  setExpanded,
   focusContent,
   fields,
   patch,
@@ -373,6 +375,8 @@ export function EditorSchedule({
   actions,
   children,
 }: {
+  expanded: boolean
+  setExpanded: (value: boolean) => void
   focusContent: boolean
   leading: ReactNode
   entry: ReactNode
@@ -386,7 +390,6 @@ export function EditorSchedule({
   canNotify: boolean
 }) {
   const { t, when, prefs, time } = useText()
-  const [expanded, setExpanded] = useState(false)
   const panel = useRef<HTMLDivElement>(null)
   const toggle = useRef<HTMLButtonElement>(null)
   const [picker, setPicker] = useState<Picker | null>(null)

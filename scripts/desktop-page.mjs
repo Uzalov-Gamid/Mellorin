@@ -67,6 +67,28 @@ async function checkSubtasks(saved) {
   }
   const row = await select('dialog[open] .editor-subtasks .editor-child')
   if (row.getAttribute('aria-label') !== child) throw new Error('Wrong subtask on the parent card')
+  const dialog = row.closest('dialog')
+  const parent = dialog.querySelector('.title-input').value
+  const parentNotes = dialog.querySelector('.editor-description').value
+  row.click()
+  await waitFor(() => dialog.querySelector('.title-input')?.value === child, 'child in same dialog')
+  if (!dialog.open || document.activeElement !== dialog.querySelector('.dialog-content'))
+    throw new Error('Opening child moved keyboard focus into a field')
+  const description = dialog.querySelector('.editor-description')
+  const content = 'Choose a cover for the printed copy'
+  if (description.value !== (saved ? content : '')) throw new Error('Subtask notes lost')
+  const level = dialog.querySelector('.editor-layers :checked')
+  if (level.value !== (saved ? '3' : '2')) throw new Error('Unexpected subtask layer')
+  if (!saved) {
+    input(description, content)
+    const next = dialog.querySelector('.editor-layers input[value="3"]')
+    next.click()
+    await waitFor(() => next.checked, 'selected subtask layer')
+  }
+  dialog.querySelector(saved ? '.editor-back' : 'button[type=submit].primary').click()
+  await waitFor(() => dialog.querySelector('.title-input')?.value === parent, 'return to parent draft')
+  if (!dialog.open || dialog.querySelector('.editor-description')?.value !== parentNotes)
+    throw new Error('Parent draft lost')
 }
 
 // Exercise the actual embedded WebView with deterministic two-finger wheel

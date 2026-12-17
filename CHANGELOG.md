@@ -5,6 +5,7 @@
 - Open saved entries without selecting their titles. A blank new task still accepts the first keystroke. Descriptions grow and shrink with the text, with scrolling for long notes.
 - Pick priority from a single labeled flag and select layer 1, 2 or 3 directly in the editor. Repeat, Reminder, Details and entry types now have visible labels.
 - Add subtasks below the description on both new and saved tasks. Enter starts another line. Change each task’s completion independently and save the group in one undoable step.
+- Open a subtask in the same card and return to the parent’s draft, keyboard focus and scroll position. A conflicting edit from another window can be kept as a separate copy.
 
 ### 1.0.0-alpha.20
 
