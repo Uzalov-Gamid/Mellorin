@@ -657,7 +657,7 @@ export function EditorSchedule({
           </div>
         )}
       </div>
-      {/* Keep the first Tab on the title without making a saved entry editable on open. */}
+      {/* Start on a neutral surface. A child shows its parent link before the title. */}
       <div
         className="dialog-content"
         tabIndex={focusContent ? -1 : undefined}

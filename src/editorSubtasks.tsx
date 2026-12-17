@@ -68,7 +68,11 @@ export function TaskSearch({
           dismiss={dismiss}
         />
         {!parentChoice && (
-          <IconButton label={t('Close task search', 'Закрыть поиск задач')} onClick={dismiss}>
+          <IconButton
+            tabIndex={0}
+            label={t('Close task search', 'Закрыть поиск задач')}
+            onClick={dismiss}
+          >
             <X />
           </IconButton>
         )}
@@ -170,6 +174,7 @@ export function EditorSubtasks({
             <label>
               <input
                 type="checkbox"
+                tabIndex={0}
                 aria-label={
                   (done ? t('Reopen', 'Вернуть') : t('Complete', 'Завершить')) + ' ' + item.title
                 }
@@ -180,6 +185,7 @@ export function EditorSubtasks({
             </label>
             <button
               type="button"
+              tabIndex={0}
               className="editor-child"
               aria-label={item.title}
               data-child={item.id}
@@ -218,6 +224,7 @@ export function EditorSubtasks({
             }}
           />
           <IconButton
+            tabIndex={0}
             label={t('Add and continue', 'Добавить и продолжить')}
             disabled={disabled || !pending.trim()}
             onClick={next}
@@ -225,6 +232,7 @@ export function EditorSubtasks({
             <CornerDownLeft />
           </IconButton>
           <IconButton
+            tabIndex={0}
             label={t('Cancel subtask input', 'Отменить ввод подзадачи')}
             onClick={() => setPending()}
           >
@@ -235,6 +243,7 @@ export function EditorSubtasks({
         <div className="editor-child-actions">
           <button
             type="button"
+            tabIndex={0}
             ref={add}
             className="text-button editor-add-child"
             disabled={disabled}
@@ -246,6 +255,7 @@ export function EditorSubtasks({
           </button>
           <button
             type="button"
+            tabIndex={0}
             ref={fromList}
             className="text-button editor-attach"
             disabled={disabled}

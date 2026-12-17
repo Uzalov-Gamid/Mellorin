@@ -284,6 +284,7 @@ function ParentSearch({
     <button
       id="parent-task"
       type="button"
+      tabIndex={0}
       className="app-select"
       role="combobox"
       aria-expanded={false}

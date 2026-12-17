@@ -589,6 +589,7 @@ function TaskForm({
                   {nested || parent ? (
                     <button
                       type="button"
+                      tabIndex={0}
                       className="text-button editor-back"
                       aria-label={t('Open parent task', 'Открыть родительскую задачу')}
                       title={nested?.title ?? parent?.title}
@@ -603,9 +604,10 @@ function TaskForm({
                   ) : (
                     <span className="hint">{t('Independent task', 'Самостоятельная задача')}</span>
                   )}
-                  {parent && fields.kind === 'task' && (
+                  {parent && fields.kind === 'task' ? (
                     <button
                       type="button"
+                      tabIndex={0}
                       className="text-button editor-detach"
                       disabled={stale}
                       title={t(
@@ -620,20 +622,22 @@ function TaskForm({
                       <Unlink aria-hidden="true" />
                       {t('Detach', 'Отделить')}
                     </button>
-                  )}
-                  {restore && (
-                    <button
-                      type="button"
-                      className="text-button editor-detach"
-                      disabled={stale}
-                      onClick={() => {
-                        patch({ parent: restore.id })
-                        setUnlinked(undefined)
-                      }}
-                    >
-                      <Link2 aria-hidden="true" />
-                      {t('Restore link', 'Вернуть связь')}
-                    </button>
+                  ) : (
+                    restore && (
+                      <button
+                        type="button"
+                        tabIndex={0}
+                        className="text-button editor-detach"
+                        disabled={stale}
+                        onClick={() => {
+                          patch({ parent: restore.id })
+                          setUnlinked(undefined)
+                        }}
+                      >
+                        <Link2 aria-hidden="true" />
+                        {t('Restore link', 'Вернуть связь')}
+                      </button>
+                    )
                   )}
                 </div>
               )}
@@ -712,6 +716,7 @@ function TaskForm({
                   </span>
                   <button
                     type="button"
+                    tabIndex={0}
                     className="text-button"
                     disabled={stale}
                     onClick={() => {
@@ -729,6 +734,7 @@ function TaskForm({
             <>
               <button
                 type="button"
+                tabIndex={0}
                 className="editor-more"
                 title={
                   more
@@ -752,6 +758,7 @@ function TaskForm({
                       <button
                         key={v}
                         type="button"
+                        tabIndex={0}
                         aria-label={name}
                         className={fields.kind === v ? 'on' : ''}
                         aria-pressed={fields.kind === v}
@@ -771,12 +778,17 @@ function TaskForm({
                     )
                   })}
                 </div>
-                <IconButton label={t('Templates', 'Шаблоны')} onClick={() => setTemplates(true)}>
+                <IconButton
+                  tabIndex={0}
+                  label={t('Templates', 'Шаблоны')}
+                  onClick={() => setTemplates(true)}
+                >
                   <Bookmark />
                 </IconButton>
                 {instance && (
                   <>
                     <IconButton
+                      tabIndex={0}
                       className="remove"
                       label={t('Delete', 'Удалить')}
                       disabled={stale}
@@ -785,6 +797,7 @@ function TaskForm({
                       <Trash2 />
                     </IconButton>
                     <IconButton
+                      tabIndex={0}
                       label={t('Duplicate', 'Дублировать')}
                       onClick={() => leave(() => clone(duplicateTask(result())))}
                     >
@@ -839,6 +852,7 @@ function TaskForm({
                 )}{' '}
             <button
               type="button"
+              tabIndex={0}
               className="text-button"
               onClick={() => {
                 const draft = result()
@@ -935,10 +949,16 @@ function TaskForm({
             </p>
           </div>
           <footer>
-            <button type="button" data-focus className="plain" onClick={() => setDiscard(false)}>
+            <button
+              type="button"
+              tabIndex={0}
+              data-focus
+              className="plain"
+              onClick={() => setDiscard(false)}
+            >
               {t('Keep editing', 'Продолжить правку')}
             </button>
-            <button type="button" className="danger" onClick={cancel}>
+            <button type="button" tabIndex={0} className="danger" onClick={cancel}>
               {t('Discard', 'Не сохранять')}
             </button>
           </footer>
@@ -981,11 +1001,12 @@ function TaskForm({
             )}
           </div>
           <footer>
-            <button type="button" className="plain" onClick={() => setRemoving(false)}>
+            <button type="button" tabIndex={0} className="plain" onClick={() => setRemoving(false)}>
               {t('Keep', 'Оставить')}
             </button>
             <button
               type="button"
+              tabIndex={0}
               className="danger"
               disabled={stale || unsavedChildren}
               onClick={() => saveEdit({ occ: instance, patch: null })}
