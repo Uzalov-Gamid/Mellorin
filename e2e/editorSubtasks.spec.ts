@@ -357,3 +357,208 @@ test('a concurrent child edit cannot be overwritten by navigation or saving a pa
   expect(stored.find((t) => t.title === 'Share slides')?.parent).toBe(copy.id)
   expect(stored.find((t) => t.title === 'Send')?.parent).toBe(original.parent)
 })
+
+async function seed(page: Page, ru = false) {
+  await page.evaluate(
+    async ({ storage, model, ru, today }) => {
+      const { load, save, native } = await import(storage)
+      if (native) throw new Error('Browser fixtures only')
+      const { newTask } = await import(model)
+      const store = await load(ru)
+      const parent = {
+        ...newTask('work', today, 690, ru ? 'Подготовить презентацию' : 'Presentation', 2),
+        notes: ru ? 'Собрать финальную версию к встрече.' : 'Prepare the final version.',
+        priority: 3,
+      }
+      const cover = {
+        ...newTask('work', today, 705, ru ? 'Выбрать обложку' : 'Choose cover', 3),
+        duration: 15,
+        priority: 2,
+        notes: ru ? 'Сравнить светлый и тёмный варианты.' : 'Compare both designs.',
+        tags: ['design'],
+        checks: [{ id: 'review', title: ru ? 'Проверить поля' : 'Check margins', done: false }],
+        reminder: true,
+        remindBefore: 10,
+        parent: ru ? parent.id : undefined,
+      }
+      const contrast = {
+        ...newTask('work', null, null, ru ? 'Проверить контраст' : 'Contrast'),
+        parent: cover.id,
+      }
+      const tasks = [
+        parent,
+        {
+          ...newTask('work', null, null, ru ? 'Собрать материалы' : 'Materials'),
+          parent: parent.id,
+          done: true,
+        },
+        cover,
+        contrast,
+        {
+          ...newTask('work', today, 730, ru ? 'Проверить слайды' : 'Slides'),
+          parent: parent.id,
+          duration: 15,
+        },
+        newTask('work', today, 750, ru ? 'Отправить макет' : 'Share copy', 2),
+        newTask('work', null, null, ru ? 'Продумать выступление' : 'Rehearse'),
+        newTask('study', null, null, 'Other list'),
+        newTask('work', null, null, 'A note', 1, 'note'),
+        newTask('work', today, 965, 'An event', 1, 'event'),
+      ]
+      await save(store, { ...store.data, tasks })
+    },
+    { storage: '/src/storage.ts', model: '/src/model.ts', ru, today },
+  )
+  await page.reload()
+  await expect(card(page, ru ? 'Подготовить презентацию' : 'Presentation')).toBeVisible()
+}
+
+test('attach from the same list, reverse the pending detach and preserve a complete branch across reload and undo', async ({
+  page,
+}) => {
+  await seed(page)
+  const rows = await tasks(page)
+  const main = rows.find((t) => t.title === 'Presentation')!
+  const child = rows.find((t) => t.title === 'Choose cover')!
+  const nested = rows.find((t) => t.title === 'Contrast')!
+  const d = dialog(page)
+  await card(page).click()
+  await button(d, 'Link existing task').click()
+  const search = field(d, 'Find a task in this list').and(d.getByRole('combobox'))
+  await expect(search).toBeFocused()
+  const menu = page.getByRole('listbox')
+  await expect(menu).toBeVisible()
+  await expect(menu).not.toContainText(/Presentation|Materials|Slides|Other list|A note|An event/)
+  await search.fill('absent')
+  await expect(d.getByRole('status')).toContainText('No matching tasks')
+  await search.press('Enter')
+  await expect(field(d, 'Title')).toHaveValue('Presentation')
+  await search.fill('CoVer')
+  await search.press('ArrowDown')
+  await search.press('Enter')
+  await expect(button(d, 'Choose cover')).toBeFocused()
+  expect((await tasks(page)).find((t) => t.id === child.id)?.parent).toBeUndefined()
+  await button(d, 'Save').click()
+  await expect.poll(async () => (await tasks(page)).find((t) => t.id === child.id)?.parent).toBe(main.id)
+  await page.reload()
+  await card(page).click()
+  await button(d, 'Choose cover').click()
+  await expect(button(d, 'Contrast')).toBeVisible()
+  await button(d, 'Link existing task').click()
+  await expect(menu).toBeVisible()
+  for (const id of [child.id, main.id, nested.id])
+    await expect(menu.locator('[data-value="' + id + '"]')).toHaveCount(0)
+  await search.press('Escape')
+  await expect(button(d, 'Link existing task')).toBeFocused()
+  await button(d, 'Detach').click()
+  await button(d, 'Restore link').click()
+  await button(d, 'Detach').click()
+  await button(d, 'Done').click()
+  await expect(button(d, 'Choose cover')).toHaveCount(0)
+  await button(d, 'Restore link').click()
+  await button(d, 'Choose cover').click()
+  await button(d, 'Detach').click()
+  await button(d, 'Done').click()
+  await button(d, 'Cancel').click()
+  await button(d, 'Discard').click()
+  expect((await tasks(page)).find((t) => t.id === child.id)?.parent).toBe(main.id)
+  await card(page, 'Choose cover').click()
+  await expect(button(d, 'Open parent task')).toHaveText('Presentation')
+  await button(d, 'Detach').click()
+  await button(d, 'Save').click()
+  await expect
+    .poll(async () => (await tasks(page)).find((t) => t.id === child.id)?.parent)
+    .toBeUndefined()
+  await page.keyboard.press('ControlOrMeta+z')
+  await expect.poll(async () => (await tasks(page)).find((t) => t.id === child.id)?.parent).toBe(main.id)
+  await page.keyboard.press('ControlOrMeta+Shift+z')
+  await expect
+    .poll(async () => (await tasks(page)).find((t) => t.id === child.id)?.parent)
+    .toBeUndefined()
+  await page.reload()
+  const after = await tasks(page)
+  expect(after.length).toBe(rows.length)
+  const { modified, ...rest } = child
+  expect(after.find((t) => t.id === child.id)).toMatchObject(rest)
+  expect(after.find((t) => t.id === nested.id)).toEqual(nested)
+  await card(page, 'Choose cover').click()
+  await expect(button(d, 'Open parent task')).toHaveCount(0)
+  await expect(button(d, 'Contrast')).toBeVisible()
+})
+
+test('linking and detaching also works before the parent first exists', async ({ page }) => {
+  await seed(page)
+  const d = await draft(page)
+  await field(d, 'Title').fill('Review')
+  await choose(field(d, 'List'), 'work')
+  await button(d, 'Link existing task').click()
+  await page.getByRole('option', { name: /^Choose cover ·/ }).click()
+  await button(d, 'Choose cover').click()
+  await expect(button(d, 'Open parent task')).toHaveText('Review')
+  await button(d, 'Done').click()
+  await quick(d, 'New independent task')
+  await button(d, 'New independent task').click()
+  await field(d, 'Notes').fill('Keep me')
+  await button(d, 'Detach').click()
+  await button(d, 'Done').click()
+  await button(d, 'Create').click()
+  await expect.poll(async () => (await tasks(page)).length).toBe(12)
+  const rows = await tasks(page)
+  expect(rows.find((t) => t.title === 'Choose cover')?.parent).toBe(
+    rows.find((t) => t.title === 'Review')!.id,
+  )
+  expect(rows.find((t) => t.title === 'New independent task')?.parent).toBeUndefined()
+  expect(rows.find((t) => t.title === 'New independent task')?.notes).toBe('Keep me')
+})
+
+test.describe('Russian task family', () => {
+  test.use({ locale: 'ru-RU', deviceScaleFactor: 2 })
+  test('the parent, one child, search and narrow layout share one calendar anchor', async ({
+    page,
+  }, info) => {
+    await seed(page, true)
+    const d = dialog(page)
+    await card(page, 'Подготовить презентацию').click()
+    await expect(button(d, 'Выбрать обложку')).toBeVisible()
+    await d.screenshot({ path: info.outputPath('editor-parent-ru.png'), animations: 'disabled' })
+    const left = (await d.boundingBox())!.x
+    await button(d, 'Вложить существующую задачу').click()
+    const menu = page.getByRole('listbox')
+    await expect(menu).toBeVisible()
+    const box = (await d.boundingBox())!,
+      list = (await menu.boundingBox())!
+    const x = Math.min(box.x, list.x) - 8,
+      y = Math.min(box.y, list.y) - 8
+    await page.screenshot({
+      path: info.outputPath('editor-link-ru.png'),
+      animations: 'disabled',
+      clip: {
+        x,
+        y,
+        width: Math.max(box.x + box.width, list.x + list.width) - x + 8,
+        height: Math.max(box.y + box.height, list.y + list.height) - y + 8,
+      },
+    })
+    await page.keyboard.press('Escape')
+    await button(d, 'Выбрать обложку').click()
+    await expect(button(d, 'Отделить')).toBeVisible()
+    await expect(button(d, 'Открыть родительскую задачу')).toHaveText('Подготовить презентацию')
+    await expect(field(d, 'Название')).not.toBeFocused()
+    expect(Math.abs((await d.boundingBox())!.x - left)).toBeLessThan(2)
+    await d.screenshot({ path: info.outputPath('editor-child-ru.png'), animations: 'disabled' })
+    await page.setViewportSize({ width: 320, height: 534 })
+    for (const label of ['Отделить', 'Готово', 'Отмена']) await expect(button(d, label)).toBeVisible()
+    await expect.poll(() => d.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThan(2)
+    await d.screenshot({ path: info.outputPath('editor-child-narrow.png'), animations: 'disabled' })
+    await button(d, 'Отделить').click()
+    await button(d, 'Готово').click()
+    await expect(button(d, 'Выбрать обложку')).toHaveCount(0)
+    await expect(button(d, 'Вернуть связь')).toBeVisible()
+    await page.setViewportSize({ width: 1380, height: 860 })
+    await d.screenshot({ path: info.outputPath('editor-detach-ru.png'), animations: 'disabled' })
+    await button(d, 'Сохранить').click()
+    await expect
+      .poll(async () => (await tasks(page)).find((t) => t.title === 'Выбрать обложку')?.parent)
+      .toBeUndefined()
+  })
+})

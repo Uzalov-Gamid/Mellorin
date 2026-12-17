@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { type Task, type Fields, type Occurrence, type Snapshot } from './model'
-import { completion, closed, representative, transfer } from './lists'
+import { completion, closed, representative, transfer, linkTasks } from './lists'
 import { childTasks } from './editorModel'
 import {
   applyCardEdit,
@@ -26,9 +26,14 @@ export function useSubtasks(
   const items = useMemo(
     () =>
       view.tasks
-        .filter((child) => child.parent === task.id)
+        .filter(
+          (child) =>
+            child.parent === task.id ||
+            (child.rule && Object.values(child.skip).some((day) => day?.parent === task.id)),
+        )
         .sort((a, b) => (a.rank ?? a.created) - (b.rank ?? b.created))
-        .map((child) => representative(child)),
+        .map((child) => representative(child))
+        .filter((item) => item.parent === task.id),
     [view.tasks, task.id],
   )
   const hasChildren = items.length > 0 || !!pending?.trim()
@@ -36,9 +41,14 @@ export function useSubtasks(
   // Give an unsaved parent a place in the working tree for the same location,
   // cycle and recurrence rules that apply to an already stored record.
   function workspace() {
-    if (saved) return view
     const owner = { ...task, ...fields }
-    return { ...view, tasks: [...view.tasks, owner] }
+    if (!saved) return { ...view, tasks: [...view.tasks, owner] }
+    if (
+      task.rule ||
+      (fields.list === task.list && fields.section === task.section && fields.parent === task.parent)
+    )
+      return view
+    return { ...view, tasks: view.tasks.map((row) => (row.id === task.id ? owner : row)) }
   }
   function stage(next: Snapshot) {
     setChanges(cardChanges(data, next, task.id, changes))
@@ -46,14 +56,15 @@ export function useSubtasks(
   function append() {
     if (!pending?.trim()) return changes
     const source = workspace()
-    // A saved parent's move is applied to its branch on submit.
-    const parent = saved ? { ...task, layer: fields.layer } : { ...task, ...fields }
+    // A link to a recurring task belongs to the series, not one moved date.
+    const parent = saved && task.rule ? { ...task, layer: fields.layer } : { ...task, ...fields }
     const child = childTasks(parent, [pending])[0]
     if (!child) return changes
     const last = items.at(-1)
     if (last) {
       const previous = source.tasks.find((t) => t.id === last.id)!
-      child.created = Math.max(child.created, previous.created + 1)
+      const lastPosition = previous.rank ?? previous.created
+      if (lastPosition >= child.created) child.rank = lastPosition + 1
     }
     return cardChanges(data, { ...source, tasks: [...source.tasks, child] }, task.id)
   }
@@ -67,9 +78,14 @@ export function useSubtasks(
     stage(applyCardEdit(workspace(), { occ, patch }))
   }
   function move(patch: Partial<Fields>) {
-    if (saved || !items.length || (!('list' in patch) && !('section' in patch))) return
+    if ((saved && task.rule) || !items.length || (!('list' in patch) && !('section' in patch))) return
     const target = { ...fields, ...patch }
     stage(transfer(workspace(), [task.id], target.list, target.section, undefined, true))
+  }
+  function link(id: string) {
+    const source = workspace()
+    const next = linkTasks(source, [id], task.id)
+    if (next !== source && !conflict) stage(next)
   }
   return {
     changes,
@@ -83,6 +99,7 @@ export function useSubtasks(
     accept,
     toggle,
     move,
+    link,
     workspace,
     stage,
   }

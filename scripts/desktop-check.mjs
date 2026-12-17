@@ -73,7 +73,7 @@ execFileSync(
 )
 const executable = join(target, 'debug', host === 'win32' ? 'mellorin-check.exe' : 'mellorin-check')
 let previous
-for (const expected of ['Created in Mellorin', 'Reopened in Mellorin']) {
+for (const expected of ['Created in Mellorin', 'Reopened in Mellorin', 'Linked in Mellorin']) {
   const start = performance.now()
   execFileSync(executable, [], { stdio: 'inherit', timeout: 50000, cwd: root })
   const db = new DatabaseSync(file, { readOnly: true })
@@ -84,7 +84,7 @@ for (const expected of ['Created in Mellorin', 'Reopened in Mellorin']) {
     const { id, data } = tasks.find((row) => JSON.parse(row.data).date)
     const task = JSON.parse(data)
     const child = JSON.parse(tasks.find((row) => row.id !== id).data)
-    assert.equal(child.parent, id)
+    assert.equal(child.parent, expected === 'Reopened in Mellorin' ? undefined : id)
     assert.equal(child.title, 'Select cover')
     assert.equal(child.list, task.list)
     assert.equal(child.layer, 3)

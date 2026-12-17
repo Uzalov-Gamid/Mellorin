@@ -1,13 +1,59 @@
-import { type Task, type Snapshot, type Edit, type Scope, id, isSingle } from './model'
+import { type Task, type Fields, type Snapshot, type Edit, type Scope, id, isSingle } from './model'
 import { sameRecord } from './storage'
 import { applyScopedEdit, setSeriesAbandoned } from './toolsBulk'
 import { childTasks } from './editorModel'
+import { branchIds } from './lists'
+
+// Build candidates only while the link picker is open. The owner's unsaved
+// parent choice matters too, otherwise two edits could close a cycle.
+export function subtaskChoices(tasks: Task[], owner: string, list: string, parent?: string) {
+  const excluded = branchIds(tasks, [owner])
+  const byId = new Map(tasks.map((row) => [row.id, row]))
+  while (parent && !excluded.has(parent)) {
+    excluded.add(parent)
+    parent = byId.get(parent)?.parent
+  }
+  return tasks.filter((row) => row.kind === 'task' && row.list === list && !excluded.has(row.id))
+}
 
 // Hold only the records touched inside the card. Other windows can update
 // unrelated tasks while a draft is open, including while it is stashed.
 export type CardChanges = {
   rows: Map<string, { before?: Task; after?: Task }>
   trash: Snapshot['trash']
+}
+
+// A choice that was valid when the menu opened may no longer be valid
+// after edits in another level or window. Check just the affected paths.
+export function validCardLinks(view: Snapshot, owner: string, fields: Fields, changes?: CardChanges) {
+  if (!changes && !fields.parent) return true
+  const rows = new Map<string, Fields>(view.tasks.map((row) => [row.id, row]))
+  rows.set(owner, fields)
+  const checked = new Set<string>()
+  function acyclic(key: string) {
+    const path = new Set<string>()
+    while (!checked.has(key)) {
+      if (path.has(key)) return false
+      path.add(key)
+      const current = rows.get(key)
+      if (!current?.parent) break
+      const parent = rows.get(current.parent)
+      if (!parent || parent.kind !== 'task' || parent.list !== current.list) return false
+      key = current.parent
+    }
+    for (const id of path) checked.add(id)
+    return true
+  }
+  if (!acyclic(owner)) return false
+  if (changes)
+    for (const { before, after } of changes.rows.values()) {
+      if (!after) continue
+      const list = view.lists.find((l) => l.id === after.list)
+      if (!list || (list.archived && before?.list !== list.id)) return false
+      if (after.section && !list.sections?.some((section) => section.id === after.section)) return false
+      if (!acyclic(after.id)) return false
+    }
+  return true
 }
 
 export function cardChanges(

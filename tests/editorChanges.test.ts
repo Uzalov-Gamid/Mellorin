@@ -10,6 +10,8 @@ import {
   copyCardChanges,
   cardReminder,
   needsScope,
+  subtaskChoices,
+  validCardLinks,
   withCardChanges,
 } from '../src/editorChanges'
 
@@ -23,6 +25,23 @@ function setup() {
 }
 
 describe('changes within one task card', () => {
+  it('excludes the branch and its proposed ancestors and rejects cycles even after a menu closes', () => {
+    const { parent, cover, data } = setup()
+    const [leaf] = childTasks(cover, ['Scale'])
+    const root = newTask('work', null, null, 'Root')
+    const [proposed, sibling] = childTasks(root, ['New parent', 'Other'])
+    const note = newTask('work', null, null, 'Notes', 1, 'note')
+    const all = [...data.tasks, leaf, root, proposed, sibling, note]
+    expect(subtaskChoices(all, parent.id, 'work', proposed.id)).toEqual([sibling])
+    const view = { ...data, tasks: all }
+    expect(validCardLinks(view, parent.id, { ...parent, parent: leaf.id })).toBe(false)
+    expect(validCardLinks(view, parent.id, { ...parent, parent: proposed.id })).toBe(true)
+    const changed = { ...view, tasks: all.map((t) => (t === sibling ? { ...t, parent: cover.id } : t)) }
+    const edits = cardChanges(view, changed, parent.id)
+    expect(validCardLinks(changed, parent.id, { ...parent, parent: sibling.id }, edits)).toBe(false)
+    expect(validCardLinks(changed, parent.id, parent, edits)).toBe(true)
+    expect(validCardLinks({ ...changed, lists: [] }, parent.id, parent, edits)).toBe(false)
+  })
   it('only keeps the edited rows and applies them to the latest store without replacing unrelated work', () => {
     const { data, parent, cover, other } = setup()
     const [added] = childTasks(parent, ['Print'])

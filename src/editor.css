@@ -165,7 +165,7 @@
   min-width: 0;
   margin-bottom: -4px;
 }
-dialog .editor-sheet .editor-back {
+dialog .editor-sheet .editor-relation .editor-back {
   display: flex;
   align-items: center;
   justify-content: flex-start;
@@ -181,6 +181,29 @@ dialog .editor-sheet .editor-back {
 }
 .editor-back svg {
   flex: none;
+}
+.editor-relation .editor-detach {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: auto;
+  flex: none;
+}
+.editor-detached {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--soft);
+  color: var(--muted);
+  padding: 5px 7px;
+  border-radius: 6px;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+dialog .editor-sheet .editor-detached button {
+  margin-left: auto;
+  flex: none;
+  color: var(--accent);
 }
 .editor-subtasks {
   font-size: 13px;
@@ -229,19 +252,32 @@ dialog .editor-sheet .editor-back {
 .editor-subtasks .check-input > svg {
   margin-inline: 4px;
 }
-dialog .editor-sheet .editor-subtasks input[type='text'] {
+dialog .editor-sheet .editor-subtasks input:not([type='checkbox']) {
+  flex: 1;
   min-width: 0;
   font-size: 13px;
   text-align: left;
 }
-dialog .editor-sheet .editor-add-child {
-  justify-self: start;
-  color: var(--accent);
+.editor-child-actions {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+dialog .editor-sheet .editor-child-actions .text-button {
   display: flex;
   align-items: center;
   gap: 7px;
   padding-inline: 4px 8px;
   min-height: 28px;
+}
+dialog .editor-sheet .editor-child-actions .editor-add-child {
+  color: var(--accent);
+}
+.editor-subtasks .editor-link-picker input[type='search'] {
+  appearance: none;
+}
+.editor-link-picker input::-webkit-search-cancel-button {
+  appearance: none;
 }
 .editor-child {
   padding: 6px 8px;

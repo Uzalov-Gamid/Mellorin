@@ -10,6 +10,8 @@ import {
   ListTodo,
   ChevronDown,
   ChevronLeft,
+  Link2,
+  Unlink,
   ChevronRight,
   SlidersHorizontal,
   Circle,
@@ -61,6 +63,7 @@ import {
   needsScope,
   withCardChanges,
   copyCardChanges,
+  validCardLinks,
 } from './editorChanges'
 import { BulkError } from './toolsBulk'
 import {
@@ -218,6 +221,8 @@ function TaskForm({
   const [error, setError] = useState('')
   const ref = useRef<HTMLInputElement>(null)
   const [child, showChild] = useState<EditorState>()
+  const [unlinked, setUnlinked] = useState<Task>()
+  const [detachedChild, setDetachedChild] = useState<string>()
   const [scope, setScope] = useState<{ edit: Edit; related?: CardChanges }>()
   const [discard, setDiscard] = useState(false)
   const description = useDescription(fields.notes, !child)
@@ -246,6 +251,18 @@ function TaskForm({
     () => (fields.parent ? subtasks.view.tasks.find((row) => row.id === fields.parent) : undefined),
     [fields.parent, subtasks.view.tasks],
   )
+  const detached = useMemo(
+    () =>
+      detachedChild
+        ? subtasks.view.tasks.find(
+            (row) =>
+              row.id === detachedChild && !row.parent && row.list === fields.list && row.kind === 'task',
+          )
+        : undefined,
+    [detachedChild, subtasks.view.tasks, fields.list],
+  )
+  const restore =
+    !fields.parent && unlinked?.list === fields.list && fields.kind === 'task' ? unlinked : undefined
   const note = fields.kind === 'note'
   const rule = !fields.date || note ? '' : repeat
   const label = instance ? t('Edit', 'Изменить') : t('New', 'Добавить')
@@ -360,7 +377,10 @@ function TaskForm({
       return false
     }
     if (stale) return false
-    if (!validLocation(result, subtasks.view, instance)) {
+    if (
+      !validLocation(result, subtasks.view, instance) ||
+      !validCardLinks(subtasks.view, task.id, result, changes)
+    ) {
       setError(
         t(
           'The list, section or parent has changed. Choose a current location.',
@@ -491,6 +511,8 @@ function TaskForm({
           title: fields.title.trim() || t('New task', 'Новая задача'),
           done: (next) => {
             subtasks.stage(next)
+            const row = next.tasks.find((v) => v.id === child.task.id)
+            if (row && !row.parent) setDetachedChild(row.id)
             back()
           },
         }}
@@ -550,21 +572,57 @@ function TaskForm({
           }
           entry={
             <>
-              {(nested || parent) && (
+              {(nested || parent || restore) && (
                 <div className="editor-relation">
-                  <button
-                    type="button"
-                    className="text-button editor-back"
-                    aria-label={t('Open parent task', 'Открыть родительскую задачу')}
-                    title={nested?.title ?? parent?.title}
-                    onClick={() => {
-                      if (nested) form.current?.requestSubmit()
-                      else if (parent) leave(() => open(representative(parent)))
-                    }}
-                  >
-                    <ChevronLeft aria-hidden="true" />
-                    <span>{nested?.title ?? parent?.title}</span>
-                  </button>
+                  {nested || parent ? (
+                    <button
+                      type="button"
+                      className="text-button editor-back"
+                      aria-label={t('Open parent task', 'Открыть родительскую задачу')}
+                      title={nested?.title ?? parent?.title}
+                      onClick={() => {
+                        if (nested) form.current?.requestSubmit()
+                        else if (parent) leave(() => open(representative(parent)))
+                      }}
+                    >
+                      <ChevronLeft aria-hidden="true" />
+                      <span>{nested?.title ?? parent?.title}</span>
+                    </button>
+                  ) : (
+                    <span className="hint">{t('Independent task', 'Самостоятельная задача')}</span>
+                  )}
+                  {parent && fields.kind === 'task' && (
+                    <button
+                      type="button"
+                      className="text-button editor-detach"
+                      disabled={stale}
+                      title={t(
+                        'Keep the task and remove its parent link',
+                        'Оставить задачу и убрать связь с родителем',
+                      )}
+                      onClick={() => {
+                        setUnlinked(parent)
+                        patch({ parent: undefined })
+                      }}
+                    >
+                      <Unlink aria-hidden="true" />
+                      {t('Detach', 'Отделить')}
+                    </button>
+                  )}
+                  {restore && (
+                    <button
+                      type="button"
+                      className="text-button editor-detach"
+                      disabled={stale}
+                      onClick={() => {
+                        patch({ parent: restore.id })
+                        setUnlinked(undefined)
+                      }}
+                    >
+                      <Link2 aria-hidden="true" />
+                      {t('Restore link', 'Вернуть связь')}
+                    </button>
+                  )}
                 </div>
               )}
               {instance && draft && !stale && (
@@ -617,6 +675,12 @@ function TaskForm({
               />
               {fields.kind === 'task' && (
                 <EditorSubtasks
+                  date={fields.date}
+                  tasks={subtasks.view.tasks}
+                  owner={task.id}
+                  parent={fields.parent}
+                  list={instance && task.rule ? task.list : fields.list}
+                  link={subtasks.link}
                   items={subtasks.items}
                   pending={pending}
                   setPending={subtasks.setPending}
@@ -625,6 +689,27 @@ function TaskForm({
                   open={openChild}
                   disabled={stale}
                 />
+              )}
+              {detached && (
+                <div className="editor-detached" role="status">
+                  <span>
+                    {t(
+                      '“' + detached.title + '” will be a separate task.',
+                      '«' + detached.title + '» станет самостоятельной задачей.',
+                    )}
+                  </span>
+                  <button
+                    type="button"
+                    className="text-button"
+                    disabled={stale}
+                    onClick={() => {
+                      subtasks.link(detached.id)
+                      setDetachedChild(undefined)
+                    }}
+                  >
+                    {t('Restore link', 'Вернуть связь')}
+                  </button>
+                </div>
               )}
             </>
           }

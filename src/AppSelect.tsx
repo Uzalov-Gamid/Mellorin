@@ -429,6 +429,68 @@ export function AppSelect({
   )
 }
 
+// Unlike a free-form suggestion, selecting a row returns its stable ID.
+// The same menu handles keyboard navigation, popup placement and focus.
+export function ChoiceSearch({
+  rows,
+  label,
+  query,
+  filter,
+  choose,
+  dismiss,
+}: {
+  rows: Item[]
+  label: string
+  query: string
+  filter: (value: string) => void
+  choose: (id: string) => void
+  dismiss: () => void
+}) {
+  const anchor = useRef<HTMLInputElement>(null)
+  const menu = useMenu(anchor, rows, '', choose, true)
+  useLayoutEffect(() => {
+    anchor.current?.focus()
+    menu.show()
+  }, [])
+  return (
+    <>
+      <input
+        type="search"
+        autoComplete="off"
+        ref={anchor}
+        {...menu.attributes}
+        aria-label={label}
+        placeholder={label}
+        aria-autocomplete="list"
+        value={query}
+        onBlur={menu.close}
+        onClick={menu.show}
+        onChange={(e) => {
+          filter(e.target.value)
+          menu.show()
+        }}
+        onKeyDown={(e) => {
+          if (e.nativeEvent.isComposing) return
+          if (e.key === 'Escape') {
+            e.preventDefault()
+            e.stopPropagation()
+            dismiss()
+          } else if (
+            e.key === 'Enter' &&
+            (!menu.attributes['aria-activedescendant'] || e.ctrlKey || e.metaKey)
+          ) {
+            e.preventDefault()
+            e.stopPropagation()
+            if (!e.repeat && rows.length === 1 && !rows[0].disabled) choose(rows[0].value)
+            else menu.show()
+          } else menu.attributes.onKeyDown(e)
+        }}
+      />
+      {menu.popup}
+    </>
+  )
+}
+
 type SuggestProps = Omit<
   ComponentPropsWithRef<'input'>,
   'list' | 'onChange' | 'value' | 'defaultValue'

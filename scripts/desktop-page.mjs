@@ -53,7 +53,7 @@ async function checkEditor(field, saved) {
   await waitFor(() => next.checked, 'selected layer')
 }
 
-async function checkSubtasks(saved) {
+async function checkSubtasks(saved, relinking) {
   const child = 'Select cover'
   if (!saved) {
     const add = await select('dialog[open] .editor-add-child')
@@ -64,6 +64,15 @@ async function checkSubtasks(saved) {
     const accept = await select('.editor-subtasks .check-input input + button:not(:disabled)')
     accept.click()
     await waitFor(() => title.value === '', 'next subtask line')
+  }
+  if (relinking) {
+    if (document.querySelector('.editor-subtasks .editor-child'))
+      throw new Error('Detach did not persist')
+    const from = await select('dialog[open] .editor-attach')
+    from.click()
+    const option = await select('.choice-popup [role=option]')
+    if (!option.textContent.includes(child)) throw new Error('Wrong link target')
+    option.click()
   }
   const row = await select('dialog[open] .editor-subtasks .editor-child')
   if (row.getAttribute('aria-label') !== child) throw new Error('Wrong subtask on the parent card')
@@ -84,11 +93,16 @@ async function checkSubtasks(saved) {
     const next = dialog.querySelector('.editor-layers input[value="3"]')
     next.click()
     await waitFor(() => next.checked, 'selected subtask layer')
+  } else if (!relinking) {
+    dialog.querySelector('.editor-detach').click()
+    await waitFor(() => !dialog.querySelector('.editor-detach .lucide-unlink'), 'staged detach')
   }
   dialog.querySelector(saved ? '.editor-back' : 'button[type=submit].primary').click()
   await waitFor(() => dialog.querySelector('.title-input')?.value === parent, 'return to parent draft')
   if (!dialog.open || dialog.querySelector('.editor-description')?.value !== parentNotes)
     throw new Error('Parent draft lost')
+  if (saved && !relinking && dialog.querySelector('.editor-child'))
+    throw new Error('Child did not detach')
 }
 
 // Exercise the actual embedded WebView with deterministic two-finger wheel
@@ -123,17 +137,18 @@ async function run() {
     throw new Error('Missing isolated test profile')
   }
   const task = await storedTask()
-  const title = task ? 'Reopened in Mellorin' : 'Created in Mellorin'
+  const relinking = task?.title === 'Reopened in Mellorin'
+  const title = relinking ? 'Linked in Mellorin' : task ? 'Reopened in Mellorin' : 'Created in Mellorin'
   const first = await select(task ? '.all-item' : '.all-cell')
-  if (!first.getBoundingClientRect().width || (task && !showsTask(first, 'Created in Mellorin')))
+  if (!first.getBoundingClientRect().width || (task && !showsTask(first, task.title)))
     throw new Error('Unexpected initial calendar')
   first.click()
   const field = await select('dialog[open] .title-input')
   if (field.value !== (task?.title ?? '')) throw new Error('Task title did not survive restart')
-  await checkEditor(field, !!task)
+  if (!relinking) await checkEditor(field, !!task)
   // Use the input, submit button and native storage used by a regular user.
   input(field, title)
-  await checkSubtasks(!!task)
+  await checkSubtasks(!!task, relinking)
   const submit = await select('dialog[open] button[type=submit].primary:not(:disabled)')
   submit.click()
   await waitFor(() => showsTask(document.querySelector('.all-item'), title), 'calendar update')
