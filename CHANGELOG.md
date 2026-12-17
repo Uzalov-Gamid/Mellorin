@@ -7,6 +7,7 @@
 - Add subtasks below the description on both new and saved tasks. Enter starts another line. Change each task’s completion independently and save the group in one undoable step.
 - Open a subtask in the same card and return to the parent’s draft, keyboard focus and scroll position. A conflicting edit from another window can be kept as a separate copy.
 - Find an existing task in the same list, link it under a task and detach it again without losing its schedule, layer or descendants. Undo the link change before saving or with the calendar’s Undo action.
+- Search long parent lists without opening thousands of options. Linking from the card keeps existing board columns. Reopen a calendar draft through its parent and protect unsaved subtask changes before deletion.
 
 ### 1.0.0-alpha.20
 

@@ -21,6 +21,8 @@ export function subtaskChoices(tasks: Task[], owner: string, list: string, paren
 export type CardChanges = {
   rows: Map<string, { before?: Task; after?: Task }>
   trash: Snapshot['trash']
+  // Identity matters if a stashed card is reopened and edited independently.
+  usedDrafts?: Map<string, { task: Task }>
 }
 
 // A choice that was valid when the menu opened may no longer be valid
@@ -78,7 +80,7 @@ export function cardChanges(
   }
   for (const [id, before] of old) if (id !== owner) rows.set(id, { before })
   const trash = next.trash.slice(base.trash.length).filter((entry) => rows.get(entry.task.id)?.before)
-  return rows.size || trash.length ? { rows, trash } : undefined
+  return rows.size || trash.length ? { rows, trash, usedDrafts: prior?.usedDrafts } : undefined
 }
 
 export function cardConflict(data: Snapshot, changes?: CardChanges) {
@@ -186,9 +188,14 @@ export function applyCardEdit(data: Snapshot, edit: Edit, scope: Scope = 'one') 
 
 export function cardReminder(changes?: CardChanges) {
   if (changes)
-    for (const { after } of changes.rows.values()) {
-      if (after && (after.reminder || Object.values(after.skip).some((day) => day?.reminder)))
+    for (const { before, after } of changes.rows.values()) {
+      if (!after) continue
+      if (after.reminder && (!before?.reminder || after.remindBefore !== before.remindBefore))
         return true
+      for (const [date, patch] of Object.entries(after.skip)) {
+        const old = before?.skip[date]
+        if (patch?.reminder && (!old?.reminder || patch.remindBefore !== old.remindBefore)) return true
+      }
     }
   return false
 }

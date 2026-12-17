@@ -126,6 +126,17 @@ describe('changes within one task card', () => {
     expect(data.trash).toEqual([])
   })
 
+  it('asks for notification access only when a reminder is added or changed', () => {
+    const { data, parent, cover } = setup()
+    const child = { ...cover, reminder: true, remindBefore: 10 }
+    const base = { ...data, tasks: [parent, child] }
+    const next = { ...base, tasks: [parent, { ...child, parent: undefined }] }
+    expect(cardReminder(cardChanges(base, next, parent.id))).toBe(false)
+    expect(cardReminder(cardChanges(data, base, parent.id))).toBe(true)
+    next.tasks[1].remindBefore = 15
+    expect(cardReminder(cardChanges(base, next, parent.id))).toBe(true)
+  })
+
   it('edits a repeating child with the normal scope and never writes an empty override on its parent', () => {
     const { data, parent, cover } = setup()
     const daily = { ...cover, rule: 'FREQ=DAILY', date: day, start: 600 }

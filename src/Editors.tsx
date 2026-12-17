@@ -138,12 +138,14 @@ type EditorProps = Basic & {
   canNotify: boolean
   open: (o: Occurrence) => void
   update: (s: Snapshot) => void
-  keepDraft: (d: EditorState | null) => void
+  remember: (d: EditorState | null, key?: string) => void
+  recalled: (key: string) => EditorState | undefined
   previewSlot?: (slot: DraftSlot) => void
 }
 
 type CardWindow = {
   title: (value: string) => void
+  stored: (id: string) => boolean
   handlers: RefObject<{ close: () => void; outside: () => void }>
 }
 
@@ -158,7 +160,10 @@ export function TaskEditor(props: EditorProps) {
       close={() => handlers.current.close()}
       onOutside={() => handlers.current.outside()}
     >
-      <TaskForm {...props} host={{ title: setTitle, handlers }} />
+      <TaskForm
+        {...props}
+        host={{ title: setTitle, handlers, stored: (id) => props.data.tasks.some((t) => t.id === id) }}
+      />
     </Sheet>
   )
 }
@@ -173,16 +178,18 @@ function TaskForm({
   canNotify,
   open,
   update,
-  keepDraft,
+  remember,
+  recalled,
   previewSlot,
   nested,
   host,
 }: EditorProps & {
   host: CardWindow
-  nested?: { title: string; done: (next: Snapshot) => void }
+  nested?: { title: string; done: (next: Snapshot, used?: CardChanges['usedDrafts']) => void }
 }) {
   const { t } = useText()
   const { task, instance, draft } = state
+  const keepDraft = (value: EditorState | null) => remember(value, instance?.key)
   const prefs = data.settings[0]
   const [fields, set] = useState<Fields>(() => draft?.fields ?? initialFields(task, instance))
   // Keep the grid out of the typing path. Only changes to the occupied time
@@ -217,6 +224,7 @@ function TaskForm({
   const [step, setStep] = useState(draft?.step || '')
   const [tags, setTags] = useState(draft?.tags ?? fields.tags.join(', '))
   const { pending, changes, hasChildren } = subtasks
+  const unsavedChildren = !!changes || !!pending?.trim()
   const childrenHint = t('Only tasks can have subtasks.', 'Подзадачи могут быть только у задач.')
   const [error, setError] = useState('')
   const ref = useRef<HTMLInputElement>(null)
@@ -288,12 +296,13 @@ function TaskForm({
       notes: description.current?.scrollTop ?? 0,
       id: item.id,
     }
-    showChild({ task: row, instance: item })
+    const staged = changes?.rows.has(item.id) || changes?.usedDrafts?.has(item.key)
+    const stashed = staged ? undefined : recalled(item.key)
+    showChild(stashed ?? { task: row, instance: item })
   }
   function requestCancel() {
     if (
-      changes ||
-      pending?.trim() ||
+      unsavedChildren ||
       (nested &&
         instance &&
         (Object.keys(difference(instance, result())).length || repeat !== task.rule))
@@ -358,7 +367,7 @@ function TaskForm({
         chosen ? { ...edit, single: chosen === 'one' } : edit,
         chosen,
       )
-      nested.done(next)
+      nested.done(next, related?.usedDrafts)
     } catch (e) {
       if (e instanceof BulkError) setError(t(e.en, e.ru))
       else if (e instanceof UnsupportedShift)
@@ -506,11 +515,14 @@ function TaskForm({
         }}
         open={back}
         update={(next) => update({ ...data, templates: next.templates })}
-        keepDraft={() => {}}
+        remember={remember}
+        recalled={recalled}
         nested={{
           title: fields.title.trim() || t('New task', 'Новая задача'),
-          done: (next) => {
-            subtasks.stage(next)
+          done: (next, used) => {
+            const drafts = new Map(used)
+            if (child.draft && child.instance) drafts.set(child.instance.key, child)
+            subtasks.stage(next, drafts)
             const row = next.tasks.find((v) => v.id === child.task.id)
             if (row && !row.parent) setDetachedChild(row.id)
             back()
@@ -946,12 +958,26 @@ function TaskForm({
           <div className="dialog-content">
             <b className="editor-wrap">{instance.title}</b>
             <p className="hint">
-              {t('You can restore this entry from Trash.', 'Запись можно восстановить из корзины.')}
+              {host.stored(instance.id)
+                ? t('You can restore this entry from Trash.', 'Запись можно восстановить из корзины.')
+                : t(
+                    'This new subtask has not been saved. Removing it will not put it in Trash.',
+                    'Новая подзадача ещё не сохранена. При удалении она не попадёт в корзину.',
+                  )}
             </p>
-            {subtasks.items.length > 0 && (
-              <p className="hint">
-                {t('Subtasks will stay in their list.', 'Подзадачи останутся в своём списке.')}
+            {unsavedChildren ? (
+              <p role="alert" className="warning">
+                {t(
+                  'Save or discard the subtask changes before deleting this task.',
+                  'Сначала сохраните или отмените изменения в подзадачах. После этого задачу можно удалить.',
+                )}
               </p>
+            ) : (
+              hasChildren && (
+                <p className="hint">
+                  {t('Subtasks will stay in their list.', 'Подзадачи останутся в своём списке.')}
+                </p>
+              )
             )}
           </div>
           <footer>
@@ -961,7 +987,7 @@ function TaskForm({
             <button
               type="button"
               className="danger"
-              disabled={stale}
+              disabled={stale || unsavedChildren}
               onClick={() => saveEdit({ occ: instance, patch: null })}
             >
               {t('Delete entry', 'Удалить запись')}

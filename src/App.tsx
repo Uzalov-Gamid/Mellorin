@@ -896,6 +896,11 @@ function Calendar({
       settings: [settings],
     }
   }
+  function consumeDrafts(related?: CardChanges) {
+    related?.usedDrafts?.forEach((value, key) => {
+      if (drafts.current.get(key) === value) drafts.current.delete(key)
+    })
+  }
   function add(task: Task, related?: CardChanges) {
     if (error || cardConflict(data, related)) return
     const source = withCardChanges({ ...data, tasks: [...data.tasks, task] }, related)
@@ -911,6 +916,7 @@ function Calendar({
         ? t('Added to calendar', 'Добавлено в календарь')
         : t('Added to Tasks', 'Добавлено в задачи'),
     )
+    consumeDrafts(related)
     if (task.reminder || cardReminder(related)) void permission()
     close()
   }
@@ -961,6 +967,7 @@ function Calendar({
     if (sheet && typeof sheet === 'object' && (sheet.type === 'task' || sheet.type === 'scope'))
       drafts.current.delete(occ.key)
     commit(result, confirmation)
+    consumeDrafts(related)
     if (patch?.reminder || cardReminder(related)) void permission()
     close()
   }
@@ -1903,8 +1910,8 @@ function Calendar({
               canNotify={native && !demo}
               update={write}
               open={open}
-              keepDraft={(value) => {
-                const key = sheet.item.instance?.key
+              recalled={(key) => drafts.current.get(key)}
+              remember={(value, key) => {
                 if (!key) keepDraft(value)
                 else if (value) drafts.current.set(key, value)
                 else drafts.current.delete(key)

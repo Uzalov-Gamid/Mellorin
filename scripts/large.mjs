@@ -52,7 +52,7 @@ try {
   assert.equal(candidates.length, count - 1)
   assert.equal(candidates.at(-1).id, child.id)
   const draft = measure('Stage one existing task under another', () =>
-    cardChanges(restored, linkTasks(restored, [child.id], parent.id), parent.id),
+    cardChanges(restored, linkTasks(restored, [child.id], parent.id, 'keep'), parent.id),
   )
   assert.equal(draft.rows.size, 1)
   const recorded = measure('Apply the staged subtask', () => withCardChanges(restored, draft))

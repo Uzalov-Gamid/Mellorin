@@ -1,6 +1,7 @@
 import { AppSelect } from './AppSelect'
-import { useMemo, useState } from 'react'
-import { ArrowDown, ArrowUp, Plus, X } from 'lucide-react'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { ArrowDown, ArrowUp, ChevronDown, Plus, X } from 'lucide-react'
+import { TaskSearch, taskChoiceLimit } from './editorSubtasks'
 import { type Task, type Check, type Snapshot, type Fields, id } from './model'
 import { parseTags, reordered } from './editorModel'
 import { parentsFor, searchKey } from './lists'
@@ -36,7 +37,11 @@ export function EditorDetails({ data, fields, patch, task, step, setStep, tags, 
     () => parentsFor(data.tasks, [task.id], fields.list),
     [data.tasks, fields.list, task.id],
   )
-  const parent = parents.find((v) => v.id === fields.parent)
+  const parent = useMemo(() => parents.find((v) => v.id === fields.parent), [parents, fields.parent])
+  function chooseParent(next: string) {
+    const row = parents.find((p) => p.id === next)
+    patch({ parent: row?.id, ...(row ? { section: row.section } : {}) })
+  }
   const toggle = (s: string) => {
     const seen = current.some((v) => searchKey(v) === searchKey(s))
     setTags(
@@ -197,31 +202,105 @@ export function EditorDetails({ data, fields, patch, task, step, setStep, tags, 
       {fields.kind === 'task' && (parents.length > 0 || !!fields.parent) && (
         <div className="field-pair">
           <label htmlFor="parent-task">{t('Parent task', 'Родительская задача')}</label>
-          <div className="editor-parent">
-            <AppSelect
-              id="parent-task"
-              aria-label={t('Parent task', 'Родительская задача')}
-              value={fields.parent || ''}
-              onValueChange={(next) => {
-                const parent = parents.find((p) => p.id === next)
-                patch({ parent: parent?.id, ...(parent ? { section: parent.section } : {}) })
-              }}
-            >
-              <option value="">{t('None', 'Нет')}</option>
-              {fields.parent && !parent && (
-                <option value={fields.parent} disabled>
-                  {t('Unavailable parent', 'Недоступная задача')}
-                </option>
-              )}
-              {parents.map((v) => (
-                <option key={v.id} value={v.id}>
-                  {v.title}
-                </option>
-              ))}
-            </AppSelect>
-          </div>
+          {parents.length > taskChoiceLimit ? (
+            <ParentSearch
+              key={fields.list}
+              tasks={data.tasks}
+              candidates={parents}
+              value={fields.parent ?? ''}
+              label={
+                parent?.title ??
+                (fields.parent ? t('Unavailable parent', 'Недоступная задача') : t('None', 'Нет'))
+              }
+              choose={chooseParent}
+            />
+          ) : (
+            <div className="editor-parent">
+              <AppSelect
+                id="parent-task"
+                aria-label={t('Parent task', 'Родительская задача')}
+                value={fields.parent || ''}
+                onValueChange={chooseParent}
+              >
+                <option value="">{t('None', 'Нет')}</option>
+                {fields.parent && !parent && (
+                  <option value={fields.parent} disabled>
+                    {t('Unavailable parent', 'Недоступная задача')}
+                  </option>
+                )}
+                {parents.map((v) => (
+                  <option key={v.id} value={v.id}>
+                    {v.title}
+                  </option>
+                ))}
+              </AppSelect>
+            </div>
+          )}
         </div>
       )}
     </section>
+  )
+}
+
+function ParentSearch({
+  tasks,
+  candidates,
+  value,
+  label,
+  choose,
+}: {
+  tasks: Task[]
+  candidates: Task[]
+  value: string
+  label: string
+  choose: (value: string) => void
+}) {
+  const { t } = useText()
+  const [search, setSearch] = useState(false)
+  const trigger = useRef<HTMLButtonElement>(null)
+  const focus = useRef(false)
+  useLayoutEffect(() => {
+    if (!search && focus.current) trigger.current?.focus({ preventScroll: true })
+    focus.current = false
+  }, [search])
+  function dismiss() {
+    focus.current = true
+    setSearch(false)
+  }
+  return search ? (
+    <div className="editor-stack">
+      <TaskSearch
+        tasks={tasks}
+        candidates={candidates}
+        parentChoice={{ value, blur: () => setSearch(false) }}
+        link={(id) => {
+          choose(id)
+          dismiss()
+        }}
+        dismiss={dismiss}
+      />
+    </div>
+  ) : (
+    <button
+      id="parent-task"
+      type="button"
+      className="app-select"
+      role="combobox"
+      aria-expanded={false}
+      aria-haspopup="listbox"
+      aria-label={t('Parent task', 'Родительская задача')}
+      value={value}
+      ref={trigger}
+      onClick={() => setSearch(true)}
+      onKeyDown={(e) => {
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+          e.preventDefault()
+          setSearch(true)
+        }
+      }}
+    >
+      <span className="choice-label">{label}</span>
+      <ChevronDown className="choice-arrow" size={14} aria-hidden="true" />
+    </button>
   )
 }

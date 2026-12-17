@@ -14,51 +14,71 @@ type LinkProps = {
   link: (id: string) => void
 }
 
-function LinkPicker({ tasks, owner, list, parent, link, dismiss }: LinkProps & { dismiss: () => void }) {
+export const taskChoiceLimit = 40
+
+// Use the same result labels and cap for both directions of a relation.
+export function TaskSearch({
+  tasks,
+  candidates,
+  link,
+  dismiss,
+  parentChoice,
+}: {
+  tasks: Task[]
+  candidates: Task[]
+  link: (id: string) => void
+  dismiss: () => void
+  parentChoice?: { value: string; blur: () => void }
+}) {
   const { t, when, time } = useText()
   const [query, filter] = useState('')
-  const candidates = useMemo(
-    () => subtaskChoices(tasks, owner, list, parent),
-    [tasks, owner, list, parent],
-  )
   const byId = useMemo(() => new Map(tasks.map((row) => [row.id, row])), [tasks])
   const key = searchKey(query)
   // Keep the popup small even when a list contains thousands of tasks.
   const rows = []
-  const limit = 40
+  if (parentChoice && !key) rows.push({ value: '', label: t('None', 'Нет') })
   for (const item of candidates) {
     if (key && !searchKey(item.title).includes(key)) continue
     const group = item.parent && byId.get(item.parent)?.title
     const date =
       item.date && [when(item.date), item.start != null && time(item.start)].filter(Boolean).join(' ')
-    const repeat = item.rule && t('Entire series', 'Вся серия')
+    const repeat = item.rule && !parentChoice && t('Entire series', 'Вся серия')
     const layer = t('Layer ', 'Слой ') + item.layer
     const label = [item.title, group, date, repeat, layer].filter(Boolean).join(' · ')
     rows.push({ value: item.id, label })
-    if (rows.length > limit) break
+    if (rows.length > taskChoiceLimit) break
   }
   return (
     <>
-      <div className="check-input editor-link-picker">
-        <Search aria-hidden="true" />
+      <div className={parentChoice ? 'editor-link-picker' : 'check-input editor-link-picker'}>
+        {!parentChoice && <Search aria-hidden="true" />}
         <ChoiceSearch
-          label={t('Find a task in this list', 'Найти задачу в этом списке')}
+          id={parentChoice ? 'parent-task' : undefined}
+          current={parentChoice?.value}
+          blur={parentChoice?.blur}
+          label={
+            parentChoice
+              ? t('Parent task', 'Родительская задача')
+              : t('Find a task in this list', 'Найти задачу в этом списке')
+          }
           query={query}
           filter={filter}
-          rows={rows.slice(0, limit)}
+          rows={rows.slice(0, taskChoiceLimit)}
           choose={link}
           dismiss={dismiss}
         />
-        <IconButton label={t('Close task search', 'Закрыть поиск задач')} onClick={dismiss}>
-          <X />
-        </IconButton>
+        {!parentChoice && (
+          <IconButton label={t('Close task search', 'Закрыть поиск задач')} onClick={dismiss}>
+            <X />
+          </IconButton>
+        )}
       </div>
       {!rows.length && (
         <span role="status" className="hint">
           {t('No matching tasks in this list.', 'В этом списке нет подходящих задач.')}
         </span>
       )}
-      {rows.length > limit && (
+      {rows.length > taskChoiceLimit && (
         <span role="status" className="hint">
           {t(
             'Showing the first 40. Type to narrow the results.',
@@ -68,6 +88,14 @@ function LinkPicker({ tasks, owner, list, parent, link, dismiss }: LinkProps & {
       )}
     </>
   )
+}
+
+function LinkPicker({ tasks, owner, list, parent, link, dismiss }: LinkProps & { dismiss: () => void }) {
+  const candidates = useMemo(
+    () => subtaskChoices(tasks, owner, list, parent),
+    [tasks, owner, list, parent],
+  )
+  return <TaskSearch tasks={tasks} candidates={candidates} link={link} dismiss={dismiss} />
 }
 
 type SubtasksProps = LinkProps & {
@@ -103,19 +131,23 @@ export function EditorSubtasks({
   useLayoutEffect(() => {
     if (typing !== wasTyping.current) (typing ? input : add).current?.focus()
     wasTyping.current = typing
-  }, [typing])
+    if (typing && document.activeElement === input.current)
+      input.current?.scrollIntoView({ block: 'nearest' })
+  }, [typing, items.length])
   useLayoutEffect(() => {
-    if (choosing || !focus.current) return
-    const target = fromList.current
-      ?.closest('section')
-      ?.querySelector<HTMLButtonElement>('[data-child="' + CSS.escape(focus.current) + '"]')
+    if (choosing || focus.current === null) return
+    const target =
+      focus.current &&
+      fromList.current
+        ?.closest('section')
+        ?.querySelector<HTMLButtonElement>('[data-child="' + CSS.escape(focus.current) + '"]')
     focus.current = null
     const control = target || fromList.current
     control?.focus()
   }, [choosing])
   function finish(id?: string) {
     if (id && !disabled) links.link(id)
-    focus.current = id || 'cancel'
+    focus.current = id ?? ''
     choose(false)
   }
   function next() {

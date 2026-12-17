@@ -432,6 +432,9 @@ export function AppSelect({
 // Unlike a free-form suggestion, selecting a row returns its stable ID.
 // The same menu handles keyboard navigation, popup placement and focus.
 export function ChoiceSearch({
+  id,
+  current = '',
+  blur,
   rows,
   label,
   query,
@@ -439,6 +442,9 @@ export function ChoiceSearch({
   choose,
   dismiss,
 }: {
+  id?: string
+  current?: string
+  blur?: () => void
   rows: Item[]
   label: string
   query: string
@@ -447,7 +453,7 @@ export function ChoiceSearch({
   dismiss: () => void
 }) {
   const anchor = useRef<HTMLInputElement>(null)
-  const menu = useMenu(anchor, rows, '', choose, true)
+  const menu = useMenu(anchor, rows, current, choose, true)
   useLayoutEffect(() => {
     anchor.current?.focus()
     menu.show()
@@ -455,6 +461,7 @@ export function ChoiceSearch({
   return (
     <>
       <input
+        id={id}
         type="search"
         autoComplete="off"
         ref={anchor}
@@ -463,7 +470,10 @@ export function ChoiceSearch({
         placeholder={label}
         aria-autocomplete="list"
         value={query}
-        onBlur={menu.close}
+        onBlur={() => {
+          menu.close()
+          blur?.()
+        }}
         onClick={menu.show}
         onChange={(e) => {
           filter(e.target.value)
@@ -481,7 +491,8 @@ export function ChoiceSearch({
           ) {
             e.preventDefault()
             e.stopPropagation()
-            if (!e.repeat && rows.length === 1 && !rows[0].disabled) choose(rows[0].value)
+            if (!e.repeat && !e.ctrlKey && !e.metaKey && rows.length === 1 && !rows[0].disabled)
+              choose(rows[0].value)
             else menu.show()
           } else menu.attributes.onKeyDown(e)
         }}

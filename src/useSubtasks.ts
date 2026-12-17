@@ -23,7 +23,7 @@ export function useSubtasks(
   const [pending, setPending] = useState(draft?.pending)
   const conflict = useMemo(() => cardConflict(data, changes), [data, changes])
   const view = useMemo(() => withCardChanges(data, changes), [data, changes])
-  const items = useMemo(
+  const children = useMemo(
     () =>
       view.tasks
         .filter(
@@ -31,12 +31,15 @@ export function useSubtasks(
             child.parent === task.id ||
             (child.rule && Object.values(child.skip).some((day) => day?.parent === task.id)),
         )
-        .sort((a, b) => (a.rank ?? a.created) - (b.rank ?? b.created))
-        .map((child) => representative(child))
-        .filter((item) => item.parent === task.id),
+        .sort((a, b) => (a.rank ?? a.created) - (b.rank ?? b.created)),
     [view.tasks, task.id],
   )
-  const hasChildren = items.length > 0 || !!pending?.trim()
+  const items = useMemo(
+    () => children.map((child) => representative(child)).filter((item) => item.parent === task.id),
+    [children, task.id],
+  )
+  // Detaching one date does not remove a recurring child's other dates.
+  const hasChildren = children.length > 0 || !!pending?.trim()
 
   // Give an unsaved parent a place in the working tree for the same location,
   // cycle and recurrence rules that apply to an already stored record.
@@ -50,23 +53,26 @@ export function useSubtasks(
       return view
     return { ...view, tasks: view.tasks.map((row) => (row.id === task.id ? owner : row)) }
   }
-  function stage(next: Snapshot) {
-    setChanges(cardChanges(data, next, task.id, changes))
+  function stage(next: Snapshot, used?: CardChanges['usedDrafts']) {
+    const staged = cardChanges(data, next, task.id, changes)
+    if (staged && used?.size) staged.usedDrafts = new Map([...(changes?.usedDrafts ?? []), ...used])
+    setChanges(staged)
   }
   function append() {
     if (!pending?.trim()) return changes
-    const source = workspace()
     // A link to a recurring task belongs to the series, not one moved date.
     const parent = saved && task.rule ? { ...task, layer: fields.layer } : { ...task, ...fields }
     const child = childTasks(parent, [pending])[0]
     if (!child) return changes
     const last = items.at(-1)
     if (last) {
-      const previous = source.tasks.find((t) => t.id === last.id)!
+      const previous = children.find((t) => t.id === last.id)!
       const lastPosition = previous.rank ?? previous.created
       if (lastPosition >= child.created) child.rank = lastPosition + 1
     }
-    return cardChanges(data, { ...source, tasks: [...source.tasks, child] }, task.id)
+    const rows = new Map(changes?.rows)
+    rows.set(child.id, { after: child })
+    return { ...changes, rows, trash: changes?.trash ?? [] }
   }
   function accept() {
     if (conflict) return
@@ -78,13 +84,14 @@ export function useSubtasks(
     stage(applyCardEdit(workspace(), { occ, patch }))
   }
   function move(patch: Partial<Fields>) {
-    if ((saved && task.rule) || !items.length || (!('list' in patch) && !('section' in patch))) return
+    if ((saved && task.rule) || !children.length || (!('list' in patch) && !('section' in patch))) return
     const target = { ...fields, ...patch }
     stage(transfer(workspace(), [task.id], target.list, target.section, undefined, true))
   }
   function link(id: string) {
     const source = workspace()
-    const next = linkTasks(source, [id], task.id)
+    // Linking in the card is not a board move. Existing columns stay put.
+    const next = linkTasks(source, [id], task.id, 'keep')
     if (next !== source && !conflict) stage(next)
   }
   return {

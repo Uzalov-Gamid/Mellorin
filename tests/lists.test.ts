@@ -168,6 +168,19 @@ describe('sections, boards and hierarchy', () => {
     expect(linkTasks(moved, ['c']).tasks[2].parent).toBeUndefined()
     expect(normaliseTree({ ...data, tasks: data.tasks.slice(1) }).tasks[0].parent).toBeUndefined()
   })
+  it('can change just a task link without moving its board columns', () => {
+    const data = project()
+    const [main, child, leaf, other] = data.tasks
+    main.section = 'one'
+    child.section = 'two'
+    leaf.section = 'three'
+    const linked = linkTasks(data, [main.id], other.id, 'keep')
+    expect(linked.tasks[0]).toEqual({ ...main, parent: other.id })
+    expect(linked.tasks[1]).toBe(child)
+    expect(linked.tasks[2]).toBe(leaf)
+    expect(linkTasks(linked, [main.id]).tasks).toEqual(data.tasks)
+    expect(linkTasks(linked, [other.id], leaf.id, 'keep')).toBe(linked)
+  })
   it('duplicates a branch once with new internal IDs, checks and no source', () => {
     const s = project()
     s.tasks[0].checks = [{ id: 'check', done: true, title: 'One' }]

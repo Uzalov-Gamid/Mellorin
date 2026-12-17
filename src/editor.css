@@ -273,8 +273,9 @@ dialog .editor-sheet .editor-child-actions .text-button {
 dialog .editor-sheet .editor-child-actions .editor-add-child {
   color: var(--accent);
 }
-.editor-subtasks .editor-link-picker input[type='search'] {
+.editor-link-picker input[type='search'] {
   appearance: none;
+  width: 100%;
 }
 .editor-link-picker input::-webkit-search-cancel-button {
   appearance: none;

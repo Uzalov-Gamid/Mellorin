@@ -105,6 +105,12 @@ test('blank lines, Escape and discard cannot create orphan records or duplicate 
   await input.press('Escape')
   await expect(input).toHaveCount(0)
   await expect(field(d, 'Title')).toHaveValue('Presentation')
+  await quick(d, 'Temporary')
+  await button(d, 'Temporary').click()
+  await button(d, 'Delete').click()
+  await expect(d).toContainText('has not been saved')
+  await button(d, 'Delete entry').click()
+  await expect(button(d, 'Temporary')).toHaveCount(0)
   await quick(d, 'Title only')
   await button(d, 'Cancel').click()
   await button(d, 'Keep editing').click()
@@ -227,6 +233,7 @@ test('returning from a child restores the same scroll, schedule and unfinished i
   await page.setViewportSize({ width: 379, height: 540 })
   const d = await draft(page)
   for (let i = 1; i <= 12; i++) await quick(d, 'Step ' + i)
+  await expect(field(d, 'Subtask title')).toBeInViewport({ ratio: 0.95 })
   await button(d, 'Create').click()
   await card(page).click()
   await field(d, 'Title').fill('Presentation edited')
@@ -301,6 +308,17 @@ test('recurring child asks for scope in place, cancelling the choice keeps both 
   await expect
     .poll(async () => (await tasks(page)).find((t) => t.rule)?.skip[today]?.notes)
     .toEqual('Second change')
+  await card(page).click()
+  await button(d, 'Review today').click()
+  await button(d, 'Detach').click()
+  await button(d, 'Done').click()
+  await expect(button(d, 'Review today')).toHaveCount(0)
+  await expect(button(d, 'Note')).toBeDisabled()
+  await expect(button(d, 'Event')).toBeDisabled()
+  await button(d, 'Save').click()
+  await expect.poll(async () => (await tasks(page)).find((t) => t.rule)?.skip[today]?.parent).toBe('')
+  const rows = await tasks(page)
+  expect(rows.find((t) => t.rule)?.parent).toBe(rows.find((t) => t.title === 'Presentation')?.id)
 })
 
 test('a concurrent child edit cannot be overwritten by navigation or saving a parent draft', async ({
@@ -412,6 +430,119 @@ async function seed(page: Page, ru = false) {
   await page.reload()
   await expect(card(page, ru ? 'Подготовить презентацию' : 'Presentation')).toBeVisible()
 }
+
+test('both relation pickers keep large lists small and find tasks outside the initial choices', async ({
+  page,
+}) => {
+  await seed(page)
+  await page.evaluate(
+    async ({ storage, model }) => {
+      const { load, save, native } = await import(storage)
+      if (native) throw new Error('Browser fixtures only')
+      const { newTask } = await import(model)
+      const store = await load(false)
+      const extra = Array.from({ length: 1200 }, (_, i) => newTask('work', null, null, 'Work item ' + i))
+      await save(store, { ...store.data, tasks: [...store.data.tasks, ...extra] })
+    },
+    { storage: '/src/storage.ts', model: '/src/model.ts' },
+  )
+  await page.reload()
+  await card(page).click()
+  const d = dialog(page)
+  await button(d, 'Details').click()
+  const parent = d.getByRole('combobox', { name: 'Parent task', exact: true })
+  await parent.click()
+  const results = page.getByRole('option')
+  await expect(results).toHaveCount(40)
+  await parent.fill('WORK item 1199')
+  await expect(results).toHaveCount(1)
+  await parent.press('Escape')
+  await expect(parent).toBeFocused()
+  await expect(parent).toHaveText('None')
+  await parent.press('ArrowDown')
+  await parent.fill('item 1199')
+  await results.first().click()
+  await expect(parent).toHaveText('Work item 1199')
+  await button(d, 'Link existing task').click()
+  const input = d.getByRole('combobox', { name: 'Find a task in this list' })
+  await expect(results).toHaveCount(40)
+  await input.fill('item 1199')
+  await expect(results).toHaveCount(0)
+  await input.fill('item 1198')
+  await input.press('ControlOrMeta+Enter')
+  await expect(button(d, 'Work item 1198')).toHaveCount(0)
+  await input.press('Enter')
+  await expect(button(d, 'Work item 1198')).toBeFocused()
+  await button(d, 'Save').click()
+  await expect(d).toHaveCount(0)
+  const records = await tasks(page)
+  const main = records.find((row) => row.title === 'Presentation')!
+  expect(main.parent).toBe(records.find((row) => row.title === 'Work item 1199')!.id)
+  expect(records.find((row) => row.title === 'Work item 1198')?.parent).toBe(main.id)
+})
+
+test('a calendar child draft follows the parent link, survives cancelling the parent and is consumed only on Save', async ({
+  page,
+}) => {
+  await seed(page)
+  const d = dialog(page)
+  await card(page, 'Slides').click()
+  await field(d, 'Notes').fill('Review from the calendar')
+  await button(d, 'Open parent task').click()
+  await expect(field(d, 'Title')).toHaveValue('Presentation')
+  await button(d, 'Slides').click()
+  await expect(field(d, 'Notes')).toHaveValue('Review from the calendar')
+  await button(d, 'Done').click()
+  await button(d, 'Cancel').click()
+  await button(d, 'Discard').click()
+  expect((await tasks(page)).find((v) => v.title === 'Slides')!.notes).toEqual('')
+  await card(page).click()
+  await button(d, 'Slides').click()
+  await expect(field(d, 'Notes')).toHaveValue('Review from the calendar')
+  await field(d, 'Notes').fill('Final copy')
+  await button(d, 'Done').click()
+  await quick(d, 'Send slides')
+  await button(d, 'Save').click()
+  await expect
+    .poll(async () => (await tasks(page)).find((v) => v.title === 'Slides')?.notes)
+    .toBe('Final copy')
+  await card(page, 'Slides').click()
+  await expect(field(d, 'Notes')).toHaveValue('Final copy')
+  await expect(d.getByRole('alert')).toHaveCount(0)
+  await expect(d.getByText('Unsaved draft restored.', { exact: false })).toHaveCount(0)
+})
+
+test('a pending deletion is reversible, and deleting the parent cannot swallow edits made inside it', async ({
+  page,
+}) => {
+  await seed(page)
+  const d = dialog(page)
+  const find = async () => (await tasks(page)).find((v) => v.title === 'Slides')
+  const before = await find()
+  for (const action of ['Cancel', 'Save']) {
+    await card(page).click()
+    await button(d, 'Slides').click()
+    await button(d, 'Delete').click()
+    await button(d, 'Delete entry').click()
+    await expect(button(d, 'Slides')).toHaveCount(0)
+    expect(await find()).toEqual(before)
+    await button(d, 'Delete').click()
+    await expect(button(d, 'Delete entry')).toBeDisabled()
+    await expect(d).toContainText('Save or discard the subtask changes')
+    await button(d, 'Keep').click()
+    await button(d, action).click()
+    if (action === 'Cancel') {
+      await button(d, 'Discard').click()
+      expect(await find()).toEqual(before)
+    }
+  }
+  await expect.poll(find).toBeUndefined()
+  await page.keyboard.press('ControlOrMeta+z')
+  await expect.poll(find).toEqual(before)
+  await page.reload()
+  await card(page).click()
+  await expect(button(d, 'Slides')).toBeVisible()
+})
 
 test('attach from the same list, reverse the pending detach and preserve a complete branch across reload and undo', async ({
   page,
@@ -545,7 +676,11 @@ test.describe('Russian task family', () => {
     await expect(button(d, 'Открыть родительскую задачу')).toHaveText('Подготовить презентацию')
     await expect(field(d, 'Название')).not.toBeFocused()
     expect(Math.abs((await d.boundingBox())!.x - left)).toBeLessThan(2)
+    await d.screenshot({ path: info.outputPath('editor-child-details-ru.png'), animations: 'disabled' })
+    await button(d, 'Детали').click()
+    await expect(button(d, 'Детали')).toHaveAttribute('aria-expanded', 'false')
     await d.screenshot({ path: info.outputPath('editor-child-ru.png'), animations: 'disabled' })
+    await button(d, 'Детали').click()
     await page.setViewportSize({ width: 320, height: 534 })
     for (const label of ['Отделить', 'Готово', 'Отмена']) await expect(button(d, label)).toBeVisible()
     await expect.poll(() => d.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThan(2)
