@@ -1,6 +1,6 @@
 import { AppSelect } from './AppSelect'
 import { useMemo, useState } from 'react'
-import { ArrowDown, ArrowUp, ChevronRight, ListTree, Plus, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, ChevronRight, Plus, X } from 'lucide-react'
 import { type Task, type Check, type Snapshot, type Fields, id, type Occurrence } from './model'
 import { parseTags, reordered } from './editorModel'
 import { parentsFor, representative, searchKey } from './lists'
@@ -11,30 +11,22 @@ type Details = {
   fields: Fields
   patch: (v: Partial<Fields>) => void
   task: Task
-  instance?: Occurrence
   step: string
   setStep: (s: string) => void
   tags: string
   setTags: (s: string) => void
-  children: string[]
-  setChildren: (v: string[]) => void
   open: (o: Occurrence) => void
-  compose: (v: Partial<Task>) => void
 }
 export function EditorDetails({
   data,
   fields,
   patch,
   task,
-  instance,
   step,
   setStep,
   tags,
   setTags,
-  children,
-  setChildren,
   open,
-  compose,
 }: Details) {
   const { t } = useText()
   const [search, filter] = useState('')
@@ -54,13 +46,6 @@ export function EditorDetails({
   const parents = useMemo(
     () => parentsFor(data.tasks, [task.id], fields.list),
     [data.tasks, fields.list, task.id],
-  )
-  const subtasks = useMemo(
-    () =>
-      data.tasks
-        .filter((v) => v.parent === task.id)
-        .sort((a, b) => (a.rank ?? a.created) - (b.rank ?? b.created)),
-    [data.tasks, task.id],
   )
   const parent = parents.find((v) => v.id === fields.parent)
   const toggle = (s: string) => {
@@ -220,117 +205,41 @@ export function EditorDetails({
           )}
         </div>
       )}
-      {fields.kind === 'task' && (
-        <>
-          {(parents.length > 0 || !!fields.parent) && (
-            <div className="field-pair">
-              <label htmlFor="parent-task">{t('Parent task', 'Родительская задача')}</label>
-              <div className="editor-parent">
-                <AppSelect
-                  id="parent-task"
-                  aria-label={t('Parent task', 'Родительская задача')}
-                  value={fields.parent || ''}
-                  onValueChange={(next) => {
-                    const parent = parents.find((p) => p.id === next)
-                    patch({ parent: parent?.id, ...(parent ? { section: parent.section } : {}) })
-                  }}
-                >
-                  <option value="">{t('None', 'Нет')}</option>
-                  {fields.parent && !parent && (
-                    <option value={fields.parent} disabled>
-                      {t('Unavailable parent', 'Недоступная задача')}
-                    </option>
-                  )}
-                  {parents.map((v) => (
-                    <option key={v.id} value={v.id}>
-                      {v.title}
-                    </option>
-                  ))}
-                </AppSelect>
-                {parent && (
-                  <IconButton
-                    label={t('Open parent task', 'Открыть родительскую задачу')}
-                    onClick={() => open(representative(parent))}
-                  >
-                    <ChevronRight />
-                  </IconButton>
-                )}
-              </div>
-            </div>
-          )}
-          <section className="editor-subtasks" aria-label={t('Subtasks', 'Подзадачи')}>
-            <div className="editor-tree-head">
-              <ListTree size={16} />
-              <b>{t('Subtasks', 'Подзадачи')}</b>
-              <span className="spacer" />
-              <button
-                type="button"
-                className="text-button"
-                onClick={() => {
-                  if (instance)
-                    compose({
-                      list: instance.list,
-                      section: instance.section,
-                      parent: task.id,
-                      layer: instance.layer,
-                      kind: 'task',
-                      date: null,
-                      start: null,
-                    })
-                  else setChildren([...children, ''])
-                }}
+      {fields.kind === 'task' && (parents.length > 0 || !!fields.parent) && (
+        <div className="field-pair">
+          <label htmlFor="parent-task">{t('Parent task', 'Родительская задача')}</label>
+          <div className="editor-parent">
+            <AppSelect
+              id="parent-task"
+              aria-label={t('Parent task', 'Родительская задача')}
+              value={fields.parent || ''}
+              onValueChange={(next) => {
+                const parent = parents.find((p) => p.id === next)
+                patch({ parent: parent?.id, ...(parent ? { section: parent.section } : {}) })
+              }}
+            >
+              <option value="">{t('None', 'Нет')}</option>
+              {fields.parent && !parent && (
+                <option value={fields.parent} disabled>
+                  {t('Unavailable parent', 'Недоступная задача')}
+                </option>
+              )}
+              {parents.map((v) => (
+                <option key={v.id} value={v.id}>
+                  {v.title}
+                </option>
+              ))}
+            </AppSelect>
+            {parent && (
+              <IconButton
+                label={t('Open parent task', 'Открыть родительскую задачу')}
+                onClick={() => open(representative(parent))}
               >
-                <Plus />
-                {t('Add subtask', 'Добавить подзадачу')}
-              </button>
-            </div>
-            {instance
-              ? subtasks.map((v) => (
-                  <button
-                    key={v.id}
-                    type="button"
-                    className="editor-child"
-                    onClick={() => open(representative(v))}
-                  >
-                    <span className={v.done ? 'editor-finished' : ''}>{v.title}</span>
-                    <ChevronRight />
-                  </button>
-                ))
-              : children.map((title, i) => (
-                  <div className="check-input" key={i}>
-                    <input
-                      type="text"
-                      aria-label={t('Subtask title', 'Название подзадачи')}
-                      autoFocus
-                      required
-                      maxLength={500}
-                      placeholder={t('Subtask title', 'Название подзадачи')}
-                      value={title}
-                      onChange={(e) =>
-                        setChildren(children.map((v, j) => (i === j ? e.target.value : v)))
-                      }
-                      onKeyDown={(e) => {
-                        if (
-                          e.key === 'Enter' &&
-                          !e.nativeEvent.isComposing &&
-                          !e.metaKey &&
-                          !e.ctrlKey
-                        ) {
-                          e.preventDefault()
-                          if (title.trim()) setChildren([...children, ''])
-                        }
-                      }}
-                    />
-                    <IconButton
-                      label={t('Remove subtask', 'Убрать подзадачу')}
-                      onClick={() => setChildren(children.filter((_, j) => i !== j))}
-                    >
-                      <X />
-                    </IconButton>
-                  </div>
-                ))}
-          </section>
-        </>
+                <ChevronRight />
+              </IconButton>
+            )}
+          </div>
+        </div>
       )}
     </section>
   )

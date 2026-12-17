@@ -19,7 +19,7 @@ const select = (query) => waitFor(() => document.querySelector(query), query)
 const showsTask = (card, title) => card && card.textContent === title && !card.hasAttribute('title')
 const storedTask = async () => {
   const { rows } = await invoke('read_calendar')
-  return rows.find((row) => row.bucket === 'tasks')?.data
+  return rows.find((row) => row.bucket === 'tasks' && row.data.date)?.data
 }
 function input(field, value) {
   Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), 'value').set.call(field, value)
@@ -51,6 +51,22 @@ async function checkEditor(field, saved) {
   const next = await select(`.editor-layers input[value="${saved ? 3 : 2}"]`)
   next.click()
   await waitFor(() => next.checked, 'selected layer')
+}
+
+async function checkSubtasks(saved) {
+  const child = 'Select cover'
+  if (!saved) {
+    const add = await select('dialog[open] .editor-add-child')
+    add.click()
+    const title = await select('.editor-subtasks input[type=text]')
+    await waitFor(() => document.activeElement === title, 'inline input focus')
+    input(title, child)
+    const accept = await select('.editor-subtasks .check-input input + button:not(:disabled)')
+    accept.click()
+    await waitFor(() => title.value === '', 'next subtask line')
+  }
+  const row = await select('dialog[open] .editor-subtasks .editor-child')
+  if (row.getAttribute('aria-label') !== child) throw new Error('Wrong subtask on the parent card')
 }
 
 // Exercise the actual embedded WebView with deterministic two-finger wheel
@@ -95,6 +111,7 @@ async function run() {
   await checkEditor(field, !!task)
   // Use the input, submit button and native storage used by a regular user.
   input(field, title)
+  await checkSubtasks(!!task)
   const submit = await select('dialog[open] button[type=submit].primary:not(:disabled)')
   submit.click()
   await waitFor(() => showsTask(document.querySelector('.all-item'), title), 'calendar update')

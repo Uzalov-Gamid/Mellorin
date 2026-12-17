@@ -69,7 +69,15 @@ import { Language, IconButton, useText, capital, Sheet } from './ui'
 import { TimerStatus } from './deskFocus'
 import './desk.css'
 import './layerPicker.css'
-import { applyBulk, applyScopedEdit, BulkError, setSeriesAbandoned } from './toolsBulk'
+import { applyBulk, BulkError } from './toolsBulk'
+import {
+  type CardChanges,
+  withCardChanges,
+  cardConflict,
+  applyCardEdit,
+  cardReminder,
+  needsScope,
+} from './editorChanges'
 import { Sidebar } from './Panels'
 import { Preferences, type PreferenceSection } from './Preferences'
 import { UiPreferences, PopupOrigin, type PopupPoint } from './ui'
@@ -124,7 +132,7 @@ type Dialog =
   | { type: 'actions'; item: Occurrence; x: number; y: number; original: Task }
   | { type: 'list'; item: List }
   | { type: 'task'; item: EditorState; slot?: DraftSlot }
-  | { type: 'scope'; edit: Edit; original: Task }
+  | { type: 'scope'; edit: Edit; original: Task; related?: CardChanges }
   | { type: 'block'; zone: Zone | null; initial: Block }
   | null
 
@@ -888,12 +896,10 @@ function Calendar({
       settings: [settings],
     }
   }
-  function add(task: Task, children: Task[] = []) {
-    if (error) return
-    const v = showTarget(task.date, task.list, task.layer, {
-      ...data,
-      tasks: [...data.tasks, task, ...children],
-    })
+  function add(task: Task, related?: CardChanges) {
+    if (error || cardConflict(data, related)) return
+    const source = withCardChanges({ ...data, tasks: [...data.tasks, task] }, related)
+    const v = showTarget(task.date, task.list, task.layer, source)
     if (draft?.task.id === task.id) keepDraft(null)
     if (sheet && typeof sheet === 'object' && sheet.type === 'task' && sheet.item.sourceDraft)
       drafts.current.delete(sheet.item.sourceDraft)
@@ -905,24 +911,15 @@ function Calendar({
         ? t('Added to calendar', 'Добавлено в календарь')
         : t('Added to Tasks', 'Добавлено в задачи'),
     )
-    if (task.reminder) void permission()
+    if (task.reminder || cardReminder(related)) void permission()
     close()
   }
-  function apply(edit: Edit, scope: Scope = 'one') {
-    if (error) return
+  function apply(edit: Edit, scope: Scope = 'one', related?: CardChanges) {
+    if (error || cardConflict(data, related)) return
     const { occ, patch } = edit
     let result: Snapshot
     try {
-      const master =
-        occ.recurring && occ.abandoned && patch?.abandoned === false
-          ? data.tasks.find(
-              (v) => v.id === occ.id && v.abandoned && (v.abandonedOn || v.date) === occ.original,
-            )
-          : undefined
-      const base = master
-        ? { ...data, tasks: data.tasks.map((t) => (t === master ? setSeriesAbandoned(t, null) : t)) }
-        : data
-      result = applyScopedEdit(base, edit, scope)
+      result = applyCardEdit(withCardChanges(data, related), edit, scope)
     } catch (e) {
       if (e instanceof BulkError) {
         warnScope(t(e.en, e.ru))
@@ -964,24 +961,15 @@ function Calendar({
     if (sheet && typeof sheet === 'object' && (sheet.type === 'task' || sheet.type === 'scope'))
       drafts.current.delete(occ.key)
     commit(result, confirmation)
-    if (patch?.reminder) void permission()
+    if (patch?.reminder || cardReminder(related)) void permission()
     close()
   }
-  function edit(e: Edit) {
+  function edit(e: Edit, related?: CardChanges) {
     warnScope('')
-    if (
-      e.occ.recurring &&
-      (e.patch?.rule !== undefined || !isSingle(data, e.occ)) &&
-      !(
-        e.patch &&
-        Object.keys(e.patch).every((v) =>
-          ['done', 'abandoned', 'completedOn', 'completedUndated', 'checks'].includes(v),
-        )
-      )
-    ) {
+    if (needsScope(data, e)) {
       const original = data.tasks.find((t) => t.id === e.occ.id)
-      if (original) dialog({ type: 'scope', edit: e, original })
-    } else apply(e)
+      if (original) dialog({ type: 'scope', edit: e, original, related })
+    } else apply(e, 'one', related)
   }
   function complete(occ: Occurrence) {
     edit({ occ, patch: completion(occ, closed(occ) ? 'open' : 'done') })
@@ -1906,7 +1894,6 @@ function Calendar({
               canNotify={native && !demo}
               update={write}
               open={open}
-              compose={compose}
               keepDraft={(value) => {
                 const key = sheet.item.instance?.key
                 if (!key) keepDraft(value)
@@ -1920,6 +1907,7 @@ function Calendar({
           typeof sheet === 'object' &&
           sheet.type === 'scope' &&
           (!missingScopeList &&
+          !cardConflict(data, sheet.related) &&
           sameRecord(
             sheet.original,
             data.tasks.find((t) => t.id === sheet.original.id),
@@ -1929,7 +1917,7 @@ function Calendar({
               first={firstOpen(sheet.original, sheet.edit.occ.original)}
               close={close}
               edit={sheet.edit}
-              apply={(scope) => apply({ ...sheet.edit, single: scope === 'one' }, scope)}
+              apply={(scope) => apply({ ...sheet.edit, single: scope === 'one' }, scope, sheet.related)}
             />
           ) : (
             <Sheet

@@ -80,17 +80,24 @@ for (const expected of ['Created in Mellorin', 'Reopened in Mellorin']) {
   try {
     assert.equal(db.prepare('PRAGMA integrity_check').get().integrity_check, 'ok')
     const tasks = db.prepare("SELECT id, data FROM calendar WHERE bucket = 'tasks'").all()
-    assert.equal(tasks.length, 1)
-    const { id, data } = tasks[0]
+    assert.equal(tasks.length, 2)
+    const { id, data } = tasks.find((row) => JSON.parse(row.data).date)
     const task = JSON.parse(data)
+    const child = JSON.parse(tasks.find((row) => row.id !== id).data)
+    assert.equal(child.parent, id)
+    assert.equal(child.title, 'Select cover')
+    assert.equal(child.list, task.list)
+    assert.equal(child.layer, 2)
+    assert.equal(child.date, null)
     assert.equal(task.title, expected)
     assert.equal(task.layer, previous ? 3 : 2)
     assert.equal(task.priority, previous ? 1 : 3)
     assert.equal(task.notes, previous ? '' : 'First line\nSecond line\nThird line')
     assert.equal(task.start, null)
     assert.ok(task.date && task.list)
-    if (previous) assert.deepEqual({ id, date: task.date, list: task.list }, previous)
-    previous = { id, date: task.date, list: task.list }
+    const identity = { id, date: task.date, list: task.list, child: child.id }
+    if (previous) assert.deepEqual(identity, previous)
+    previous = identity
     console.log(
       expected,
       '· launch, edit, exit and database verification',

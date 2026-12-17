@@ -1,7 +1,7 @@
 import { DateField } from './DateField'
 import { SuggestInput, AppSelect, choiceOpen } from './AppSelect'
 import { TIME_BLOCKS_ENABLED } from './features'
-import { useState, useRef, useMemo, useLayoutEffect, type FormEvent } from 'react'
+import { useState, useRef, useMemo, useLayoutEffect, useEffect, type FormEvent } from 'react'
 import {
   Bookmark,
   CalendarDays,
@@ -9,6 +9,7 @@ import {
   CheckSquare2,
   ListTodo,
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
   SlidersHorizontal,
   Circle,
@@ -40,6 +41,8 @@ import {
   iso,
   validDay,
   parseRule,
+  firstOpen,
+  UnsupportedShift,
 } from './model'
 import { type Zone } from './layout'
 import { completion, closed } from './lists'
@@ -50,9 +53,12 @@ import { TaskLocation } from './TaskLocation'
 import { listColor } from './colors'
 import { TemplateLibrary } from './editorTemplates'
 import { EditorDetails } from './editorDetails'
+import { EditorSubtasks } from './editorSubtasks'
+import { useSubtasks, type SubtaskDraft } from './useSubtasks'
+import { type CardChanges, applyCardEdit, needsScope, withCardChanges } from './editorChanges'
+import { BulkError } from './toolsBulk'
 import {
   withChecklist,
-  childTasks,
   initialFields,
   applyTemplate,
   timedFields,
@@ -81,10 +87,10 @@ function fitDescription(field: HTMLTextAreaElement) {
   field.scrollTop = top
 }
 
-function useDescription(notes: string) {
+function useDescription(notes: string, active: boolean) {
   const ref = useRef<HTMLTextAreaElement>(null)
   useLayoutEffect(() => {
-    if (CSS.supports('field-sizing', 'content')) return
+    if (!active || CSS.supports('field-sizing', 'content')) return
     const field = ref.current!
     let width = 0
     let frame = 0
@@ -100,10 +106,10 @@ function useDescription(notes: string) {
       observer.disconnect()
       cancelAnimationFrame(frame)
     }
-  }, [])
+  }, [active])
   useLayoutEffect(() => {
-    if (!CSS.supports('field-sizing', 'content')) fitDescription(ref.current!)
-  }, [notes])
+    if (active && !CSS.supports('field-sizing', 'content')) fitDescription(ref.current!)
+  }, [notes, active])
   return ref
 }
 
@@ -113,7 +119,7 @@ export type EditorState = {
   instance?: Occurrence
   expanded?: boolean
   sourceDraft?: string
-  draft?: { step: string; tags: string; children: string[]; fields?: Fields; rule?: string }
+  draft?: SubtaskDraft & { step: string; tags: string; fields?: Fields; rule?: string }
 }
 export function TaskEditor({
   data,
@@ -124,21 +130,21 @@ export function TaskEditor({
   clone,
   canNotify,
   open,
-  compose,
   update,
   keepDraft,
   previewSlot,
+  nested,
 }: Basic & {
   state: EditorState
-  add: (t: Task, children?: Task[]) => void
-  change: (edit: Edit) => void
+  add: (t: Task, related?: CardChanges) => void
+  change: (edit: Edit, related?: CardChanges) => void
   clone: (t: Task, sourceDraft?: string) => void
   canNotify: boolean
   open: (o: Occurrence) => void
-  compose: (initial: Partial<Task>) => void
   update: (s: Snapshot) => void
   keepDraft: (d: EditorState | null) => void
   previewSlot?: (slot: DraftSlot) => void
+  nested?: { title: string; done: (next: Snapshot) => void }
 }) {
   const { t } = useText()
   const { task, instance, draft } = state
@@ -162,29 +168,43 @@ export function TaskEditor({
     )
       previewSlot({ date, start, duration, list, color, kind })
   }, [fields, previewSlot])
+  const subtasks = useSubtasks(data, task, fields, !!instance, draft)
   function patch(p: Partial<Fields>) {
+    subtasks.move(p)
     setError('')
     set((old) => ({ ...old, ...p }))
   }
-  const childrenExist = !!instance && data.tasks.some((t) => t.parent === task.id)
-  const [more, setMore] = useState(
-    state.expanded ?? (!!fields.checks.length || !!fields.parent || childrenExist),
-  )
+  const [more, setMore] = useState(state.expanded ?? !!fields.checks.length)
   const [repeat, setRepeat] = useState(draft?.rule ?? task.rule)
   const [isRemoving, setRemoving] = useState(false)
   const [templates, setTemplates] = useState(false)
   const [step, setStep] = useState(draft?.step || '')
   const [tags, setTags] = useState(draft?.tags ?? fields.tags.join(', '))
-  const [children, setChildren] = useState<string[]>(draft?.children || [])
-  const hasChildren = childrenExist || children.length > 0
+  const { pending, changes, hasChildren } = subtasks
   const childrenHint = t('Only tasks can have subtasks.', 'Подзадачи могут быть только у задач.')
   const [error, setError] = useState('')
   const ref = useRef<HTMLInputElement>(null)
-  const description = useDescription(fields.notes)
+  const [child, showChild] = useState<EditorState>()
+  const [scope, setScope] = useState<{ edit: Edit; related?: CardChanges }>()
+  const [discard, setDiscard] = useState(false)
+  const description = useDescription(fields.notes, !child)
   const focusTitle = !instance && !task.title
   const form = useRef<HTMLFormElement>(null)
+  const position = useRef<{ top: number; notes: number; id: string } | null>(null)
+  useEffect(() => {
+    const saved = position.current
+    if (child || !saved) return
+    const content = form.current?.querySelector<HTMLElement>('.dialog-content')
+    if (!content) return
+    position.current = null
+    const trigger = content.querySelector<HTMLElement>('[data-child="' + CSS.escape(saved.id) + '"]')
+    ;(trigger || content).focus({ preventScroll: true })
+    content.scrollTop = saved.top
+    if (description.current) description.current.scrollTop = saved.notes
+  }, [child, description])
   const list = data.lists.find((l) => l.id === fields.list)
-  const stale = !!instance && changedTask(task, data)
+  const stale =
+    useMemo(() => !!instance && changedTask(task, data), [instance, task, data]) || subtasks.conflict
   const note = fields.kind === 'note'
   const rule = !fields.date || note ? '' : repeat
   const label = instance ? t('Edit', 'Изменить') : t('New', 'Добавить')
@@ -192,18 +212,47 @@ export function TaskEditor({
     fields.kind === 'task' ? t('task', 'задачу') : note ? t('note', 'заметку') : t('event', 'событие')
   const actions = fields.kind === 'task' && !!instance
   const result = () => cleanFields(withChecklist(fields, step, tags))
+  function openChild(item: Occurrence) {
+    const row = subtasks.view.tasks.find((v) => v.id === item.id)
+    if (!row || stale) return
+    position.current = {
+      top: form.current?.querySelector('.dialog-content')?.scrollTop ?? 0,
+      notes: description.current?.scrollTop ?? 0,
+      id: item.id,
+    }
+    showChild({ task: row, instance: item })
+  }
+  function requestCancel() {
+    if (
+      changes ||
+      pending?.trim() ||
+      (nested &&
+        instance &&
+        (Object.keys(difference(instance, result())).length || repeat !== task.rule))
+    ) {
+      setDiscard(true)
+      return
+    }
+    cancel()
+  }
   function cancel() {
     if (draft) keepDraft(null)
     close()
   }
   function stash() {
     if (instance) {
-      if (Object.keys(difference(instance, result())).length || repeat !== task.rule || step.trim()) {
+      if (
+        Object.keys(difference(instance, result())).length ||
+        repeat !== task.rule ||
+        step.trim() ||
+        changes ||
+        pending?.trim()
+      ) {
         keepDraft({
           task,
           instance,
           expanded: more,
-          draft: { step, tags, children, fields, rule: repeat },
+          draft: { step, tags, changes, pending, fields, rule: repeat },
         })
       } else if (draft) keepDraft(null)
       return
@@ -211,19 +260,48 @@ export function TaskEditor({
     if (
       !emptyContent(withChecklist(fields, step, tags)) ||
       fields.section ||
-      children.some((v) => v.trim())
+      changes ||
+      pending?.trim()
     ) {
       keepDraft({
         sourceDraft: state.sourceDraft,
         task: { ...task, ...fields, rule: repeat },
         expanded: more,
-        draft: { step, tags, children },
+        draft: { step, tags, changes, pending },
       })
     } else if (draft) keepDraft(null)
   }
   function outside() {
+    if (nested) return requestCancel()
     stash()
     close()
+  }
+  function saveEdit(edit: Edit, related?: CardChanges, chosen?: Scope) {
+    if (!nested) return change(edit, related)
+    if (stale) return
+    if (!chosen && needsScope(data, edit)) {
+      setRemoving(false)
+      setScope({ edit, related })
+      return
+    }
+    try {
+      const next = applyCardEdit(
+        withCardChanges(data, related),
+        chosen ? { ...edit, single: chosen === 'one' } : edit,
+        chosen,
+      )
+      nested.done(next)
+    } catch (e) {
+      if (e instanceof BulkError) setError(t(e.en, e.ru))
+      else if (e instanceof UnsupportedShift)
+        setError(
+          t(
+            'Move just this occurrence or change the repeat pattern.',
+            'Перенесите один повтор или измените правило серии.',
+          ),
+        )
+      else throw e
+    }
   }
   function valid(result: Fields) {
     if (!result.title.trim()) {
@@ -231,7 +309,7 @@ export function TaskEditor({
       return false
     }
     if (stale) return false
-    if (!validLocation(result, data, instance)) {
+    if (!validLocation(result, subtasks.view, instance)) {
       setError(
         t(
           'The list, section or parent has changed. Choose a current location.',
@@ -257,11 +335,6 @@ export function TaskEditor({
     }
     if (result.kind !== 'task' && hasChildren) {
       setError(childrenHint)
-      return false
-    }
-    if (result.kind === 'task' && children.some((v) => !v.trim())) {
-      setMore(true)
-      setError(t('Enter a title for every subtask.', 'Введите названия всех подзадач.'))
       return false
     }
     if (result.date && (!validDay(result.date) || !validDay(endDate(result)))) {
@@ -306,20 +379,21 @@ export function TaskEditor({
     e?.preventDefault()
     const value = result()
     if (!valid(value)) return
+    const related = subtasks.append()
     if (instance) {
       const diff = difference(instance, value)
       if (rule !== task.rule) diff.rule = rule
       if (status) Object.assign(diff, completion({ ...instance, ...value }, status))
-      if (!Object.keys(diff).length) {
+      if (!Object.keys(diff).length && !related) {
         cancel()
         return
       }
       // A repeat may need a second decision. Keep edits until it is applied.
-      if (instance.recurring) stash()
-      change({ occ: instance, patch: diff })
+      if (instance.recurring && !nested) stash()
+      saveEdit({ occ: instance, patch: diff }, related)
     } else {
       const next = { ...task, ...value, rule }
-      add(next, childTasks(next, children))
+      add(next, related)
     }
   }
   function leave(action: () => void) {
@@ -342,9 +416,38 @@ export function TaskEditor({
     setError('')
     requestAnimationFrame(() => ref.current?.focus())
   }
+  if (child) {
+    const workspace = subtasks.workspace()
+    const back = () => showChild(undefined)
+    return (
+      <TaskEditor
+        key={child.task.id}
+        data={workspace}
+        state={child}
+        canNotify={canNotify}
+        close={back}
+        add={add}
+        change={change}
+        clone={(copy) => {
+          subtasks.stage({ ...workspace, tasks: [...workspace.tasks, copy] })
+          back()
+        }}
+        open={back}
+        update={(next) => update({ ...data, templates: next.templates })}
+        keepDraft={() => {}}
+        nested={{
+          title: fields.title.trim() || t('New task', 'Новая задача'),
+          done: (next) => {
+            subtasks.stage(next)
+            back()
+          },
+        }}
+      />
+    )
+  }
   return (
     <>
-      <Sheet title={label + ' ' + suffix} close={instance ? outside : cancel} onOutside={outside}>
+      <Sheet title={label + ' ' + suffix} close={instance ? outside : requestCancel} onOutside={outside}>
         <form
           className="editor-form editor-sheet"
           ref={form}
@@ -395,6 +498,17 @@ export function TaskEditor({
             }
             entry={
               <>
+                {nested && (
+                  <button
+                    type="button"
+                    className="text-button editor-back"
+                    aria-label={t('Open parent task', 'Открыть родительскую задачу')}
+                    onClick={() => form.current?.requestSubmit()}
+                  >
+                    <ChevronLeft aria-hidden="true" />
+                    <span>{nested.title}</span>
+                  </button>
+                )}
                 {instance && draft && !stale && (
                   <p className="hint" role="status">
                     {t(
@@ -443,6 +557,17 @@ export function TaskEditor({
                   placeholder={note ? t('Note text', 'Текст заметки') : t('Description', 'Описание')}
                   onChange={(e) => patch({ notes: e.target.value })}
                 />
+                {fields.kind === 'task' && (
+                  <EditorSubtasks
+                    items={subtasks.items}
+                    pending={pending}
+                    setPending={subtasks.setPending}
+                    accept={subtasks.accept}
+                    toggle={subtasks.toggle}
+                    open={openChild}
+                    disabled={stale}
+                  />
+                )}
               </>
             }
             actions={
@@ -519,19 +644,15 @@ export function TaskEditor({
             {' '}
             {more && (
               <EditorDetails
-                data={data}
+                data={subtasks.view}
                 fields={fields}
                 patch={patch}
                 task={task}
-                instance={instance}
                 tags={tags}
                 setTags={setTags}
                 step={step}
                 setStep={setStep}
-                children={children}
-                setChildren={setChildren}
                 open={(o) => leave(() => open(o))}
-                compose={(v) => leave(() => compose(v))}
               />
             )}
             {actions && more && (
@@ -580,6 +701,14 @@ export function TaskEditor({
               {error}
             </p>
           )}
+          {nested && (
+            <p className="hint editor-message">
+              {t(
+                'Changes will be saved with the main task.',
+                'Изменения сохранятся вместе с основной задачей.',
+              )}
+            </p>
+          )}
           <footer>
             <ColorPicker
               label={
@@ -594,7 +723,7 @@ export function TaskEditor({
               change={(color) => patch({ color })}
             />
             <TaskLocation lists={data.lists} original={instance?.list} fields={fields} patch={patch} />
-            <button type="button" tabIndex={0} className="plain editor-cancel" onClick={cancel}>
+            <button type="button" tabIndex={0} className="plain editor-cancel" onClick={requestCancel}>
               {t('Cancel', 'Отмена')}
             </button>
             <button
@@ -603,11 +732,56 @@ export function TaskEditor({
               className="primary"
               disabled={stale || !fields.title.trim()}
             >
-              {instance ? t('Save', 'Сохранить') : t('Create', 'Создать')}
+              {nested ? t('Done', 'Готово') : instance ? t('Save', 'Сохранить') : t('Create', 'Создать')}
             </button>
           </footer>
         </form>
       </Sheet>
+      {scope && (
+        <ScopeEditor
+          edit={scope.edit}
+          warning={
+            stale
+              ? t('This task changed. Return to the card.', 'Задача изменилась. Вернитесь в карточку.')
+              : error
+          }
+          first={firstOpen(task, scope.edit.occ.original)}
+          close={() => {
+            setScope(undefined)
+            setError('')
+          }}
+          apply={(choice) => saveEdit(scope.edit, scope.related, choice)}
+        />
+      )}
+      {discard && (
+        <Sheet
+          small
+          title={t('Discard changes?', 'Отменить изменения?')}
+          close={() => setDiscard(false)}
+        >
+          <div className="dialog-content">
+            <p className="hint">
+              {nested
+                ? t(
+                    'The parent draft will stay open.',
+                    'Черновик родительской задачи останется открытым.',
+                  )
+                : t(
+                    'Unsaved changes to this task and its subtasks will be lost.',
+                    'Несохранённые правки задачи и её подзадач пропадут.',
+                  )}
+            </p>
+          </div>
+          <footer>
+            <button type="button" data-focus className="plain" onClick={() => setDiscard(false)}>
+              {t('Keep editing', 'Продолжить правку')}
+            </button>
+            <button type="button" className="danger" onClick={cancel}>
+              {t('Discard', 'Не сохранять')}
+            </button>
+          </footer>
+        </Sheet>
+      )}
       {templates && (
         <TemplateLibrary
           data={data}
@@ -624,7 +798,7 @@ export function TaskEditor({
             <p className="hint">
               {t('You can restore this entry from Trash.', 'Запись можно восстановить из корзины.')}
             </p>
-            {childrenExist && (
+            {subtasks.items.length > 0 && (
               <p className="hint">
                 {t('Subtasks will stay in their list.', 'Подзадачи останутся в своём списке.')}
               </p>
@@ -638,7 +812,7 @@ export function TaskEditor({
               type="button"
               className="danger"
               disabled={stale}
-              onClick={() => change({ occ: instance, patch: null })}
+              onClick={() => saveEdit({ occ: instance, patch: null })}
             >
               {t('Delete entry', 'Удалить запись')}
             </button>
