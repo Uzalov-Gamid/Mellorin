@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { backup, exportIcs, importSource, readSource, restore } from '../src/imports'
-import { demoMeeting, meetingFor, meetingLink, meetingLinks } from '../src/meeting'
+import { demoMeeting, meetingFor, meetingLink, meetingLinks, meetingRange } from '../src/meeting'
 import { empty, expand } from '../src/model'
 import cases from './meeting-links.json'
 
@@ -25,6 +25,49 @@ describe('meeting detection', () => {
     expect([...meetingLinks(text).keys()]).toEqual([meet, zoom, teams])
     expect(meetingLinks('https://example.org/?url=' + meet).size).toBe(0)
     expect(meetingLinks('not' + meet).size).toBe(0)
+  })
+
+  it('selects the exact invitation without selecting another secret or an embedded link', () => {
+    const second = zoom.replace('example', 'Example')
+    const original = second.replace('zoom.us', 'ZOOM.us')
+    const otherText = 'https://example.org/?url=' + second + '\n' + zoom + '\nInvite: ('
+    expect(meetingRange(otherText, second)).toBeUndefined()
+    const range = meetingRange(otherText + original + '),', second)
+    expect(range).toEqual([otherText.length, otherText.length + original.length])
+  })
+
+  it('recognizes multiple services in a Russian invitation without exposing entry tokens in previews', () => {
+    const mts = 'https://my.mts-link.ru/j/123456789/12345678901'
+    const telemost = 'https://telemost.yandex.ru/j/12345678901234'
+    const jazz = 'https://salutejazz.ru/calls/r0om42?psw=FakeExample'
+    const task = {
+      kind: 'task',
+      title: 'Проверка макета (' + mts + ')',
+      notes: 'Основная комната «' + mts + '»\nРезерв\n' + telemost + '\n' + jazz + '.',
+    } as const
+    const view = meetingFor(task, true)
+    expect(view?.title).toBe('Проверка макета')
+    expect(view?.preview).toBe('Основная комната\nРезерв')
+    expect(view?.links.map((link) => link.provider)).toEqual([
+      'МТС Линк',
+      'Яндекс Телемост',
+      'СалютДжаз',
+    ])
+    expect(view?.links.map((link) => link.url)).toEqual([mts, telemost, jazz])
+    expect(task.notes).toContain(jazz)
+  })
+
+  it('handles an invitation label without a space and localizes the fallback room name', () => {
+    const mts = 'https://my.mts-link.ru/j/123456789/12345678901'
+    const jazz = 'https://salutejazz.ru/calls/r0om42?psw=FakeExample'
+    const task = { kind: 'task', title: mts, notes: 'Ссылка:' + jazz } as const
+    const room = meetingFor(task, true, false)
+    expect(room?.title).toBe('MTS Link')
+    expect(room?.preview).toBe('')
+    expect(room?.links.map((link) => link.url)).toEqual([mts, jazz])
+    expect(meetingFor(task, false, true)?.title).toBe('МТС Линк')
+    expect(meetingLinks('https://example.org/link:' + mts).size).toBe(0)
+    expect(meetingLinks('data:' + mts).size).toBe(0)
   })
 
   it('keeps task and event data untouched, omits join tokens from grid titles and ignores notes', () => {
@@ -75,6 +118,18 @@ function parse(...entries: string[]) {
 }
 
 describe('meeting imports', () => {
+  it('recognizes the same room in ICS fields and pasted titles across all supported providers', () => {
+    for (const [url, provider] of Object.entries(cases.accepted)) {
+      const item = parse(event('CONFERENCE;FEATURE=VIDEO:' + url + '\nURL:' + url)).items[0]
+      const links = [meetingLink(url)]
+      expect(meetingFor(item, true), url).toMatchObject({ links, preview: '' })
+      expect(meetingFor({ ...item, title: url, notes: '' }), url).toMatchObject({
+        title: provider,
+        links,
+      })
+    }
+  })
+
   it('keeps public URL and CONFERENCE links, survives backup and export without duplication', () => {
     const preview = parse(
       event('DESCRIPTION:Agenda\nCONFERENCE;FEATURE=VIDEO:' + zoom + '\nURL:' + zoom),

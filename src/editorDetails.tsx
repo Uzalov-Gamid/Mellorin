@@ -5,6 +5,7 @@ import { TaskSearch, taskChoiceLimit } from './editorSubtasks'
 import { type Task, type Check, type Snapshot, type Fields, id } from './model'
 import { parseTags, reordered } from './editorModel'
 import { parentsFor, searchKey } from './lists'
+import { displayTitle } from './meeting'
 import { IconButton, useText } from './ui'
 
 type Details = {
@@ -209,8 +210,11 @@ export function EditorDetails({ data, fields, patch, task, step, setStep, tags, 
               candidates={parents}
               value={fields.parent ?? ''}
               label={
-                parent?.title ??
-                (fields.parent ? t('Unavailable parent', 'Недоступная задача') : t('None', 'Нет'))
+                parent
+                  ? displayTitle(parent)
+                  : fields.parent
+                    ? t('Unavailable parent', 'Недоступная задача')
+                    : t('None', 'Нет')
               }
               choose={chooseParent}
             />
@@ -230,7 +234,7 @@ export function EditorDetails({ data, fields, patch, task, step, setStep, tags, 
                 )}
                 {parents.map((v) => (
                   <option key={v.id} value={v.id}>
-                    {v.title}
+                    {displayTitle(v)}
                   </option>
                 ))}
               </AppSelect>

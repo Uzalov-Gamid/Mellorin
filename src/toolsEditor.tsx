@@ -1,3 +1,5 @@
+import { copyText } from './clipboard'
+import { displayTitle } from './meeting'
 import { TaskTags } from './TaskTags'
 import { DateField } from './DateField'
 import { SuggestInput, AppSelect, choiceOpen } from './AppSelect'
@@ -50,31 +52,6 @@ import {
   BulkError,
 } from './toolsBulk'
 import type { TaskActions } from './taskActions'
-
-export async function copyText(value: string) {
-  try {
-    await navigator.clipboard.writeText(value)
-    return true
-  } catch {
-    // Some webviews only offer the document-level clipboard for trusted gestures.
-    const host = document.querySelector('dialog[open]') || document.body
-    const box = document.createElement('textarea')
-    const focused = document.activeElement
-    try {
-      box.value = value
-      box.className = 'tools-clipboard'
-      box.readOnly = true
-      host.appendChild(box)
-      box.select()
-      return document.execCommand('copy')
-    } catch {
-      return false
-    } finally {
-      box.remove()
-      if (focused instanceof HTMLElement) focused.focus({ preventScroll: true })
-    }
-  }
-}
 
 type DateAction = Extract<BulkAction, { kind: 'date' }>
 type EditProps = {
@@ -571,7 +548,7 @@ function ParentPicker({
             aria-pressed={selected === p.id}
             onClick={() => change({ kind: 'parent', parent: p.id })}
           >
-            {p.title}
+            {displayTitle(p)}
             {selected === p.id && <Check />}
           </button>
         ))}
@@ -787,11 +764,11 @@ export function BulkEditor({ data, items, actions: a, close, initial, drag }: Ed
         <div className="dialog-content" ref={body}>
           <details className="tools-summary">
             <summary>
-              {rows.length === 1 ? first.title : t('Selected', 'Выбрано') + ' · ' + rows.length}
+              {rows.length === 1 ? displayTitle(first) : t('Selected', 'Выбрано') + ' · ' + rows.length}
             </summary>
             {rows.map((o) => (
               <div key={o.key}>
-                {o.title} · {when(o.date)} {o.start !== null ? time(o.start) : ''}
+                {displayTitle(o)} · {when(o.date)} {o.start !== null ? time(o.start) : ''}
               </div>
             ))}
           </details>
@@ -935,11 +912,11 @@ export function BulkEditor({ data, items, actions: a, close, initial, drag }: Ed
               {prompted.map(([o, ...rest]) => (
                 <label key={o.id}>
                   <span>
-                    {o.title} · {when(o.original)}
+                    {displayTitle(o)} · {when(o.original)}
                     {rest.length ? ' +' + rest.length : ''}
                   </span>
                   <AppSelect
-                    aria-label={t('Scope for ', 'Повторы · ') + o.title}
+                    aria-label={t('Scope for ', 'Повторы · ') + displayTitle(o)}
                     value={scope(o)}
                     onValueChange={(next) => {
                       setConfirmed(false)

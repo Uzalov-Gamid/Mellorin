@@ -101,6 +101,7 @@ export function withChecklist(fields: Fields, step: string, tags: string): Field
 
 export function cleanFields(fields: Fields): Fields {
   const out = { ...fields }
+  if ('meetingUrl' in out) out.meetingUrl = out.meetingUrl?.trim() || undefined
   if (out.kind !== 'task') {
     out.done = false
     out.abandoned = undefined
@@ -124,7 +125,13 @@ export function asFields(o: Occurrence) {
 }
 export function emptyContent(f: Fields) {
   return (
-    !f.title.trim() && !f.notes.trim() && !f.tags.length && !f.checks.length && !f.priority && !f.color
+    !f.title.trim() &&
+    !f.notes.trim() &&
+    !f.meetingUrl?.trim() &&
+    !f.tags.length &&
+    !f.checks.length &&
+    !f.priority &&
+    !f.color
   )
 }
 export function copyChecks(checks: Check[]): Check[] {
@@ -136,6 +143,7 @@ export function createTemplate(name: string, fields: Fields): Task {
     ...newTask(source.list),
     templateName: name.trim(),
     color: source.color,
+    meetingUrl: source.meetingUrl,
     title: source.title.trim(),
     kind: source.kind,
     priority: source.priority,
@@ -149,6 +157,7 @@ export function applyTemplate(fields: Fields, template: Task): Fields {
     ...fields,
     title: template.title,
     color: template.color || fields.color,
+    meetingUrl: template.meetingUrl,
     notes: template.notes,
     priority: template.priority,
     kind: template.kind,

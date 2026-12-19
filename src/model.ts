@@ -74,6 +74,7 @@ export type Fields = {
   color?: string
   title: string
   notes: string
+  meetingUrl?: string
   list: string
   layer: Layer
   kind: Kind
@@ -376,6 +377,7 @@ export function occurrence(task: Task, original: Day | null = task.date): Occurr
     color,
     title,
     notes,
+    meetingUrl,
     list,
     layer,
     kind,
@@ -407,6 +409,7 @@ export function occurrence(task: Task, original: Day | null = task.date): Occurr
     color,
     title,
     notes,
+    meetingUrl,
     list,
     layer,
     kind,
@@ -442,6 +445,7 @@ export function occurrence(task: Task, original: Day | null = task.date): Occurr
       : {}),
     ...(original && task.skip[original]?.section === '' ? { section: undefined } : {}),
     ...(original && task.skip[original]?.color === '' ? { color: undefined } : {}),
+    ...(original && task.skip[original]?.meetingUrl === '' ? { meetingUrl: undefined } : {}),
     ...(original && task.skip[original]?.parent === '' ? { parent: undefined } : {}),
   }
 }
@@ -728,7 +732,9 @@ export function editTasks(data: Snapshot, edits: Edit[], scope: Scope = 'one'): 
   const tasks = data.tasks.slice()
   const byId = edits.length > 3 ? new Map(tasks.map((t, i) => [t.id, i])) : null
   const removed = new Set<number>()
-  for (const { occ, patch, single } of edits) {
+  for (const { occ, patch: change, single } of edits) {
+    // Only the stored override needs the empty-string marker for "no room today".
+    const patch = change?.meetingUrl === '' ? { ...change, meetingUrl: undefined } : change
     const i = byId ? (byId.get(occ.id) ?? -1) : tasks.findIndex((t) => t.id === occ.id)
     if (i < 0 || removed.has(i)) continue
     const t = tasks[i]
@@ -766,6 +772,7 @@ export function editTasks(data: Snapshot, edits: Edit[], scope: Scope = 'one'): 
       if (patch && ('section' in patch || (patch.list && patch.list !== t.list)))
         fields.section = patch.section || ''
       if (patch && 'color' in patch) fields.color = patch.color || ''
+      if (patch && 'meetingUrl' in patch) fields.meetingUrl = patch.meetingUrl || ''
       tasks[i] = {
         ...t,
         skip: {
@@ -844,6 +851,7 @@ export function editTasks(data: Snapshot, edits: Edit[], scope: Scope = 'one'): 
           if (!changeRule) {
             const copy = closedCopy(t, d)
             if (!copy.color && (t.color || patch.color)) copy.color = ''
+            if (!copy.meetingUrl && (t.meetingUrl || patch.meetingUrl)) copy.meetingUrl = ''
             if (!copy.section && (t.section || patch.section)) copy.section = ''
             if (!copy.parent && (t.parent || patch.parent)) copy.parent = ''
             skip[shifted] = p?.single ? { ...copy, single: true } : copy
@@ -903,6 +911,7 @@ export function difference(before: Occurrence, after: Fields): Patch {
     'done',
     'priority',
     'notes',
+    'meetingUrl',
     'tags',
     'checks',
     'reminder',
@@ -917,6 +926,8 @@ export function difference(before: Occurrence, after: Fields): Patch {
   ] as const) {
     if (differs(before[k], after[k])) Object.assign(patch, { [k]: after[k] })
   }
+  // Trash recovery also stores this difference directly as a date override.
+  if (before.recurring && 'meetingUrl' in patch && !patch.meetingUrl) patch.meetingUrl = ''
   return patch
 }
 export function activeTasks(s: Snapshot) {

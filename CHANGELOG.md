@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### 1.0.0-alpha.23
+
+- Recognize supported MTS Link, Yandex Telemost, SaluteJazz, Webex and Jitsi Meet invitations alongside Google Meet, Zoom and Microsoft Teams. Existing tasks and events gain controls when read. No resave or duplicate entry is needed.
+- Use **Meeting** to attach an HTTPS room from another provider. Pick a single link already in the text or enter one directly. Check the domain in a separate prompt before opening an unrecognized service.
+- Identify calls by their outline and local service icon. Compact cards keep **Join** separate from the task checkbox and resize handles. The editor shows the agenda, host, copy action and link editor in both positions.
+- Keep room URLs out of short task captions and notifications while preserving the original invitation for editing. Carry attached links through subtasks, templates, repeats, JSON backups and Mellorin iCalendar exports.
+
 ### 1.0.0-alpha.22
 
 - Open Tasks next to Planner to place work on the current calendar. Switch back from the four-day preview without losing an unfinished title, search or expanded groups.

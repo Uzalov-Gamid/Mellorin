@@ -58,7 +58,8 @@ import { listColor } from './colors'
 import { TemplateLibrary } from './editorTemplates'
 import { EditorDetails } from './editorDetails'
 import { EditorSubtasks } from './editorSubtasks'
-import { MeetingEntry } from './meetingUI'
+import { MeetingText, useMeetingEditor } from './meetingEditor'
+import { displayTitle } from './meeting'
 import { position as windowPosition } from './windows'
 import { useSubtasks, type SubtaskDraft } from './useSubtasks'
 import {
@@ -269,6 +270,7 @@ function TaskForm({
   const [scope, setScope] = useState<{ edit: Edit; related?: CardChanges }>()
   const [discard, setDiscard] = useState(false)
   const description = useDescription(fields.notes, !child)
+  const room = useMeetingEditor(fields, patch, ref, description)
   const focusTitle = !instance && !task.title
   const form = useRef<HTMLFormElement>(null)
   const position = useRef<{ top: number; notes: number; id: string } | null>(null)
@@ -294,6 +296,7 @@ function TaskForm({
     () => (fields.parent ? subtasks.view.tasks.find((row) => row.id === fields.parent) : undefined),
     [fields.parent, subtasks.view.tasks],
   )
+  const parentTitle = nested?.title ?? (parent && displayTitle(parent))
   const detached = useMemo(
     () =>
       detachedChild
@@ -416,6 +419,10 @@ function TaskForm({
     }
   }
   function valid(result: Fields) {
+    if (room.invalid) {
+      form.current?.querySelector<HTMLInputElement>('.meeting-address input')?.focus()
+      return false
+    }
     if (!result.title.trim()) {
       ref.current?.focus()
       return false
@@ -523,6 +530,7 @@ function TaskForm({
     }
     const value = applyTemplate(fields, template)
     if (value.kind === 'event' && !value.date) Object.assign(value, timedFields(value, prefs, template))
+    room.reset()
     set(value)
     setTags(value.tags.join(', '))
     setStep('')
@@ -553,7 +561,7 @@ function TaskForm({
         remember={remember}
         recalled={recalled}
         nested={{
-          title: fields.title.trim() || t('New task', 'Новая задача'),
+          title: displayTitle(fields).trim() || t('New task', 'Новая задача'),
           done: (next, used) => {
             const drafts = new Map(used)
             if (child.draft && child.instance) drafts.set(child.instance.key, child)
@@ -570,6 +578,7 @@ function TaskForm({
     <>
       <form
         className="editor-form editor-sheet"
+        data-has-room={room.meeting ? '' : undefined}
         ref={form}
         onSubmit={submit}
         onChange={() => setError('')}
@@ -593,6 +602,7 @@ function TaskForm({
           expanded={schedule}
           setExpanded={setSchedule}
           focusContent={!focusTitle}
+          meetingAction={room.action}
           fields={fields}
           patch={patch}
           rule={repeat}
@@ -627,14 +637,14 @@ function TaskForm({
                       tabIndex={0}
                       className="text-button editor-back"
                       aria-label={t('Open parent task', 'Открыть родительскую задачу')}
-                      title={nested?.title ?? parent?.title}
+                      title={parentTitle}
                       onClick={() => {
                         if (nested) form.current?.requestSubmit()
                         else if (parent) leave(() => open(representative(parent)))
                       }}
                     >
                       <ChevronLeft aria-hidden="true" />
-                      <span>{nested?.title ?? parent?.title}</span>
+                      <span>{parentTitle}</span>
                     </button>
                   ) : (
                     <span className="hint">{t('Independent task', 'Самостоятельная задача')}</span>
@@ -684,47 +694,61 @@ function TaskForm({
                   )}
                 </p>
               )}
-              <input
-                ref={ref}
-                required
-                data-focus={focusTitle ? '' : undefined}
-                aria-label={t('Title', 'Название')}
-                className="title-input"
-                maxLength={500}
-                placeholder={
-                  fields.kind === 'task'
-                    ? t('What needs doing?', 'Что нужно сделать?')
-                    : note
-                      ? t('Note title', 'Название заметки')
-                      : t('Event name', 'Название события')
-                }
-                value={fields.title}
-                onChange={(e) => patch({ title: e.target.value })}
-                onKeyDown={(e) => {
-                  if (
-                    e.key === 'Enter' &&
-                    !e.nativeEvent.isComposing &&
-                    !e.ctrlKey &&
-                    !e.metaKey &&
-                    !e.shiftKey &&
-                    !e.altKey
-                  ) {
-                    e.preventDefault()
-                    if (!e.repeat) form.current?.requestSubmit()
+              <MeetingText text={fields.title} preview={room.meeting?.title}>
+                <input
+                  ref={ref}
+                  required
+                  data-focus={focusTitle ? '' : undefined}
+                  aria-label={t('Title', 'Название')}
+                  className="title-input"
+                  maxLength={500}
+                  placeholder={
+                    fields.kind === 'task'
+                      ? t('What needs doing?', 'Что нужно сделать?')
+                      : note
+                        ? t('Note title', 'Название заметки')
+                        : t('Event name', 'Название события')
                   }
-                }}
-              />
-              <textarea
-                ref={description}
-                className="editor-description"
-                value={fields.notes}
-                maxLength={100000}
-                rows={1}
-                aria-label={note ? t('Note text', 'Текст заметки') : t('Notes', 'Заметки')}
-                placeholder={note ? t('Note text', 'Текст заметки') : t('Description', 'Описание')}
-                onChange={(e) => patch({ notes: e.target.value })}
-              />
-              <MeetingEntry fields={fields} />
+                  value={fields.title}
+                  onChange={(e) => patch({ title: e.target.value })}
+                  onKeyDown={(e) => {
+                    if (
+                      e.key === 'Enter' &&
+                      !e.nativeEvent.isComposing &&
+                      !e.ctrlKey &&
+                      !e.metaKey &&
+                      !e.shiftKey &&
+                      !e.altKey
+                    ) {
+                      e.preventDefault()
+                      if (!e.repeat) form.current?.requestSubmit()
+                    }
+                  }}
+                />
+              </MeetingText>
+              <MeetingText
+                text={fields.notes}
+                preview={room.meeting?.preview}
+                placeholder={t('Edit description', 'Изменить описание')}
+              >
+                <textarea
+                  ref={description}
+                  className="editor-description"
+                  value={fields.notes}
+                  maxLength={100000}
+                  rows={1}
+                  aria-label={note ? t('Note text', 'Текст заметки') : t('Notes', 'Заметки')}
+                  placeholder={
+                    note
+                      ? t('Note text', 'Текст заметки')
+                      : room.meeting
+                        ? t('Add an agenda', 'Добавить повестку')
+                        : t('Description', 'Описание')
+                  }
+                  onChange={(e) => patch({ notes: e.target.value })}
+                />
+              </MeetingText>
+              {room.controls}
               {fields.kind === 'task' && (
                 <EditorSubtasks
                   date={fields.date}
@@ -746,8 +770,8 @@ function TaskForm({
                 <div className="editor-detached" role="status">
                   <span>
                     {t(
-                      '“' + detached.title + '” will be a separate task.',
-                      '«' + detached.title + '» станет самостоятельной задачей.',
+                      '“' + displayTitle(detached) + '” will be a separate task.',
+                      '«' + displayTitle(detached) + '» станет самостоятельной задачей.',
                     )}
                   </span>
                   <button
@@ -798,10 +822,11 @@ function TaskForm({
                         aria-label={name}
                         className={fields.kind === v ? 'on' : ''}
                         aria-pressed={fields.kind === v}
-                        disabled={v !== 'task' && hasChildren}
+                        disabled={(v !== 'task' && hasChildren) || (room.invalid && v === 'note')}
                         title={v !== 'task' && hasChildren ? childrenHint : name}
                         onClick={() => {
                           const next = { ...fields, kind: v }
+                          if (v === 'note') room.reset()
                           if (v === 'event' && !fields.date)
                             Object.assign(next, timedFields(next, prefs))
                           set(next)
@@ -817,6 +842,7 @@ function TaskForm({
                 <IconButton
                   tabIndex={0}
                   label={t('Templates', 'Шаблоны')}
+                  disabled={room.invalid}
                   onClick={() => setTemplates(true)}
                 >
                   <Bookmark />
@@ -835,6 +861,7 @@ function TaskForm({
                     <IconButton
                       tabIndex={0}
                       label={t('Duplicate', 'Дублировать')}
+                      disabled={room.invalid}
                       onClick={() => leave(() => clone(duplicateTask(result())))}
                     >
                       <Copy />
@@ -891,6 +918,7 @@ function TaskForm({
               tabIndex={0}
               className="text-button"
               onClick={() => {
+                if (room.invalid) return
                 const draft = result()
                 const copy = duplicateTask(draft)
                 copy.checks = copy.checks.map((item, i) => ({ ...item, done: draft.checks[i].done }))
@@ -943,7 +971,7 @@ function TaskForm({
             type="submit"
             tabIndex={0}
             className="primary"
-            disabled={stale || !fields.title.trim()}
+            disabled={stale || !fields.title.trim() || room.invalid}
           >
             {nested ? t('Done', 'Готово') : instance ? t('Save', 'Сохранить') : t('Create', 'Создать')}
           </button>
@@ -1012,7 +1040,7 @@ function TaskForm({
       {isRemoving && instance && (
         <Sheet small title={t('Remove this entry?', 'Удалить запись?')} close={() => setRemoving(false)}>
           <div className="dialog-content">
-            <b className="editor-wrap">{instance.title}</b>
+            <b className="editor-wrap">{displayTitle(instance)}</b>
             <p className="hint">
               {host.stored(instance.id)
                 ? t('You can restore this entry from Trash.', 'Запись можно восстановить из корзины.')
@@ -1134,7 +1162,7 @@ export function ScopeEditor({
       small
     >
       <div className="dialog-content editor-scope editor-sheet">
-        <b className="editor-wrap">{item.title}</b>
+        <b className="editor-wrap">{displayTitle(item)}</b>
         {quick ? <TaskTime item={item} absoluteDate /> : <ScopeTimes {...request.edit} />}
         {quick && request.detail && <span className="editor-wrap">{request.detail}</span>}
         {warning && (
@@ -1660,7 +1688,7 @@ export function BlockEditor({
                     .filter((o) => selected.has(o.key))
                     .map((o) => (
                       <div key={o.key}>
-                        {label(o)} · {o.title}
+                        {label(o)} · {displayTitle(o)}
                       </div>
                     ))}
                 </div>
@@ -1692,7 +1720,8 @@ export function BlockEditor({
                   />
                   <span>
                     {label(o)}
-                    {preview.shift && selected.has(o.key) ? ' → ' + label(moved[index]) : ''} · {o.title}
+                    {preview.shift && selected.has(o.key) ? ' → ' + label(moved[index]) : ''} ·{' '}
+                    {displayTitle(o)}
                   </span>
                 </label>
               ))}
@@ -1723,13 +1752,13 @@ export function BlockEditor({
           {outside.length > 0 && (
             <p className="warning">
               {t('Outside these hours — ', 'За границами блока — ')}
-              {outside.map((o) => o.title).join(', ')}
+              {outside.map(displayTitle).join(', ')}
             </p>
           )}
           {!!unselected.length && (
             <p className="warning">
               {t('No longer included — ', 'Больше не входят в блок — ')}
-              {unselected.map((o) => o.title).join(', ')}
+              {unselected.map(displayTitle).join(', ')}
             </p>
           )}
           {!!unavailable.length && (

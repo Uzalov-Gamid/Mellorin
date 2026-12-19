@@ -3,8 +3,17 @@ import { Bookmark, Check, Pencil, Trash2 } from 'lucide-react'
 import { type Snapshot, type Fields, type Task } from './model'
 import { createTemplate, emptyContent } from './editorModel'
 import { searchKey, searchable, priorityLabels } from './lists'
+import { displayTitle, meetingFor } from './meeting'
+import { validMeetingUrl } from './customMeeting'
 import { IconButton, Sheet, useText } from './ui'
 import { sameRecord } from './storage'
+
+// A suggested template name may stop in the middle of a room's access key.
+export function templateCaption(template: Task, text = template.templateName || template.title) {
+  const { kind, title, meetingUrl } = template
+  if (text.length === 160 && title.startsWith(text)) return displayTitle(template).slice(0, 160)
+  return displayTitle({ kind, title: text, notes: '', meetingUrl })
+}
 
 type Mode = 'view' | 'replace' | 'rename' | 'remove' | 'new' | 'save'
 export function TemplateLibrary({
@@ -22,7 +31,7 @@ export function TemplateLibrary({
 }) {
   const { t } = useText()
   const [query, filter] = useState('')
-  const [name, setName] = useState(content.title.trim().slice(0, 160))
+  const [name, setName] = useState(displayTitle(content).trim().slice(0, 160))
   const [selected, select] = useState('')
   const [mode, setMode] = useState<Mode>('view')
   const [status, setStatus] = useState('')
@@ -35,8 +44,11 @@ export function TemplateLibrary({
     )
     .sort((a, b) => (a.templateName || a.title).localeCompare(b.templateName || b.title))
   const active = templates.find((s) => s.id === selected) || templates[0]
+  const meeting = active && meetingFor(active, true)
+  const notes = meeting?.preview ?? active?.notes
   const valid =
     !!content.title.trim() &&
+    (!content.meetingUrl?.trim() || validMeetingUrl(content.meetingUrl.trim())) &&
     content.checks.every((c) => c.title.trim()) &&
     content.tags.length <= 250 &&
     content.checks.length <= 500
@@ -102,6 +114,41 @@ export function TemplateLibrary({
     }
     use(active)
   }
+  function replacementPrompt() {
+    const fields = active.color
+      ? t(
+          'Use the template’s type, title, description, color, priority, tags and checklist?',
+          'Взять из шаблона тип записи, название, описание, цвет, приоритет, теги и чек-лист?',
+        )
+      : t(
+          'Use the template’s type, title, description, priority, tags and checklist?',
+          'Взять из шаблона тип записи, название, описание, приоритет, теги и чек-лист?',
+        )
+    let link = ''
+    if (active.kind === 'note' && active.meetingUrl)
+      link = t(
+        'The note will store the template’s meeting link without showing it.',
+        'Заметка сохранит ссылку на встречу из шаблона. Ссылка будет скрыта.',
+      )
+    else if (active.meetingUrl !== content.meetingUrl)
+      link = active.meetingUrl
+        ? t(
+            'The draft will use the template’s meeting link.',
+            'В черновике появится ссылка на встречу из шаблона.',
+          )
+        : t(
+            'The meeting link you added manually will be removed from this draft.',
+            'Из черновика удалится добавленная вручную ссылка на встречу.',
+          )
+    const schedule =
+      active.kind === 'event' && !content.date
+        ? t(
+            'The list will stay the same. The event will get a date and time.',
+            'Список сохранится. У события появятся дата и время.',
+          )
+        : t('Your list and schedule will be kept.', 'Список и расписание останутся прежними.')
+    return [fields, link, schedule].filter(Boolean).join(' ')
+  }
   return (
     <Sheet title={t('Templates', 'Шаблоны')} close={close} wide>
       <div className="dialog-content editor-templates">
@@ -144,7 +191,7 @@ export function TemplateLibrary({
                     }}
                   >
                     <Bookmark />
-                    <span>{template.templateName || template.title}</span>
+                    <span>{templateCaption(template)}</span>
                   </button>
                 ))}
               </div>
@@ -185,11 +232,11 @@ export function TemplateLibrary({
                     <Trash2 />
                   </IconButton>
                 </header>
-                <strong>{active.title}</strong>
-                {active.notes && <p>{active.notes}</p>}
+                <strong>{meeting?.title ?? active.title}</strong>
+                {notes && <p>{notes}</p>}
                 {active.checks.map((item) => (
                   <div key={item.id}>
-                    <Check size={12} /> {item.title}
+                    <Check size={12} /> {templateCaption(active, item.title)}
                   </div>
                 ))}
                 {!!active.tags.length && <small>{active.tags.map((t) => '#' + t).join(' · ')}</small>}
@@ -246,15 +293,7 @@ export function TemplateLibrary({
           <div className="editor-confirm">
             <p>
               {mode === 'replace'
-                ? active.color
-                  ? t(
-                      'Replace the title, text, color, priority, tags and checklist? Your list and schedule will be kept.',
-                      'Заменить название, текст, цвет, приоритет, теги и чек-лист? Список и расписание останутся прежними.',
-                    )
-                  : t(
-                      'Replace the title, text, priority, tags and checklist? Your list and schedule will be kept.',
-                      'Заменить название, текст, приоритет, теги и чек-лист? Список и расписание останутся прежними.',
-                    )
+                ? replacementPrompt()
                 : mode === 'save'
                   ? t(
                       'Replace this template with the current entry?',
@@ -299,7 +338,7 @@ export function TemplateLibrary({
           className="text-button"
           disabled={!valid || data.templates.length >= 2000}
           onClick={() => {
-            setName(content.title.trim().slice(0, 160))
+            setName(displayTitle(content).trim().slice(0, 160))
             setMode('new')
             setStatus('')
           }}

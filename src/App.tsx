@@ -97,6 +97,7 @@ import {
 } from './windows'
 import { occurrence } from './model'
 import { dueAlerts, findInCalendar } from './projections'
+import { displayTitle } from './meeting'
 import { usePeriodItems } from './usePeriodItems'
 import { observeTaskLinks } from './links'
 import { closed, completion, normaliseTree, reorder, resolveRef } from './lists'
@@ -1038,7 +1039,7 @@ function Calendar({
         if (!notified.current.has(key)) {
           notified.current.add(key)
           sendNotification({
-            title: row.title,
+            title: displayTitle(row),
             body:
               'Mellorin · ' +
               (row.date !== today() ? row.date + ' · ' : '') +

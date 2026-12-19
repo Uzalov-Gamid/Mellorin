@@ -6,6 +6,8 @@ import { type ImportPreview, importSource, readSource, restore, feed, exportFile
 import { native } from './storage'
 import { previewLegacy, type LegacyPreview } from './toolsLegacy'
 import { priorityLabels } from './lists'
+import { displayTitle, meetingFor } from './meeting'
+import { templateCaption } from './editorTemplates'
 import { Sheet, useText } from './ui'
 import './tools.css'
 
@@ -210,7 +212,7 @@ export default function Sources({
             <div className="members">
               {preview.items.slice(0, 50).map((v) => (
                 <div key={v.id} className="preview-row">
-                  <b>{v.title}</b>
+                  <b>{displayTitle(v)}</b>
                   <small>
                     {v.date} {v.start != null && time(v.start)}
                   </small>
@@ -266,28 +268,33 @@ export default function Sources({
                     'Шаблоны появятся в библиотеке. Задачи не создаются.',
                   )}
                 </p>
-                {legacy.data.templates.slice(-legacy.templates).map((v) => (
-                  <details key={v.id} open={legacy.templates === 1}>
-                    <summary>
-                      {v.templateName} · {v.kind === 'note' ? t('Note', 'Заметка') : t('Task', 'Задача')}
-                    </summary>
-                    <b>{v.title}</b>
-                    {v.kind === 'task' && (
-                      <p>
-                        {t('Priority', 'Приоритет')} · {t(...priorityLabels[v.priority])}
-                      </p>
-                    )}
-                    {v.notes && <p>{v.notes}</p>}
-                    {!!v.tags.length && <p>{v.tags.map((tag) => '#' + tag).join(' ')}</p>}
-                    {!!v.checks.length && (
-                      <ol>
-                        {v.checks.map((c) => (
-                          <li key={c.id}>{c.title}</li>
-                        ))}
-                      </ol>
-                    )}
-                  </details>
-                ))}
+                {legacy.data.templates.slice(-legacy.templates).map((v) => {
+                  const meeting = meetingFor(v, true)
+                  const notes = meeting?.preview ?? v.notes
+                  return (
+                    <details key={v.id} open={legacy.templates === 1}>
+                      <summary>
+                        {templateCaption(v)} ·{' '}
+                        {v.kind === 'note' ? t('Note', 'Заметка') : t('Task', 'Задача')}
+                      </summary>
+                      <b>{meeting?.title ?? v.title}</b>
+                      {v.kind === 'task' && (
+                        <p>
+                          {t('Priority', 'Приоритет')} · {t(...priorityLabels[v.priority])}
+                        </p>
+                      )}
+                      {notes && <p>{notes}</p>}
+                      {!!v.tags.length && <p>{v.tags.map((tag) => '#' + tag).join(' ')}</p>}
+                      {!!v.checks.length && (
+                        <ol>
+                          {v.checks.map((c) => (
+                            <li key={c.id}>{templateCaption(v, c.title)}</li>
+                          ))}
+                        </ol>
+                      )}
+                    </details>
+                  )
+                })}
               </section>
             )}
             {!!legacy.savedFolders.length && (
@@ -382,7 +389,7 @@ export default function Sources({
                   .slice(0, 50)
                   .map((o) => (
                     <div key={o.id} className="preview-row">
-                      <b>{o.title}</b>
+                      <b>{displayTitle(o)}</b>
                       <small>
                         {o.date} {o.start !== null && time(o.start)}
                       </small>

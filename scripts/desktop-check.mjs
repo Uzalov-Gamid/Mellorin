@@ -115,6 +115,8 @@ for (const expected of ['Created in Mellorin', 'Reopened in Mellorin', 'Linked i
     assert.equal(child.list, task.list)
     assert.equal(child.layer, 3)
     assert.equal(child.notes, 'Choose a cover for the printed copy')
+    assert.equal(child.meetingUrl, undefined)
+    assert.equal(task.meetingUrl, 'https://calls.example.org/room/design')
     assert.equal(child.date, null)
     assert.equal(task.title, expected)
     assert.equal(task.layer, previous ? 3 : 2)

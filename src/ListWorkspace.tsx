@@ -335,7 +335,7 @@ function Timeline({
   change: (patch: ListOptions) => void
   scroll: RefObject<HTMLDivElement | null>
 }) {
-  const { t, format, time } = useText()
+  const { t, format, time, ru } = useText()
   const [origin] = useState(() => timelineOrigin(items, selected))
   const start = timelineDay(view.timelineStart || origin)
   const days = range(start, 14)
@@ -439,7 +439,7 @@ function Timeline({
           ))}
         </div>
         {scheduled.slice(0, scheduledLimit).map(({ o, from, to, first, last }) => {
-          const meeting = meetingFor(o)
+          const meeting = meetingFor(o, false, ru)
           const title = meeting?.title ?? o.title
           const provider = meeting?.links[0].provider
           return (
@@ -499,7 +499,7 @@ function Timeline({
             <small>{unscheduled.length}</small>
           </strong>
           {unscheduled.slice(0, undatedLimit).map((o) => {
-            const meeting = meetingFor(o)
+            const meeting = meetingFor(o, false, ru)
             const provider = meeting?.links[0].provider
             return (
               <button
@@ -1107,7 +1107,7 @@ export default function Lists({ data, actions: a, initialQuery, reset }: Props) 
     const details = view.details !== false
     const checked = picked.has(o.key)
     // Resolve only the mounted batch. Search and sorting use the original fields.
-    const meeting = meetingFor(o, details)
+    const meeting = meetingFor(o, details, ru)
     const title = meeting?.title ?? o.title
     const notes = meeting?.preview ?? o.notes
     const provider = meeting?.links[0].provider

@@ -2,6 +2,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Repeat2, Search, Trash2, Undo2, X } from 'lucide-react'
 import { listColor } from './colors'
 import { searchKey } from './lists'
+import { displayTitle } from './meeting'
 import { localOccurrence, type Snapshot, ymd } from './model'
 import { IconButton, Sheet, TaskTime, useText } from './ui'
 import './trash.css'
@@ -119,7 +120,7 @@ export function Trash({
             return (
               <article className="trash-row" key={id}>
                 <div id={'trash-' + id} className="trash-details">
-                  <h3>{item.title}</h3>
+                  <h3>{displayTitle(item)}</h3>
                   <div className="trash-meta">
                     {title && (
                       <span>

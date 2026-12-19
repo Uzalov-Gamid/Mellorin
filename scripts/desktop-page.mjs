@@ -55,6 +55,32 @@ async function checkEditor(field, saved) {
   await waitFor(() => next.checked, 'selected layer')
 }
 
+// Exercise the same offline detection path as tasks created in alpha.22.
+// Never press Join on a real provider or open a network request.
+async function checkRooms(saved) {
+  const host = () => document.querySelector('dialog[open] .meeting-provider small')?.textContent
+  if (!saved) {
+    const notes = await select('dialog[open] .editor-description')
+    const content = notes.value
+    for (const address of [
+      'https://my.mts-link.ru/j/123456789/12345678901',
+      'https://telemost.yandex.ru/j/12345678901234',
+      'https://salutejazz.ru/calls/r0om42?psw=FakeExample',
+    ]) {
+      input(notes, content + '\n' + address)
+      await waitFor(() => host() === new URL(address).hostname, 'native invitation preview')
+    }
+    input(notes, content)
+    const add = await select('dialog[open] .editor-add-meeting')
+    add.click()
+    const field = await select('dialog[open] .meeting-address input')
+    input(field, 'https://calls.example.org/room/design')
+    const apply = await select('dialog[open] .meeting-apply:not(:disabled)')
+    apply.click()
+  }
+  await waitFor(() => host() === 'calls.example.org', 'explicit room on the parent task')
+}
+
 async function checkSubtasks(saved, relinking) {
   const child = 'Select cover'
   if (!saved) {
@@ -237,6 +263,7 @@ async function run() {
   const field = await select('dialog[open] .title-input')
   if (field.value !== (task?.title ?? '')) throw new Error('Task title did not survive restart')
   if (!relinking) await checkEditor(field, !!task)
+  await checkRooms(!!task)
   // Use the input, submit button and native storage used by a regular user.
   input(field, title)
   await checkSubtasks(!!task, relinking)

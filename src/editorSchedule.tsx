@@ -371,6 +371,7 @@ export function EditorSchedule({
   basis,
   canNotify,
   leading,
+  meetingAction,
   entry,
   actions,
   children,
@@ -379,6 +380,7 @@ export function EditorSchedule({
   setExpanded: (value: boolean) => void
   focusContent: boolean
   leading: ReactNode
+  meetingAction: ReactNode
   entry: ReactNode
   actions: ReactNode
   children: ReactNode
@@ -389,7 +391,7 @@ export function EditorSchedule({
   basis: Fields['repeatFrom']
   canNotify: boolean
 }) {
-  const { t, when, prefs, time } = useText()
+  const { t, when, prefs, time, format } = useText()
   const panel = useRef<HTMLDivElement>(null)
   const toggle = useRef<HTMLButtonElement>(null)
   const [picker, setPicker] = useState<Picker | null>(null)
@@ -510,6 +512,11 @@ export function EditorSchedule({
 
   const schedule = t('Schedule', 'Когда')
   const compactToggle = !date && !expanded ? t('Pick date', 'Выбрать дату') : schedule
+  const dayLabel =
+    date &&
+    (date === today() || date === sumDays(today(), 1) || date.slice(0, 4) !== today().slice(0, 4)
+      ? when(date)
+      : format(date, { weekday: 'short', day: 'numeric', month: 'short' }))
   const summary = date
     ? when(date) +
       (timed ? ' · ' + time(start) + (fields.duration ? '–' + time(start + fields.duration) : '') : '') +
@@ -590,7 +597,12 @@ export function EditorSchedule({
         </button>
         {!expanded && (
           <div className="editor-quick-date">
-            {dateField || (
+            {dateField ? (
+              <span className="editor-date-label">
+                {dateField}
+                <span aria-hidden="true">{dayLabel}</span>
+              </span>
+            ) : (
               <button
                 className="editor-unset-date"
                 type="button"
@@ -694,6 +706,7 @@ export function EditorSchedule({
               )
             })}
           </div>
+          {meetingAction}
         </div>
         <div
           className={expanded ? 'editor-schedule editor-stack' : 'editor-quick-actions'}

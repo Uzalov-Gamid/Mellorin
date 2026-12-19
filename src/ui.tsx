@@ -10,6 +10,7 @@ import { X, Check, CalendarDays, Clock3, FileText } from 'lucide-react'
 import { macWindow } from './windowChrome'
 import { dateLabel } from './dateLabels'
 import { listColor } from './colors'
+import { displayTitle } from './meeting'
 import {
   type Prefs,
   displayTime,
@@ -199,6 +200,7 @@ export function MarkSample({ mark }: { mark: Mark }) {
 }
 export function Row({
   item,
+  title = displayTitle(item),
   list,
   open,
   check,
@@ -206,6 +208,7 @@ export function Row({
   info,
 }: {
   item: Occurrence
+  title?: string
   list?: List
   open: () => void
   check: () => void
@@ -232,7 +235,7 @@ export function Row({
           className={'tick' + (item.done ? ' done' : '')}
           style={{ '--list-color': listColor(list) } as React.CSSProperties}
           data-mark={list?.mark}
-          aria-label={t('Complete', 'Завершить') + ' ' + item.title}
+          aria-label={t('Complete', 'Завершить') + ' ' + title}
           aria-pressed={item.done}
           onClick={check}
         >
@@ -244,7 +247,7 @@ export function Row({
         <CalendarDays size={15} />
       )}
       <button className="row-body" onClick={open}>
-        <b>{item.title}</b>
+        <b>{title}</b>
         <small>
           {list && (
             <>

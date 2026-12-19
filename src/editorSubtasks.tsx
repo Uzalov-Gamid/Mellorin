@@ -1,6 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ChevronRight, CornerDownLeft, Link2, Plus, Repeat2, Search, Square, X } from 'lucide-react'
 import { closed, searchKey } from './lists'
+import { displayTitle } from './meeting'
 import type { Occurrence, Task } from './model'
 import { ChoiceSearch } from './AppSelect'
 import { subtaskChoices } from './editorChanges'
@@ -39,12 +40,13 @@ export function TaskSearch({
   if (parentChoice && !key) rows.push({ value: '', label: t('None', 'Нет') })
   for (const item of candidates) {
     if (key && !searchKey(item.title).includes(key)) continue
-    const group = item.parent && byId.get(item.parent)?.title
+    const parent = item.parent && byId.get(item.parent)
+    const group = parent && displayTitle(parent)
     const date =
       item.date && [when(item.date), item.start != null && time(item.start)].filter(Boolean).join(' ')
     const repeat = item.rule && !parentChoice && t('Entire series', 'Вся серия')
     const layer = t('Layer ', 'Слой ') + item.layer
-    const label = [item.title, group, date, repeat, layer].filter(Boolean).join(' · ')
+    const label = [displayTitle(item), group, date, repeat, layer].filter(Boolean).join(' · ')
     rows.push({ value: item.id, label })
     if (rows.length > taskChoiceLimit) break
   }
@@ -164,6 +166,7 @@ export function EditorSubtasks({
     <section className="editor-subtasks" aria-label={t('Subtasks', 'Подзадачи')}>
       {items.map((item) => {
         const done = closed(item)
+        const title = displayTitle(item)
         const date =
           item.date && !item.completedUndated && (parentDate !== item.date || item.start === null)
             ? when(item.date)
@@ -175,9 +178,7 @@ export function EditorSubtasks({
               <input
                 type="checkbox"
                 tabIndex={0}
-                aria-label={
-                  (done ? t('Reopen', 'Вернуть') : t('Complete', 'Завершить')) + ' ' + item.title
-                }
+                aria-label={(done ? t('Reopen', 'Вернуть') : t('Complete', 'Завершить')) + ' ' + title}
                 checked={done}
                 disabled={disabled}
                 onChange={() => toggle(item)}
@@ -187,12 +188,12 @@ export function EditorSubtasks({
               type="button"
               tabIndex={0}
               className="editor-child"
-              aria-label={item.title}
+              aria-label={title}
               data-child={item.id}
               disabled={disabled}
               onClick={() => open(item)}
             >
-              <span className={done ? 'editor-finished' : ''}>{item.title}</span>
+              <span className={done ? 'editor-finished' : ''}>{title}</span>
               {item.recurring && <Repeat2 aria-label={t('Repeating task', 'Повторяющаяся задача')} />}
               {schedule && <small>{schedule}</small>}
               <ChevronRight aria-hidden="true" />

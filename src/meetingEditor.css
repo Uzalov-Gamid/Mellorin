@@ -1,0 +1,287 @@
+/* A regular note and a task with no room keep the original editor geometry. */
+.meeting-text {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  position: relative;
+  min-width: 0;
+  flex: none;
+  border-radius: 5px;
+}
+.meeting-text[data-preview]:hover {
+  background: var(--hover);
+}
+dialog .editor-sheet .meeting-text[data-preview] > :is(input.title-input, textarea.editor-description) {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100% !important;
+  opacity: 0;
+  cursor: text;
+}
+.meeting-preview {
+  pointer-events: none;
+  padding: 3px 4px;
+  min-height: 28px;
+  max-height: min(32dvh, 240px);
+  font-size: 13px;
+  line-height: 1.48;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow: hidden;
+}
+.meeting-preview[data-placeholder] {
+  color: var(--quiet);
+}
+.title-input + .meeting-preview {
+  font-size: 18px;
+  font-weight: 600;
+  min-height: 31px;
+  line-height: 1.35;
+  letter-spacing: -0.3px;
+  text-wrap: pretty;
+}
+.editor-add-meeting {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  gap: 4px;
+  border-radius: 5px;
+  padding: 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.editor-add-meeting:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+@container properties (width < 339px) {
+  .editor-add-meeting span {
+    display: none;
+  }
+}
+.meeting-edit {
+  display: grid;
+  gap: 5px;
+  padding: 2px 3px;
+  color: var(--muted);
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+.meeting-edit [role='alert'] {
+  color: var(--danger);
+}
+.meeting-address {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  border: 1px solid var(--border);
+  background: var(--soft);
+  padding: 3px 3px 3px 9px;
+  border-radius: 7px;
+  min-width: 0;
+}
+.meeting-address:focus-within {
+  border-color: var(--accent);
+}
+.meeting-address:has([aria-invalid='true']) {
+  border-color: var(--danger);
+}
+.meeting-address > svg {
+  flex: none;
+}
+dialog .editor-sheet .meeting-address > input[type='text'],
+dialog .editor-sheet .meeting-address > input[type='text']:is(:focus-visible, :hover) {
+  flex: 1;
+  background: transparent;
+  min-width: 0;
+  padding: 3px 5px;
+  font-size: 13px;
+  border: 0;
+  box-shadow: none;
+}
+dialog .editor-form .meeting-edit .meeting-apply:not(:disabled) {
+  background: var(--tint);
+  color: var(--accent);
+}
+.meeting-edit .meeting-suggestion {
+  text-align: left;
+  font-size: inherit;
+  color: var(--action);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  padding: 2px 0;
+}
+.meeting-edit .meeting-suggestion:hover {
+  text-decoration: underline;
+}
+
+/* Place service and host on a single surface. The host can wrap on small
+   screens, and an external handoff always rechecks the full address. */
+.meeting-entry {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  min-width: 0;
+  max-height: min(252px, 36dvh);
+  overflow: auto;
+  overscroll-behavior: contain;
+  font-size: 12px;
+  color: var(--muted);
+  padding: 2px;
+  container: room / inline-size;
+}
+.meeting-option {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 5px;
+  border-radius: 8px;
+  padding: 8px 10px 8px 7px;
+  background: var(--soft);
+  border: 1px solid color-mix(in srgb, var(--ink) 12%, transparent);
+}
+.meeting-provider {
+  position: relative;
+  display: flex;
+  justify-content: flex-start;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  padding: 3px;
+  text-align: left;
+  border-radius: 5px;
+}
+.meeting-provider:hover {
+  background: var(--hover);
+}
+.meeting-provider > span {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+  line-height: 1.3;
+}
+.meeting-provider strong,
+.meeting-provider small {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.meeting-provider strong {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: -0.08px;
+  color: var(--ink);
+}
+dialog .editor-sheet .meeting-provider small {
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 430;
+}
+dialog .editor-sheet .meeting-provider > .meeting-icon {
+  width: 27px;
+  height: 27px;
+  flex: none;
+}
+dialog .editor-sheet .meeting-provider > svg:last-child {
+  margin-left: 1px;
+  opacity: 0.65;
+  width: 12px;
+  height: 12px;
+  color: var(--muted);
+  flex: none;
+}
+dialog .editor-sheet .meeting-provider:is(:hover, :focus-visible) > svg:last-child {
+  opacity: 1;
+}
+dialog .editor-sheet .meeting-option .meeting-copy {
+  margin-right: 2px;
+}
+dialog .editor-sheet .meeting-option .meeting-copy svg {
+  width: 15px;
+  height: 15px;
+}
+.meeting-option .meeting-join {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px 10px;
+  min-height: 30px;
+  gap: 5px;
+  border-radius: 6px;
+  background: var(--action);
+  color: var(--accent-label);
+  font-size: 12px;
+  font-weight: 580;
+}
+.meeting-option .meeting-join:hover {
+  background: var(--accent-hover);
+}
+.meeting-option .meeting-join .join-brief {
+  display: none;
+}
+@container room (291px <= width < 400px) {
+  .meeting-option[data-long-label] .meeting-join[data-lang='ru'] span:first-child {
+    display: none;
+  }
+  .meeting-option[data-long-label] .meeting-join .join-brief {
+    display: inline;
+  }
+}
+dialog .editor-form .meeting-join > svg {
+  width: 14px;
+  height: 14px;
+  stroke-width: 1.9;
+}
+.meeting-message {
+  grid-column: 1/-1;
+  color: var(--muted);
+  padding-inline: 3px;
+  font-size: 12px;
+}
+.meeting-copied {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  overflow: hidden;
+  pointer-events: none;
+}
+dialog .editor-sheet .meeting-option .meeting-copy:has(.lucide-check) {
+  color: var(--action);
+}
+@container room (width < 346px) {
+  .meeting-provider {
+    gap: 6px;
+  }
+  .meeting-option {
+    padding: 6px;
+    gap: 3px;
+  }
+  .meeting-option .meeting-join {
+    padding-inline: 7px;
+  }
+}
+@container room (width < 291px) {
+  .meeting-option {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 6px;
+  }
+  .meeting-option .meeting-join {
+    grid-column: 1/-1;
+  }
+}
+dialog .editor-sheet[data-has-room] .dialog-content input.title-input {
+  font-size: 18px;
+  letter-spacing: -0.3px;
+  font-weight: 600;
+}
+dialog .editor-sheet[data-has-room] .editor-properties {
+  border-top: 1px solid var(--line);
+  padding-top: 7px;
+  margin-top: 2px;
+}
+dialog[data-editor-position='panel'] .meeting-preview:not(.title-input + span) {
+  font-size: 14px;
+  line-height: 1.55;
+}

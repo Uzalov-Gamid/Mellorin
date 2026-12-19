@@ -20,58 +20,14 @@
   margin-inline-end: -3px;
 }
 
-.meeting-entry {
-  display: grid;
-  gap: 6px;
-  min-width: 0;
-  max-height: min(250px, 33vh);
-  overflow: auto;
-  font-size: 13px;
-  color: var(--muted);
-}
-.meeting-option,
-.meeting-provider,
-.meeting-join {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.meeting-option {
-  justify-content: space-between;
-  flex-wrap: wrap;
-  padding: 5px 8px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-}
-.meeting-provider {
-  min-width: 0;
-  color: var(--ink);
-  font-weight: 500;
-  overflow-wrap: anywhere;
-}
-.meeting-join {
-  padding: 3px 4px;
-  min-height: 26px;
-  border-radius: 4px;
-  color: var(--action);
-  font-weight: 550;
-  font-size: 13px;
-}
-.meeting-join:hover {
-  text-decoration: underline;
-}
-.meeting-message {
-  width: 100%;
-}
-
-/* Preserve the task's tone, including a manual override. A ring instead of
-   the left stripe distinguishes a call from other entries in the same list. */
+/* Keep the selected list fill. A fine perimeter, circular service mark and
+   separate Join target distinguish a call even without colour. */
 :is(.grid-wrap, .month) :is(.event, .all-item)[data-meeting] {
-  --card: color-mix(in srgb, var(--card-fill) 46%, white);
-  --card-hover: color-mix(in srgb, var(--card-fill) 62%, white);
-  --card-border: color-mix(in srgb, var(--tone) 76%, #17181d);
+  --card: var(--card-fill);
+  --card-hover: color-mix(in srgb, var(--card-fill) 90%, white);
+  --card-border: color-mix(in srgb, var(--tone) 56%, #20212b);
   box-shadow: inset 0 0 0 1.5px var(--card-border);
-  border-radius: 4px;
+  border-radius: 6px;
 }
 :is(.grid-wrap, .month) :is(.event, .all-item)[data-meeting]::before {
   content: none;
@@ -87,18 +43,25 @@
 .event.faded .meeting-icon {
   margin-right: 4px;
 }
-/* Timed cards have a fixed frame. Reserve room for the bottom action
-   only when two lines of title and the time would collide with it. */
+
 .day-cell .event[data-meeting]:not(.faded) {
-  container-type: size;
+  container: meeting / size;
+  --join-reserve: 62px;
+}
+.day-cell .event[data-meeting][data-room-lang='ru']:not(.faded) {
+  --join-reserve: 124px;
 }
 .event[data-meeting]:not(.faded) .event-body {
-  padding-inline: 28px 5px;
+  padding-inline: 30px 6px;
 }
 .event[data-meeting] .event-body > .meeting-icon {
   position: absolute;
-  left: 5px;
-  top: 4px;
+  left: 6px;
+  top: 5px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px #17181d10;
 }
 .event.brief[data-meeting] .event-body > .meeting-icon {
   top: 50%;
@@ -113,85 +76,233 @@
   left: auto;
   right: 2px;
 }
+.event[data-meeting]:not([data-nesting='host']) .event-time {
+  width: calc(100% + 17px);
+  font-variant-numeric: tabular-nums;
+}
+.event[data-meeting]:not([data-kind='task']) .event-body .event-time {
+  width: 100%;
+}
 .event[data-meeting] > .meeting-join {
   position: absolute;
-  right: 5px;
+  right: 7px;
   bottom: 7px;
   display: none;
-  min-height: 21px;
-  gap: 2px;
-  padding: 2px 3px;
+  align-items: center;
+  justify-content: center;
+  min-height: 22px;
+  padding: 2px 6px;
+  gap: 3px;
+  border: 1px solid color-mix(in srgb, currentColor 23%, transparent);
+  background: color-mix(in srgb, white 26%, transparent);
+  border-radius: 5px;
   color: inherit;
   font-size: 11.5px;
+  font-weight: 580;
+  line-height: 1.2;
+  cursor: pointer;
 }
-.event[data-meeting]:not([data-nesting='host']) .event-time {
-  margin-left: -19px;
-  width: calc(100% + 19px);
+[data-soft-cards='true'] .event[data-meeting] > .meeting-join {
+  background: color-mix(in srgb, currentColor 8%, transparent);
 }
-.event[data-meeting][data-kind='task']:not([data-nesting='host']) .event-time {
-  width: calc(100% + 40px);
+.event .meeting-join .join-brief {
+  display: none;
 }
-@container (min-width: 105px) {
+.event[data-meeting] > .meeting-join svg {
+  width: 13px;
+  height: 13px;
+  stroke-width: 1.9;
+}
+.event[data-meeting] > .meeting-join:is(:hover, :focus-visible) {
+  border-color: currentColor;
+  background-color: color-mix(in srgb, currentColor 12%, transparent);
+}
+.event[data-meeting] > .meeting-join:focus-visible {
+  outline: 1px solid currentColor;
+  outline-offset: 1px;
+}
+.event[data-meeting] .meeting-service {
+  position: absolute;
+  bottom: 7px;
+  left: 9px;
+  right: 8px;
+  height: 22px;
+  display: none;
+  font-size: 11px;
+  font-weight: 520;
+  opacity: 0.88;
+  line-height: 22px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.event[data-meeting]:has(.meeting-join) .meeting-service {
+  right: calc(var(--join-reserve) + 10px);
+}
+@container meeting (min-width: 105px) {
   .event[data-meeting]:not([data-inline-join]) > .meeting-join {
     display: flex;
   }
 }
-@container (min-width: 105px) and (height < 84px) {
-  .event[data-meeting]:not([data-inline-join]):has(.meeting-join) .event-title {
+@container meeting (min-width: 150px) and (height >= 68px) {
+  .event[data-meeting][data-room-lang='en'] .meeting-service {
+    display: block;
+  }
+}
+@container meeting (min-width: 228px) and (height >= 68px) {
+  .event[data-meeting] .meeting-service {
+    display: block;
+  }
+}
+@container meeting (height >= 85px) and (min-width: 140px) {
+  .event[data-meeting]:not([data-nesting='host']) .event-body {
+    padding-top: 7px;
+    padding-left: 34px;
+    gap: 2px;
+  }
+  .event[data-meeting] .event-body > .meeting-icon {
+    top: 7px;
+    left: 7px;
+    width: 20px;
+    height: 20px;
+  }
+  .event[data-meeting] .event-title {
+    font-size: 13px;
+    font-weight: 620;
+  }
+}
+@container meeting (height >= 110px) and (min-width: 175px) {
+  .event[data-meeting]:has(.meeting-join) .event-body::after {
+    content: '';
+    position: absolute;
+    bottom: 36px;
+    inset-inline: 9px;
+    height: 1px;
+    background: currentColor;
+    opacity: 0.14;
+  }
+}
+@container meeting (height < 85px) {
+  .event[data-meeting]:not([data-inline-join]):has(.meeting-join) .event-title,
+  .event[data-meeting]:has(.meeting-service) .event-title {
     display: block;
     white-space: nowrap;
   }
 }
-@container (min-width: 105px) and (height < 66px) {
-  .event[data-meeting]:not([data-inline-join]):has(.meeting-join) .event-body {
+@container meeting (height < 68px) {
+  .event[data-meeting]:not([data-nesting='host'], .brief) .event-body {
     padding-top: 3px;
     gap: 0;
   }
-  .event[data-meeting]:not([data-inline-join]):has(.meeting-join) .event-time {
+  .event[data-meeting] .event-body .event-time {
     line-height: 13px;
   }
-  .event[data-meeting]:not([data-inline-join]):has(.meeting-join) .meeting-icon {
-    top: 3px;
-    width: 15px;
-    height: 15px;
+  .event[data-meeting]:not(.brief) .event-body > .meeting-icon {
+    top: 4px;
+    width: 16px;
+    height: 16px;
+  }
+  .event[data-meeting] > .meeting-join {
+    min-height: 20px;
+    padding-block: 1px;
   }
 }
-/* A wide day column can put the action beside a short title. Keep its
-   target separate from the task checkbox and the top/bottom resize edges. */
-@container (min-width: 290px) {
-  .event[data-meeting][data-inline-join] > .meeting-join {
+@container meeting (max-width: 137px) {
+  .event[data-meeting] .event-body > .meeting-icon {
+    width: 15px;
+    height: 15px;
+    left: 5px;
+  }
+  .event[data-meeting]:not(.faded) .event-body {
+    padding-left: 24px;
+  }
+  .event[data-meeting]:not([data-nesting='host']) .event-body .event-time {
+    margin-left: -17px;
+    margin-top: 1px;
+    width: calc(100% + 17px);
+  }
+  .event[data-meeting][data-kind='task']:not([data-nesting='host']) .event-time {
+    width: calc(100% + 36px);
+  }
+  .event[data-meeting][data-room-lang='ru'] > .meeting-join {
+    right: 5px;
+    padding-inline: 4px;
+    font-size: 11px;
+  }
+}
+@container meeting (max-width: 124px) {
+  .event[data-meeting][data-room-lang='ru'] > .meeting-join svg {
+    display: none;
+  }
+}
+/* A short meeting puts Join beside the title only if it will leave enough
+   space for the task checkbox, text and the two resize edges. */
+@container meeting (min-width: 178px) {
+  .event[data-meeting][data-inline-join]:is([data-room-lang='en'], [data-room-lang='ru'])
+    > .meeting-join {
     display: flex;
     top: 50%;
     bottom: auto;
     transform: translateY(-50%);
   }
   .event[data-meeting][data-inline-join][data-kind='task'] > .meeting-join {
-    right: 30px;
+    right: 29px;
   }
-  .event[data-meeting][data-inline-join] .event-body {
-    padding-right: 150px;
+  .event[data-meeting][data-inline-join]:not(.faded) .event-body {
+    padding-right: calc(var(--join-reserve) + 31px);
   }
   .event[data-meeting][data-inline-join] .event-body .event-time {
-    width: calc(100% + 19px);
+    width: 100%;
   }
   .event[data-meeting][data-inline-join] .event-title {
     display: block;
     white-space: nowrap;
   }
 }
-@container (max-width: 119px) {
-  .event[data-meeting] > .meeting-join svg {
+@container meeting (min-width: 178px) and (max-width: 293px) {
+  .event[data-room-lang='ru'][data-inline-join] :is(.event-body, .handle) {
+    --join-reserve: 71px;
+  }
+  .event[data-room-lang='ru'][data-inline-join] .meeting-join span:first-child {
     display: none;
   }
+  .event[data-room-lang='ru'][data-inline-join] .meeting-join .join-brief {
+    display: inline;
+  }
 }
-@container (min-width: 61px) {
+@container meeting (min-width: 178px) and (width < 236px) {
+  .event[data-inline-join][data-meeting] > .meeting-join {
+    font-size: 11px;
+    padding-inline: 5px;
+  }
+  .event[data-inline-join] .meeting-join svg {
+    display: none;
+  }
+  .event[data-inline-join][data-room-lang='ru'] :is(.event-body, .handle) {
+    --join-reserve: 52px;
+  }
+  .event[data-inline-join][data-room-lang='en'] :is(.event-body, .handle) {
+    --join-reserve: 40px;
+  }
+  .event[data-inline-join]:not([data-kind='task']) .event-body {
+    padding-right: calc(var(--join-reserve) + 10px);
+  }
+}
+@container meeting (min-width: 61px) {
   .day-cell .event[data-meeting][data-kind='task']:not([data-nesting='host']) > .handle.upper,
   .day-cell .event.brief[data-meeting][data-kind='task']:not([data-nesting='host']) > .handle.lower {
     left: 0;
     right: 27px;
   }
 }
-@container (max-width: 60px) {
+@container meeting (min-width: 178px) and (height < 37px) {
+  .day-cell
+    .event.brief[data-inline-join][data-meeting]:not([data-nesting='host'])
+    > .handle:is(.upper, .lower) {
+    right: calc(var(--join-reserve) + 32px);
+  }
+}
+@container meeting (max-width: 60px) {
   .event[data-meeting]:not(.faded) .event-body {
     padding-inline: 20px 2px;
   }
@@ -200,8 +311,7 @@
     width: 14px;
     height: 14px;
   }
-  .event[data-meeting]:not([data-nesting='host']) .event-body .event-time {
-    width: calc(100% + 17px);
-    margin-left: -17px;
+  .event[data-meeting][data-kind='task'] .event-title {
+    visibility: hidden;
   }
 }

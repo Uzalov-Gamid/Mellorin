@@ -1,5 +1,6 @@
 import { AppSelect } from './AppSelect'
 import { listColor } from './colors'
+import { displayTitle } from './meeting'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import {
   ArrowRight,
@@ -361,6 +362,7 @@ export function Arrange({
               <span>{rows.length}</span>
             </button>
             {first.map(({ o, depth }) => {
+              const name = displayTitle(o)
               const taskKey = JSON.stringify([token, o.key]),
                 hasChildren = parents.has(o.key)
               const checked = !!selected?.has(o.key)
@@ -390,7 +392,7 @@ export function Arrange({
                   {selected && (
                     <input
                       type="checkbox"
-                      aria-label={t('Select ', 'Выбрать ') + o.title}
+                      aria-label={t('Select ', 'Выбрать ') + name}
                       checked={checked}
                       onChange={() => setSelected(toggle(selected, o.key))}
                     />
@@ -398,6 +400,7 @@ export function Arrange({
                   <div className="tools-arrange-row" data-arrange={taskKey}>
                     <Row
                       item={o}
+                      title={name}
                       list={lookup.get(o.list)}
                       open={() => (selected ? setSelected(toggle(selected, o.key)) : a.open(o))}
                       check={() => a.complete(o)}
@@ -410,7 +413,7 @@ export function Arrange({
                       label={
                         (folded.has(taskKey)
                           ? t('Expand ', 'Развернуть ')
-                          : t('Collapse ', 'Свернуть ')) + o.title
+                          : t('Collapse ', 'Свернуть ')) + name
                       }
                       aria-expanded={!folded.has(taskKey)}
                       onClick={() => setFolded(toggle(folded, taskKey))}
@@ -419,7 +422,7 @@ export function Arrange({
                     </IconButton>
                   )}
                   <IconButton
-                    label={t('Actions for ', 'Действия · ') + o.title}
+                    label={t('Actions for ', 'Действия · ') + name}
                     data-arrange={JSON.stringify([token, 'menu', o.key])}
                     className="tools-more"
                     onClick={(e) => context(e.currentTarget)}

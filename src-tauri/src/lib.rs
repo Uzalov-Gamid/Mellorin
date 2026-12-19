@@ -1,3 +1,4 @@
+mod custom_meeting;
 mod files;
 mod links;
 mod meeting;
@@ -254,6 +255,7 @@ pub fn run() {
             commit_calendar,
             links::take_task_links,
             meeting::open_meeting,
+            custom_meeting::confirm_meeting,
             windows::open_workspace_window,
             files::export_file,
             files::read_feed

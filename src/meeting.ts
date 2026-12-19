@@ -1,62 +1,57 @@
 import type { Fields } from './model'
+import { meetingLink, type ProviderLink } from './meetingProviders'
+import { customMeeting, explicitMeeting } from './customMeeting'
 
-export type MeetingLink = {
-  provider: 'Google Meet' | 'Zoom' | 'Microsoft Teams'
-  url: string
-  host: string
+export { meetingLink } from './meetingProviders'
+export type MeetingLink = ProviderLink | NonNullable<ReturnType<typeof customMeeting>>
+type Entry = Pick<Fields, 'title' | 'notes' | 'kind' | 'meetingUrl'>
+
+export function meetingName(link: MeetingLink, ru: boolean) {
+  if (link.provider === 'Custom') return link.host
+  if (!ru) {
+    if (link.provider === 'МТС Линк') return 'MTS Link'
+    if (link.provider === 'Яндекс Телемост') return 'Yandex Telemost'
+    if (link.provider === 'СалютДжаз') return 'SaluteJazz'
+  }
+  return link.provider
 }
 
-// Keep this narrow, in step with src-tauri/src/meeting.rs. Inspect the literal
-// authority too: URL parsers normalize userinfo, explicit ports and dot segments.
-export function meetingLink(raw: string): MeetingLink | undefined {
-  if (
-    raw.length > 4096 ||
-    raw.endsWith('?') ||
-    !/^https:\/\/[a-z0-9.-]+\/[a-z0-9._~:@%/?&=+,-]+$/i.test(raw)
-  )
-    return
-  try {
-    const url = new URL(raw)
-    if (url.pathname + url.search !== raw.slice(raw.indexOf('/', 8))) return
-    const host = url.hostname
-    const path = url.pathname.replace(/\/$/, '')
-    const decoded = decodeURIComponent(path + url.search)
-    if (/[^\x20-\x7e]|\\/.test(decoded) || decoded.includes('//') || /%2f/i.test(path)) return
-    const link = { url: url.href, host }
-    if (host === 'meet.google.com' && /^\/[a-z]{3}-[a-z]{4}-[a-z]{3}$/i.test(path))
-      return { ...link, provider: 'Google Meet' }
-    if (
-      /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)?zoom\.us$/.test(host) &&
-      /^\/(?:[jw]\/\d{9,11}|my\/[a-zA-Z][a-zA-Z0-9.]{4,39})$/.test(path)
-    )
-      return { ...link, provider: 'Zoom' }
-    if (
-      ((host === 'teams.microsoft.com' || host === 'teams.live.com') &&
-        /^\/meet\/\d{8,20}$/.test(path)) ||
-      (host === 'teams.microsoft.com' &&
-        /^\/l\/meetup-join\/19:[a-zA-Z0-9_=-]+@thread\.(?:v2|tacv2)\/\d{1,20}$/.test(
-          decodeURIComponent(path),
-        ))
-    )
-      return { ...link, provider: 'Microsoft Teams' }
-  } catch {
-    // Pasted text may still be incomplete.
+// Recognition and preview share boundaries. A link buried in the query of
+// another site must not become an action or disappear from the description.
+const addresses =
+  /(?:^|[\s(<["'«“])(?:(?:[\p{Script=Cyrillic}]{2,40}|link|meeting|invite|join|url)[:：])?(https:\/\/[^\s<>"'«»“”()[\]]+)/giu
+
+function* candidates(text: string) {
+  for (const match of text.matchAll(addresses)) {
+    const literal = match[1]
+    if (literal.length > 4096) continue
+    const end = match.index + match[0].length
+    yield { raw: literal.replace(/[.,;:!?]+$/, ''), literal, start: end - literal.length, end }
   }
 }
 
-// Recognition and display use the same validated ranges. Never hide an
-// unrelated URL or an address embedded in another site's query.
-function scan(text: string, links: Map<string, MeetingLink>, preview: boolean) {
+// Paths and access codes can differ only by case. Match a parsed invitation
+// instead of selecting the first substring that looks like it.
+export function meetingRange(text: string, url: string) {
+  for (const { raw, start } of candidates(text)) {
+    if (meetingLink(raw)?.url === url) return [start, start + raw.length] as const
+  }
+}
+
+function scan(text: string, links: Map<string, MeetingLink>, preview: boolean, explicit?: MeetingLink) {
   let caption = ''
   let cursor = 0
-  for (const match of text.matchAll(/(?:^|[\s(<["'«“])(https:\/\/[^\s<>"'«»“”()[\]]+)/gi)) {
-    if (match[1].length > 4096) continue
-    const link = meetingLink(match[1].replace(/[.,;:!?]+$/, ''))
+  for (const { raw, literal, start, end } of candidates(text)) {
+    let link: MeetingLink | undefined = meetingLink(raw)
+    if (!link && explicit?.provider === 'Custom') {
+      // Preview only the exact address that was explicitly attached.
+      if (customMeeting(literal)?.url === explicit.url || customMeeting(raw)?.url === explicit.url)
+        link = explicit
+    }
     if (!link) continue
     links.set(link.url, link)
     if (preview) {
-      const end = match.index + match[0].length
-      caption += text.slice(cursor, end - match[1].length)
+      caption += text.slice(cursor, start)
       cursor = end
     }
   }
@@ -64,6 +59,10 @@ function scan(text: string, links: Map<string, MeetingLink>, preview: boolean) {
   return (caption + text.slice(cursor))
     .replace(/\[([^\[\]\r\n]+)\]\(\)/g, '$1')
     .replace(/(?:\(\)|<>|\[\]|«»|“”|""|'')/g, '')
+    .replace(
+      /^[ \t]*(?:ссылка(?: на встречу)?|подключиться|войти|meeting link|link|join|url)[:：][ \t]*$/gim,
+      '',
+    )
     .replace(/[ \t]+/g, ' ')
     .replace(/ *[\r\n]+ */g, '\n')
     .trim()
@@ -75,18 +74,45 @@ export function meetingLinks(text: string) {
   return links
 }
 
-export function meetingFor(fields: Pick<Fields, 'title' | 'notes' | 'kind'>, previewNotes = false) {
-  if (fields.kind === 'note' || (!/https:\/\//i.test(fields.title) && !/https:\/\//i.test(fields.notes)))
+export function meetingFor(fields: Entry, previewNotes = false, ru = true) {
+  if (
+    fields.kind === 'note' ||
+    (!fields.meetingUrl && !/https:\/\//i.test(fields.title) && !/https:\/\//i.test(fields.notes))
+  )
     return
   const found = new Map<string, MeetingLink>()
-  const title = scan(fields.title, found, true)
-  const notes = scan(fields.notes, found, previewNotes)
+  const explicit = fields.meetingUrl ? explicitMeeting(fields.meetingUrl.trim()) : undefined
+  if (explicit) found.set(explicit.url, explicit)
+  const title = scan(fields.title, found, true, explicit)
+  const notes = scan(fields.notes, found, previewNotes, explicit)
   if (!found.size) return
   const links = [...found.values()]
-  return { title: title || links[0].provider, links, preview: previewNotes ? notes : undefined }
+  return {
+    title: title || meetingName(links[0], ru),
+    links,
+    preview: previewNotes ? notes : undefined,
+  }
+}
+
+// Suggestions are opt-in. The editor offers one unambiguous HTTPS address
+// only after the user asks to add a meeting. It never follows the address.
+export function suggestedMeeting(fields: Entry) {
+  if (fields.kind === 'note' || fields.meetingUrl) return
+  const options = new Set<string>()
+  for (const text of [fields.notes, fields.title]) {
+    for (const { raw: value } of candidates(text)) {
+      if (!meetingLink(value) && customMeeting(value)) options.add(value)
+      if (options.size > 1) return
+    }
+  }
+  return options.values().next().value
 }
 
 export function demoMeeting(link: MeetingLink) {
   const url = new URL(link.url)
   return url.hostname === 'meet.google.com' && /^\/aaa-aaaa-aaa\/?$/i.test(url.pathname)
+}
+
+export function displayTitle(fields: Entry) {
+  return meetingFor(fields)?.title ?? fields.title
 }

@@ -20,6 +20,7 @@ import {
   smartLabels,
   smartViews,
 } from './lists'
+import { displayTitle, meetingFor } from './meeting'
 
 type Route = { list?: string; smart?: Smart; query?: string }
 export type SearchHit = {
@@ -40,6 +41,9 @@ export const groupLabels: Record<SearchGroup, [string, string]> = {
 }
 function matchText(value: string) {
   return searchKey(value).replace(/\s+/gu, ' ')
+}
+function detailsFor(o: Occurrence, notes = o.notes) {
+  return [notes, ...o.checks.map((v) => v.title), ...o.tags.map((v) => '#' + v)].join(' ')
 }
 export function excerpt(details: string, words: string[]) {
   const line = details.replace(/\s+/gu, ' ').trim()
@@ -66,6 +70,14 @@ export function findEntries(s: Snapshot, q: string, ru = false, day = today()) {
       haystack = label + ' ' + matchText(details)
     if (!words.every((word) => haystack.includes(word))) return
     const rank = label === needle ? 0 : label.startsWith(needle) ? 1 : label.includes(needle) ? 2 : 3
+    // Match the original text, then hide meeting URLs before a snippet can split a token.
+    if ('notes' in target) {
+      const meeting = meetingFor(target, true)
+      if (meeting) {
+        name = meeting.title
+        details = detailsFor(target, meeting.preview)
+      }
+    }
     if (!groups.has(group)) groups.set(group, [])
     groups.get(group)!.push({ id, name, target, hint, rank, snippet: excerpt(details, words) })
   }
@@ -76,7 +88,7 @@ export function findEntries(s: Snapshot, q: string, ru = false, day = today()) {
     const l = s.lists.find((l) => l.id === route.list && !l.archived)
     if (l)
       groups.set(route.kind === 'note' ? 'notes' : 'tasks', [
-        { id: route.key, name: route.title, target: route, hint: l.title, rank: 0, snippet: '' },
+        { id: route.key, name: displayTitle(route), target: route, hint: l.title, rank: 0, snippet: '' },
       ])
     return groups
   }
@@ -87,7 +99,7 @@ export function findEntries(s: Snapshot, q: string, ru = false, day = today()) {
   for (const o of catalogue(s, 'all', day)) {
     o.tags.forEach((v) => tags.add(v))
     // Completed entries stay reachable by name in a local calendar.
-    const details = [o.notes, ...o.checks.map((v) => v.title), ...o.tags.map((v) => '#' + v)].join(' ')
+    const details = detailsFor(o)
     add(o.kind === 'note' ? 'notes' : 'tasks', o.key, o.title, o, lists.get(o.list)?.title, details)
   }
   for (const l of lists.values()) {
@@ -108,6 +120,7 @@ export function findEntries(s: Snapshot, q: string, ru = false, day = today()) {
     )
   }
   const compare = new Intl.Collator(ru ? 'ru' : 'en', { sensitivity: 'base', numeric: true })
+  const sortName = (hit: SearchHit) => ('title' in hit.target ? hit.target.title : hit.name)
   const sorted = new Map<SearchGroup, SearchHit[]>()
   for (const group of Object.keys(groupLabels) as SearchGroup[]) {
     const hits = groups.get(group)
@@ -115,7 +128,8 @@ export function findEntries(s: Snapshot, q: string, ru = false, day = today()) {
       sorted.set(
         group,
         hits.sort(
-          (a, b) => a.rank - b.rank || compare.compare(a.name, b.name) || a.id.localeCompare(b.id),
+          (a, b) =>
+            a.rank - b.rank || compare.compare(sortName(a), sortName(b)) || a.id.localeCompare(b.id),
         ),
       )
   }

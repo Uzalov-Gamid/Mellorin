@@ -21,7 +21,9 @@ npm run desktop
 
 Press **N** to capture an unscheduled task. Click a time on the grid to plan one directly. Open **Tasks** beside **Planner** to drag an item onto the calendar. Try an example week without affecting your own data.
 
-Click an entry to edit it near its time slot or in the side panel. Paste a Google Meet, Zoom or Microsoft Teams meeting link into a task or event to reveal **Join**. The example meeting stays offline.
+Click an entry to edit it near its time slot or in the side panel. Paste a room link into the title or description of a task or event. **Join** appears for supported Google Meet, Zoom, Microsoft Teams, MTS Link, Yandex Telemost, SaluteJazz, Webex and Jitsi Meet invitations.
+
+For another provider, choose **Meeting** next to priority. Paste the HTTPS room link or select **Use link from text**. Mellorin asks you to confirm the domain before opening an unrecognized service. The example meeting stays offline.
 
 Click a list name to open its list, board or timeline. The eye controls visibility on the shared calendar. Each view shows the same records.
 
@@ -29,7 +31,7 @@ Click a list name to open its list, board or timeline. The eye controls visibili
 
 For interface work, `npm run dev` runs an isolated browser preview. See [development and tests](CONTRIBUTING.md), the [feature guide](docs/calendar-status.md) and the [Obsidian migration guide](docs/port.md).
 
-This alpha uses local SQLite. Keep a separate JSON backup before trying recovery. A one-time import creates local copies. A selected Obsidian calendar snapshot can be previewed and added once. There is no TickTick connection. Reminders require an open main window. Other provider integrations, AI lessons and theme switching are future work.
+This alpha uses local SQLite. Keep a separate JSON backup before trying recovery. A one-time import creates local copies. A selected Obsidian calendar snapshot can be previewed and added once. There is no TickTick connection. Reminders require an open main window. Choose a dark or light theme in **Settings → General**. Account sync and AI lessons are future work.
 
 ## What we are building
 

@@ -57,6 +57,14 @@ The [working view](../src/useSubtasks.ts) includes a temporary parent for an uns
 
 Linking an existing task through the card retains its ID, descendants and board sections. Candidate selection excludes ancestors and descendants. The editor checks the affected paths again before saving. A concurrent change to a touched record blocks the save. Recovery creates new IDs for edited records and the ancestors needed to reach them, without replaying pending deletions. The existing database schema and backup format are sufficient.
 
+## Online meetings
+
+A meeting is a view of one task or event. The [scanner](../src/meeting.ts) reads the original title and description. It combines matching room addresses with an optional `meetingUrl` attachment, deduplicates equal links and supplies a short caption. Opening an existing calendar requires no migration. An absent recurrence override inherits the series room. An empty override removes it on that occurrence.
+
+[Provider rules](../src/meetingProviders.ts) and [native checks](../src-tauri/src/meeting.rs) share [invitation cases](../tests/meeting-links.json). No network requests are needed to recognize rooms or draw [service marks](../src/meetingIcon.tsx). Only an explicit Join action hands an address to the OS. The example room cannot be opened.
+
+[Manually attached URLs](../src/customMeeting.ts) have a separate [native command](../src-tauri/src/custom_meeting.rs) and [shared tests](../tests/custom-meetings.json). The command validates HTTPS, presents the domain and requires confirmation on each handoff. A generic iCalendar URL or an unrelated link in prose cannot opt into this action. The private iCalendar extension `X-MELLORIN-MEETING-URL;VALUE=TEXT` preserves explicit attachments. Treat exports, the system clipboard and invitation text as private because they can contain room access codes.
+
 ## Backups and interoperability
 
 [JSON backup version 3](../src/backup.ts) includes trash and single-occurrence flags. The [reader](../src/imports.ts) accepts versions 1 and 2, treating absent newer collections as empty. A version 3 backup must include the `trash` array, even when empty. Restore validates identities, bounds, repeat rules and live references, shows a preview and requires a separate replacement action. A trash entry preserves the original task, deletion time and scope. Historical references can outlive a list, parent or source. An iCalendar export omits trash, application-only settings and grouping. Treat local files as private. This alpha has no application-level encryption.

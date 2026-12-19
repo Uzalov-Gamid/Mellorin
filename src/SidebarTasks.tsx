@@ -5,6 +5,7 @@ import { type TaskActions } from './taskActions'
 import { catalogue, closed, searchable, searchKey } from './lists'
 import { IconButton, useText } from './ui'
 import { listColor } from './colors'
+import { displayTitle } from './meeting'
 
 // Build a single index for all expanded lists. A moved occurrence can live in
 // another list than its master, so keep the series until catalogue resolves it.
@@ -120,6 +121,7 @@ export function SidebarTasks({
         <p className="sidebar-empty">{t('No open tasks', 'Нет открытых задач')}</p>
       )}
       {items.slice(0, limit).map((item) => {
+        const title = displayTitle(item)
         const date = item.date ? when(item.date) : ''
         const timeText = item.start === null ? '' : time(item.start)
         const description = [date, timeText, item.recurring ? t('Repeating', 'Повторяется') : '']
@@ -155,7 +157,7 @@ export function SidebarTasks({
                 className="sidebar-complete"
                 style={{ '--list-color': listColor(list) } as React.CSSProperties}
                 tabIndex={0}
-                aria-label={t('Complete in sidebar · ', 'Завершить в панели · ') + item.title}
+                aria-label={t('Complete in sidebar · ', 'Завершить в панели · ') + title}
                 onClick={(e) => {
                   if (e.detail === 0 && !item.recurring) {
                     const row = e.currentTarget.closest('.sidebar-task')
@@ -193,7 +195,7 @@ export function SidebarTasks({
                   ? t('Open event · ', 'Открыть событие · ')
                   : item.kind === 'note'
                     ? t('Open note · ', 'Открыть заметку · ')
-                    : t('Open task · ', 'Открыть задачу · ')) + item.title
+                    : t('Open task · ', 'Открыть задачу · ')) + title
               }
               aria-description={description || undefined}
               onClick={() => actions.open(item)}
@@ -204,7 +206,7 @@ export function SidebarTasks({
                 actions.menu(item, box.left, box.bottom)
               }}
             >
-              <span>{item.title}</span>
+              <span>{title}</span>
               {description && (
                 <span className="sidebar-meta" aria-hidden="true">
                   {item.recurring && <Repeat2 />}
@@ -227,7 +229,7 @@ export function SidebarTasks({
               className="sidebar-actions"
               tabIndex={0}
               aria-haspopup="menu"
-              label={t('Task actions · ', 'Действия с задачей · ') + item.title}
+              label={t('Task actions · ', 'Действия с задачей · ') + title}
               onClick={(e) => {
                 e.currentTarget.focus({ preventScroll: true })
                 const rect = e.currentTarget.getBoundingClientRect()

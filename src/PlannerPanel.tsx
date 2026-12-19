@@ -4,6 +4,7 @@ import { useId, useLayoutEffect, useRef, useState, type CSSProperties, type Keyb
 import { CalendarDays, Clock3, Info, RotateCcw, X } from 'lucide-react'
 import { clock, mins, range, today, weekday, type Day, type List } from './model'
 import { listColor } from './colors'
+import { displayTitle } from './meeting'
 import { Sheet, IconButton, useText } from './ui'
 import { asDuration, ConfirmButtons, type Base, useTimeRange } from './deskShared'
 import { sameRecord } from './storage'
@@ -123,7 +124,7 @@ function AdjustTime({ item, props, close }: { item: Row; props: Props; close: ()
         }}
       >
         <div className="dialog-content">
-          <h3>{occ.title}</h3>
+          <h3>{displayTitle(occ)}</h3>
           <label>
             {t('Day', 'День')}
             <AppSelect
@@ -219,6 +220,7 @@ function TaskGroup({
           const canAdjust =
             !skipped && !overdue && (!('reason' in row) || row.manual || row.reason === 'busy')
           const { key, occ, duration } = row
+          const title = displayTitle(occ)
           const list = lists.get(occ.list)!
           const date = 'date' in row ? row.date : occ.date
           return (
@@ -228,7 +230,7 @@ function TaskGroup({
                 type="button"
                 className="planner-task"
                 onClick={() => inspect(row)}
-                aria-label={t('Open task', 'Открыть задачу') + ' ' + occ.title}
+                aria-label={t('Open task', 'Открыть задачу') + ' ' + title}
                 aria-describedby={description}
               >
                 <span
@@ -236,7 +238,7 @@ function TaskGroup({
                   style={{ backgroundColor: occ.color || listColor(list) }}
                 />
                 <span className="planner-content">
-                  <span className="planner-name">{occ.title}</span>
+                  <span className="planner-name">{title}</span>
                   <span className="planner-tags" id={description}>
                     {date && (
                       <span>
@@ -264,7 +266,7 @@ function TaskGroup({
               {canAdjust && (
                 <IconButton
                   tabIndex={0}
-                  label={t('Adjust time', 'Изменить время') + ' ' + occ.title}
+                  label={t('Adjust time', 'Изменить время') + ' ' + title}
                   onClick={(event) => {
                     event.currentTarget.focus({ preventScroll: true })
                     edit(row)
@@ -275,7 +277,7 @@ function TaskGroup({
               )}
               <IconButton
                 tabIndex={0}
-                label={(skipped ? t('Restore', 'Вернуть') : t('Skip', 'Пропустить')) + ' ' + occ.title}
+                label={(skipped ? t('Restore', 'Вернуть') : t('Skip', 'Пропустить')) + ' ' + title}
                 onClick={() => update(key)}
               >
                 {skipped ? <RotateCcw /> : <X />}
@@ -388,7 +390,7 @@ export function PlannerPanel(props: Props) {
           )}
           {conflict && (
             <p role="alert">
-              {t('Adjust or skip', 'Измените время или пропустите')} «{conflict.occ.title}».{' '}
+              {t('Adjust or skip', 'Измените время или пропустите')} «{displayTitle(conflict.occ)}».{' '}
               {reasonText(conflict.reason, t)}.
             </p>
           )}

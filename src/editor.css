@@ -828,6 +828,10 @@ dialog:has(> .editor-form) .editor-form footer {
   flex: 1;
   min-width: 0;
 }
+.editor-form footer .editor-list-choice:has(.choice-suffix) > .choice-label {
+  flex-shrink: 0;
+  max-width: 50%;
+}
 .editor-form footer .editor-color .editor-palette {
   bottom: calc(100% + 4px);
   top: auto;
@@ -1278,5 +1282,56 @@ dialog:has(> :is(.editor-form, .editor-block)) footer .remove {
   .editor-layers input:checked + span,
   .editor-form .kinds button.on {
     border: 1px solid Highlight;
+  }
+}
+
+/* The compact date reads like the calendar. Typing still uses the same
+   unambiguous date field and never covers an invalid draft. */
+.editor-quick-date .editor-date-label {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+}
+.editor-date-label > span {
+  position: absolute;
+  inset-inline: 2px;
+  pointer-events: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 12px;
+  font-weight: 520;
+  color: var(--ink);
+  text-align: left;
+}
+.editor-date-label > span::first-letter {
+  text-transform: uppercase;
+}
+dialog
+  .editor-form
+  .editor-quick-date
+  .editor-date-label
+  input.date-input:not(:focus, [aria-invalid='true']) {
+  color: transparent;
+}
+.editor-date-label input:is(:focus, [aria-invalid='true']) + span {
+  display: none;
+}
+.editor-quick-time {
+  font-variant-numeric: tabular-nums;
+}
+.editor-form .editor-properties {
+  container: properties / inline-size;
+}
+@container properties (width < 358px) {
+  .editor-form .editor-layers input + span {
+    width: 25px;
+  }
+}
+@media (min-width: 381px) and (max-width: 420px) {
+  dialog .editor-form .editor-kind .kinds button {
+    padding-inline: 4px;
+    gap: 3px;
   }
 }
