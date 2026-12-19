@@ -28,6 +28,7 @@ export type ListOptions = {
   completed?: boolean
   folded?: string[]
   timelineStart?: Day
+  timelineDays?: 7 | 14
   timelineLeft?: number
 }
 export type Section = { id: string; title: string }
@@ -74,6 +75,7 @@ export type Fields = {
   color?: string
   title: string
   notes: string
+  meetingUrl?: string
   list: string
   layer: Layer
   kind: Kind
@@ -142,6 +144,7 @@ export type Source = {
 }
 export type CalendarPosition = {
   day: Day
+  rollingWeek?: boolean
   recorded: Day
   scroll: number
   left: number
@@ -150,6 +153,8 @@ export type CalendarPosition = {
 export type Prefs = {
   id: 'ui'
   language: 'ru' | 'en'
+  theme?: 'dark' | 'light'
+  softCards?: boolean
   workStart?: number
   workEnd?: number
   defaultDuration?: number
@@ -178,6 +183,7 @@ export type Prefs = {
   onscreen: boolean
   showDone: boolean
   sidebar: boolean
+  listSidebar?: boolean
   drawer: boolean
   arrange?: Arrangement
   selectedList?: string
@@ -280,15 +286,22 @@ export function weekNumber(day: Day) {
   const thursday = sumDays(monday(day), 3)
   return 1 + Math.floor(distance(monday(thursday.slice(0, 4) + '-01-04'), thursday) / 7)
 }
+// A scrolled week starts at the leftmost visible column. With weekends
+// hidden, moving one column from Friday lands on Monday and vice versa.
+export function shiftWeekColumn(first: Day, columns: number, showWeekends = true) {
+  const skipped = showWeekends ? 0 : 2 * Math.floor((weekday(first) + columns) / 5)
+  return sumDays(first, columns + skipped)
+}
 export function frame(
   anchor: Day,
   mode: Mode,
   n: number,
   prefs?: Pick<Prefs, 'weekStartsOn' | 'showWeekends'>,
+  rollingWeek = false,
 ) {
   if (mode === 'month') return range(weekStart(monthAt(anchor, 0), prefs?.weekStartsOn), 42)
   if (mode === 'week') {
-    const dates = range(weekStart(anchor, prefs?.weekStartsOn), 7)
+    const dates = range(rollingWeek ? anchor : weekStart(anchor, prefs?.weekStartsOn), 7)
     return prefs?.showWeekends === false ? dates.filter((d) => weekday(d) < 5) : dates
   }
   return range(anchor, mode === 'multi' ? clamp(n, 1, 14) : 1)
@@ -374,6 +387,7 @@ export function occurrence(task: Task, original: Day | null = task.date): Occurr
     color,
     title,
     notes,
+    meetingUrl,
     list,
     layer,
     kind,
@@ -405,6 +419,7 @@ export function occurrence(task: Task, original: Day | null = task.date): Occurr
     color,
     title,
     notes,
+    meetingUrl,
     list,
     layer,
     kind,
@@ -440,6 +455,7 @@ export function occurrence(task: Task, original: Day | null = task.date): Occurr
       : {}),
     ...(original && task.skip[original]?.section === '' ? { section: undefined } : {}),
     ...(original && task.skip[original]?.color === '' ? { color: undefined } : {}),
+    ...(original && task.skip[original]?.meetingUrl === '' ? { meetingUrl: undefined } : {}),
     ...(original && task.skip[original]?.parent === '' ? { parent: undefined } : {}),
   }
 }
@@ -726,7 +742,9 @@ export function editTasks(data: Snapshot, edits: Edit[], scope: Scope = 'one'): 
   const tasks = data.tasks.slice()
   const byId = edits.length > 3 ? new Map(tasks.map((t, i) => [t.id, i])) : null
   const removed = new Set<number>()
-  for (const { occ, patch, single } of edits) {
+  for (const { occ, patch: change, single } of edits) {
+    // Only the stored override needs the empty-string marker for "no room today".
+    const patch = change?.meetingUrl === '' ? { ...change, meetingUrl: undefined } : change
     const i = byId ? (byId.get(occ.id) ?? -1) : tasks.findIndex((t) => t.id === occ.id)
     if (i < 0 || removed.has(i)) continue
     const t = tasks[i]
@@ -764,6 +782,7 @@ export function editTasks(data: Snapshot, edits: Edit[], scope: Scope = 'one'): 
       if (patch && ('section' in patch || (patch.list && patch.list !== t.list)))
         fields.section = patch.section || ''
       if (patch && 'color' in patch) fields.color = patch.color || ''
+      if (patch && 'meetingUrl' in patch) fields.meetingUrl = patch.meetingUrl || ''
       tasks[i] = {
         ...t,
         skip: {
@@ -842,6 +861,7 @@ export function editTasks(data: Snapshot, edits: Edit[], scope: Scope = 'one'): 
           if (!changeRule) {
             const copy = closedCopy(t, d)
             if (!copy.color && (t.color || patch.color)) copy.color = ''
+            if (!copy.meetingUrl && (t.meetingUrl || patch.meetingUrl)) copy.meetingUrl = ''
             if (!copy.section && (t.section || patch.section)) copy.section = ''
             if (!copy.parent && (t.parent || patch.parent)) copy.parent = ''
             skip[shifted] = p?.single ? { ...copy, single: true } : copy
@@ -901,6 +921,7 @@ export function difference(before: Occurrence, after: Fields): Patch {
     'done',
     'priority',
     'notes',
+    'meetingUrl',
     'tags',
     'checks',
     'reminder',
@@ -915,6 +936,8 @@ export function difference(before: Occurrence, after: Fields): Patch {
   ] as const) {
     if (differs(before[k], after[k])) Object.assign(patch, { [k]: after[k] })
   }
+  // Trash recovery also stores this difference directly as a date override.
+  if (before.recurring && 'meetingUrl' in patch && !patch.meetingUrl) patch.meetingUrl = ''
   return patch
 }
 export function activeTasks(s: Snapshot) {

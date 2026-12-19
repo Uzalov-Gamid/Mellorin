@@ -1,5 +1,5 @@
 import { expect, test, type Page, type Locator } from '@playwright/test'
-import { choose, inspectChoices } from './choose'
+import { choose, inspectChoices, openSidebar } from './choose'
 import { readFile } from 'node:fs/promises'
 import type { Snapshot } from '../src/model'
 
@@ -10,8 +10,13 @@ const side = (p: Page) => p.locator('.sidebar')
 const toggle = (d: Locator, name: string) => d.getByRole('switch', { name, exact: true })
 
 async function open(p: Page) {
-  if (!(await side(p).isVisible())) await btn(p, 'Toggle sidebar').click()
-  await btn(side(p), 'Settings').click()
+  if (await side(p).isVisible()) await btn(side(p), 'Settings').click()
+  else if (await p.locator('.workspace-rail').isVisible())
+    await btn(p, 'Application preferences').click()
+  else {
+    await btn(p, 'More options').click()
+    await btn(p.locator('.more-control'), 'Settings').click()
+  }
   const d = dialog(p)
   await expect(field(d, 'Language')).toBeVisible()
   return d
@@ -35,7 +40,7 @@ async function backup(p: Page, d: Locator) {
 test.beforeEach(async ({ page: p }) => {
   await p.clock.setFixedTime(new Date('2030-04-15T10:27:00+03:00'))
   await p.goto('/')
-  await expect(p.locator('.sidebar')).toBeVisible()
+  await expect(p.locator('.calendar-main')).toBeVisible()
 })
 
 test('bilingual search finds controls, clears with Escape and keeps keyboard focus in settings', async ({
@@ -66,15 +71,17 @@ test('bilingual search finds controls, clears with Escape and keeps keyboard foc
   await find.press('Escape')
   await ready(p)
   await p.reload()
-  await expect(btn(side(p), 'Настройки')).toBeVisible()
+  await expect(btn(p, 'Настройки приложения')).toBeVisible()
 })
 
 test('desktop section navigation and shortcuts are reachable with arrow keys', async ({ page: p }) => {
-  const launch = btn(side(p), 'Settings')
+  const launch = btn(p, 'Application preferences')
   await launch.press('Enter')
   const d = dialog(p)
   await expect(field(d, 'Search settings')).toBeFocused()
   await field(d, 'Search settings').press('Tab')
+  await expect(btn(d, 'Profile')).toBeFocused()
+  await btn(d, 'Profile').press('Tab')
   await expect(btn(d, 'General')).toBeFocused()
   await p.keyboard.press('ArrowDown')
   await expect(btn(d, 'Calendar')).toHaveAttribute('aria-current', 'page')
@@ -97,14 +104,16 @@ test('calendar, task, planning and reminder options survive export, restore and 
   const d = await open(p)
   await choose(field(d, 'Time format'), '12')
   await choose(field(d, 'Start week on'), '0')
-  await choose(field(d, 'Sidebar width'), '288')
+  await btn(d, 'Sidebar width').click()
+  await d.getByRole('menuitem', { name: 'Narrower' }).click()
   await toggle(d, 'Show hints on an empty calendar').uncheck()
   await btn(d, 'Calendar').click()
   await choose(field(d, 'Calendar view'), 'multi')
   await choose(field(d, 'Days in multi-day view'), '5')
   await choose(field(d, 'Time scale'), '84')
   await toggle(d, 'Show weekends').uncheck()
-  await choose(field(d, 'All-day row height'), '72')
+  await btn(d, 'All-day row height').click()
+  await d.getByRole('menuitem', { name: 'Taller' }).click()
   await toggle(d, 'Collapse the all-day row').check()
   await expect(field(d, 'All-day row height')).toBeDisabled()
   await toggle(d, 'Show completed tasks').uncheck()
@@ -134,13 +143,13 @@ test('calendar, task, planning and reminder options survive export, restore and 
   expect(prefs).toMatchObject({
     hourFormat: '12',
     weekStartsOn: 0,
-    sidebarWidth: 288,
+    sidebarWidth: 318,
     onscreen: false,
     mode: 'multi',
     count: 5,
     zoom: 84,
     showWeekends: false,
-    allDayHeight: 72,
+    allDayHeight: 54,
     compactAllDay: true,
     showDone: false,
     showCountdowns: true,
@@ -168,7 +177,8 @@ test('calendar, task, planning and reminder options survive export, restore and 
   await ready(p)
   await p.reload()
   await expect(p.locator('.day-cell')).toHaveCount(5)
-  await expect(side(p)).toHaveCSS('width', '288px')
+  await openSidebar(p)
+  await expect(side(p)).toHaveCSS('width', '318px')
   await open(p)
   await expect(field(d, 'Time format')).toHaveAttribute('value', '12')
   await expect(field(d, 'Start week on')).toHaveAttribute('value', '0')
@@ -250,6 +260,7 @@ test('lists remain editable from the archive and the example stays separate', as
   await field(d, 'Archive this list').uncheck()
   await btn(d, 'Save').click()
   await ready(p)
+  await openSidebar(p)
   await expect(btn(side(p), 'Study')).toBeVisible()
   await open(p)
   await btn(d, 'Data').click()
@@ -300,11 +311,35 @@ test('compact Russian settings fit without horizontal scrolling and preserve val
   await btn(d, 'Готово').click()
   await ready(p)
   await p.reload()
-  await btn(p, 'Боковая панель').click()
-  await btn(side(p), 'Настройки').click()
+  await btn(p, 'Ещё').click()
+  await btn(p.locator('.more-control'), 'Настройки').click()
   await choose(jump, 'planning')
   await expect(field(d, 'Начало рабочего дня')).toHaveValue('00:00')
   await expect(field(d, 'Конец рабочего дня')).toHaveValue('00:01')
   await choose(jump, 'reminders')
   await expect(field(d, 'Напоминание по умолчанию')).toHaveAttribute('value', '1440')
+})
+
+test('macOS settings keep the native controls clear with a draggable header at both widths', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    window.__MELLORIN_MACOS__ = true
+  })
+  await page.reload()
+  await expect(page.locator('.workspace-rail')).toBeVisible()
+  const d = await open(page)
+  for (const viewport of [
+    { width: 1320, height: 828 },
+    { width: 360, height: 580 },
+  ]) {
+    await page.setViewportSize(viewport)
+    await expect(d.locator('.pref-drag')).toHaveAttribute('data-tauri-drag-region', 'deep')
+    const bounds = (await d.locator('.dialog-head h2').boundingBox())!
+    expect(bounds.x).toBeGreaterThanOrEqual(88)
+    expect(bounds.y).toBeLessThan(42)
+    await expect(btn(d, 'Done')).toBeInViewport()
+  }
+  await btn(d, 'Close').click()
+  await ready(page)
 })

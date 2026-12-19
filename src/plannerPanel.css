@@ -1,11 +1,18 @@
 .planner-panel {
-  --planner-bg: #1c1c1e;
-  --planner-elevated: #262628;
-  --planner-line: #38383c;
-  --planner-text: #f2f2f4;
-  --planner-muted: #afafb7;
+  --planner-bg: var(--paper);
+  --planner-elevated: var(--hover);
+  --planner-line: var(--line);
+  --planner-text: var(--ink);
+  --planner-muted: var(--muted);
   --planner-accent: var(--action);
-  color-scheme: dark;
+  --planner-control: #d4d4dc;
+  --planner-current: #fff;
+  --planner-hover: #48484e;
+  --planner-scrollbar: #49494f;
+  --planner-border: #303034;
+  --planner-error: #f5b5ac;
+  --planner-track: #47474c;
+  --planner-tag: #c8c8d0;
   width: min(300px, 100%);
   flex: none;
   min-height: 0;
@@ -15,6 +22,21 @@
   background: var(--planner-bg);
   font-size: 13px;
   line-height: 1.3;
+}
+:root[data-theme='light'] .planner-panel {
+  --planner-bg: var(--soft);
+  --planner-elevated: var(--hover);
+  --planner-line: var(--line);
+  --planner-text: var(--ink);
+  --planner-muted: var(--muted);
+  --planner-control: var(--ink);
+  --planner-current: var(--menu-current);
+  --planner-hover: var(--menu-active);
+  --planner-scrollbar: #acb5c3;
+  --planner-border: var(--border);
+  --planner-error: var(--danger);
+  --planner-track: var(--time-track);
+  --planner-tag: var(--muted);
 }
 .planner-panel:focus {
   outline: 0;
@@ -30,6 +52,7 @@
   padding: 0 10px 0 15px;
   gap: 12px;
   min-height: 48px;
+  border-bottom: 1px solid var(--planner-line);
 }
 .planner-top h2 {
   flex: 1;
@@ -40,13 +63,13 @@
   padding: 4px 8px;
   border-radius: 5px;
   background: var(--planner-line);
-  color: #d3d3da;
+  color: var(--planner-control);
   font-size: 12px;
   white-space: nowrap;
 }
 .planner-day:hover {
-  background: #48484e;
-  color: white;
+  background: var(--planner-hover);
+  color: var(--planner-current);
 }
 .planner-panel .icon {
   width: 26px;
@@ -66,37 +89,27 @@
   overflow: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
-  scrollbar-color: #49494f transparent;
-  padding: 18px 12px 32px;
+  scrollbar-color: var(--planner-scrollbar) transparent;
+  padding: 14px 12px 32px;
 }
 .planner-scroll::-webkit-scrollbar {
   width: 5px;
 }
 .planner-scroll::-webkit-scrollbar-thumb {
-  background: #49494f;
+  background: var(--planner-scrollbar);
   border-radius: 3px;
 }
 .planner-card {
-  padding: 16px 15px 7px;
-  background: var(--planner-bg);
-  border: 1px solid #303034;
-  border-radius: 8px;
-  text-align: center;
+  padding: 2px 4px 0;
+  text-align: left;
 }
-.planner-ring {
-  width: 29px;
-  height: 29px;
-  margin: 0 auto 13px;
-  border-radius: 50%;
-  border: 3px solid transparent;
-  background:
-    linear-gradient(var(--planner-bg), var(--planner-bg)) padding-box,
-    linear-gradient(145deg, var(--menu-selected), var(--accent)) border-box;
+.planner-card p {
+  margin-top: 5px;
 }
 .planner-card h3 {
   font-size: 13.5px;
   font-weight: 510;
-  color: #d4d4dc;
+  color: var(--planner-control);
   margin-bottom: 2px;
 }
 .planner-card p {
@@ -107,20 +120,20 @@
 }
 .planner-card p[role='alert'] {
   margin-top: 10px;
-  color: #f5b5ac;
+  color: var(--planner-error);
 }
 .planner-panel .planner-apply {
   display: flex;
   width: 100%;
-  margin: 15px 0 0;
-  border-radius: 4px;
-  height: 28px;
-  font-size: 12.5px;
-  color: var(--accent-label);
-  background: var(--action);
+  margin: 12px 0 0;
 }
-.planner-apply:hover:not(:disabled) {
-  background: var(--accent-hover);
+.planner-move-preview {
+  display: grid;
+  gap: 4px;
+  font-variant-numeric: tabular-nums;
+}
+.planner-move-preview span:not(:last-child) {
+  color: var(--muted);
 }
 .planner-options {
   border-top: 1px solid var(--planner-line);
@@ -156,10 +169,10 @@
   min-height: 26px;
   font-size: 12.5px;
   text-align: left;
-  color: #d4d4dc;
+  color: var(--planner-control);
 }
 .planner-setting button:not(.icon, .app-select):hover {
-  color: white;
+  color: var(--planner-current);
   text-decoration: underline;
 }
 .planner-scroll .app-select {
@@ -197,7 +210,11 @@
 .planner-setting input[type='range']::-webkit-slider-runnable-track {
   height: 4px;
   border-radius: 4px;
-  background: linear-gradient(to right, var(--planner-accent) var(--progress), #47474c var(--progress));
+  background: linear-gradient(
+    to right,
+    var(--planner-accent) var(--progress),
+    var(--planner-track) var(--progress)
+  );
 }
 .planner-setting input[type='range']::-webkit-slider-thumb {
   -webkit-appearance: none;
@@ -212,7 +229,11 @@
 .planner-setting input[type='range']::-moz-range-track {
   height: 4px;
   border-radius: 4px;
-  background: linear-gradient(to right, var(--planner-accent) var(--progress), #47474c var(--progress));
+  background: linear-gradient(
+    to right,
+    var(--planner-accent) var(--progress),
+    var(--planner-track) var(--progress)
+  );
 }
 .planner-setting input[type='range']::-moz-range-thumb {
   width: 10px;
@@ -298,13 +319,17 @@
   padding: 5px 2px 5px 5px;
   text-align: left;
 }
+.planner-task > .meeting-icon {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
 .planner-bullet {
   flex-shrink: 0;
-  margin-top: 2px;
-  width: 14px;
-  height: 14px;
+  margin: 5px 3px 0;
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
-  background-image: linear-gradient(#ffffff44, transparent 80%);
 }
 .planner-content {
   min-width: 0;
@@ -330,11 +355,9 @@
   align-items: center;
   gap: 3px;
   max-width: 100%;
-  padding: 1px 3px;
-  border: 1px solid var(--planner-line);
-  border-radius: 4px;
-  color: #c8c8d0;
-  font-size: 10px;
+  padding: 1px 5px 1px 0;
+  color: var(--planner-muted);
+  font-size: 11px;
   white-space: nowrap;
 }
 .planner-tags > span svg {

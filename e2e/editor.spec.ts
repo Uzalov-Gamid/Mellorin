@@ -1,5 +1,5 @@
 import { test, expect, type Locator, type Page } from '@playwright/test'
-import { choose, linkedCalendar } from './choose'
+import { openSidebar, openLists, openSources, choose, linkedCalendar } from './choose'
 import { TIME_BLOCKS_ENABLED } from '../src/features'
 
 const button = (surface: Page | Locator, name: string) =>
@@ -43,7 +43,7 @@ test('undated note survives outside click, switches back to task and saves with 
   await expect(field(d, 'Note text')).toHaveValue('Review the map\nAsk about the route')
   await expect(field(d, 'List')).toHaveAttribute('value', 'work')
   await button(d, 'Task').click()
-  await button(d, 'Notes, checklist and more').click()
+  await button(d, 'Details').click()
   await expect(field(d, 'Notes')).toHaveValue('Review the map\nAsk about the route')
   await button(d, 'Note').click()
   await button(d, 'Set time').click()
@@ -157,7 +157,7 @@ test('template preview asks before replacing content and preserves schedule, lis
   page: p,
 }) => {
   const d = await draft(p, 'Review materials')
-  await button(d, 'Notes, checklist and more').click()
+  await button(d, 'Details').click()
   await field(d, 'Notes').fill('Check references')
   for (const name of ['Review', 'Print']) {
     await field(d, 'Add a checklist item').fill(name)
@@ -166,7 +166,8 @@ test('template preview asks before replacing content and preserves schedule, lis
   await button(d, 'Move item up').last().click()
   await d.getByRole('checkbox', { name: 'Print' }).check()
   await field(d, 'Tags').fill('notes, reading')
-  await button(d, 'Templates').click()
+  await button(d, 'More actions').click()
+  await d.getByRole('menuitem', { name: 'Templates', exact: true }).click()
   await button(d, 'Save as template').click()
   await field(d, 'Template name').fill('Research')
   await button(d, 'Save template').click()
@@ -180,7 +181,8 @@ test('template preview asks before replacing content and preserves schedule, lis
   await draft(p, 'Unsaved text', true)
   await choose(field(d, 'List'), 'study')
   await field(d, 'Start').fill('09:15')
-  await button(d, 'Templates').click()
+  await button(d, 'More actions').click()
+  await d.getByRole('menuitem', { name: 'Templates', exact: true }).click()
   await field(d, 'Search templates').fill('research')
   await button(d, 'Research').click()
   await button(d, 'Use template').click()
@@ -195,7 +197,8 @@ test('template preview asks before replacing content and preserves schedule, lis
   await p.reload()
   await card(p, 'Review materials').click()
   await expect(field(d, 'Notes')).toHaveValue('Check references')
-  await button(d, 'Templates').click()
+  await button(d, 'More actions').click()
+  await d.getByRole('menuitem', { name: 'Templates', exact: true }).click()
   await button(d, 'Rename template').click()
   await field(d, 'Template name').fill('Research plan')
   await button(d, 'Save template').click()
@@ -211,7 +214,7 @@ test('subtasks are independent records in the same list and can be reopened thro
 }) => {
   const d = await draft(p, 'Prepare a talk', true)
   await choose(field(d, 'List'), 'work')
-  await button(d, 'Notes, checklist and more').click()
+  await button(d, 'Details').click()
   await button(d, 'Add subtask').click()
   await field(d, 'Subtask title').fill('Collect citations')
   await button(d, 'Create').click()
@@ -221,22 +224,27 @@ test('subtasks are independent records in the same list and can be reopened thro
   await button(d, 'Collect citations').click()
   await expect(field(d, 'List')).toHaveAttribute('value', 'work')
   await expect(button(d, 'No date')).toHaveAttribute('aria-pressed', 'true')
-  await expect(field(d, 'Parent task')).toHaveText('Prepare a talk')
+  await expect(button(d, 'Open parent task')).toHaveText('Prepare a talk')
   await button(d, 'Open parent task').click()
   await expect(field(d, 'Title')).toHaveValue('Prepare a talk')
   await button(d, 'Add subtask').click()
-  await expect(field(d, 'Parent task')).toHaveText('Prepare a talk')
-  await field(d, 'Title').fill('Send recording')
+  await field(d, 'Subtask title').fill('Send recording')
+  await field(d, 'Subtask title').press('Enter')
+  await button(d, 'Send recording').click()
+  await expect(button(d, 'Open parent task')).toHaveText('Prepare a talk')
+  await expect(field(d, 'Title')).toHaveValue('Send recording')
   await button(d, 'Set time').click()
   await field(d, 'Start').fill('13:00')
-  await button(d, 'Create').click()
+  await button(d, 'Done').click()
+  await expect(field(d, 'Title')).toHaveValue('Prepare a talk')
+  await button(d, 'Save').click()
   await saved(p)
   await expect(card(p, 'Send recording')).toHaveCount(1)
 })
 test('compact Russian form remains usable with long text and a note spanning two days', async ({
   page: p,
 }) => {
-  await button(p, 'Settings').click()
+  await button(p, 'Application preferences').click()
   const d = editor(p)
   await choose(field(d, 'Language'), 'ru')
   await button(d, 'Готово').click()
@@ -248,7 +256,7 @@ test('compact Russian form remains usable with long text and a note spanning two
   await button(d, 'Весь день').click()
   await button(d, 'Добавить дату окончания').click()
   await field(d, 'Дата окончания').fill('2030-04-16')
-  await button(d, 'Теги и слой').click()
+  await button(d, 'Детали').click()
   await field(d, 'Теги').fill('записи, прогулки')
   expect(
     await d.locator('.dialog-content').evaluate((el) => el.scrollWidth - el.clientWidth),
@@ -326,6 +334,7 @@ if (TIME_BLOCKS_ENABLED) {
     page: p,
   }) => {
     const d = editor(p)
+    await openSidebar(p)
     await button(p, 'Add list').click()
     await expect(field(d, 'Name')).toBeVisible()
     await expect(d.getByText('Automatic blocks', { exact: true })).toHaveCount(0)
@@ -364,6 +373,7 @@ test('children inherit their parent section and changing the list disconnects th
   page: p,
 }) => {
   const side = p.locator('.sidebar')
+  await openSidebar(p)
   await button(side, 'Work').click()
   await button(p, 'Add section').click()
   const d = editor(p)
@@ -375,7 +385,7 @@ test('children inherit their parent section and changing the list disconnects th
   await field(d, 'Title').fill('Manuscript')
   await button(d, 'Set time').click()
   await choose(field(d, 'List'), { label: 'Drafts' })
-  await button(d, 'Notes, checklist and more').click()
+  await button(d, 'Details').click()
   await button(d, 'Add subtask').click()
   await field(d, 'Subtask title').fill('References')
   await button(d, 'Create').click()
@@ -384,6 +394,7 @@ test('children inherit their parent section and changing the list disconnects th
   await card(p, 'Manuscript').click()
   await button(d, 'References').click()
   await expect(field(d, 'List')).toHaveAttribute('title', 'Work › Drafts')
+  await button(d, 'Details').click()
   const parent = field(d, 'Parent task')
   await expect(parent).toHaveText('Manuscript')
   await choose(field(d, 'List'), { label: 'Tasks' })
@@ -398,16 +409,18 @@ test('children inherit their parent section and changing the list disconnects th
   await expect(field(d, 'Section')).toHaveCount(0)
   await button(d, 'Set time').click()
   await field(d, 'Start').fill('14:00')
+  await button(d, 'Done').click()
+  await expect(field(d, 'Title')).toHaveValue('Manuscript')
   await button(d, 'Save').click()
   await saved(p)
   await p.reload()
   await card(p, 'References').click()
   await expect(field(d, 'List')).toHaveAttribute('value', 'study')
-  await button(d, 'Notes, checklist and more').click()
+  await button(d, 'Details').click()
   await expect(button(d, 'Open parent task')).toHaveCount(0)
   await button(d, 'Cancel').click()
   await card(p, 'Manuscript').click()
-  await button(d, 'Notes, checklist and more').click()
+  await button(d, 'Details').click()
   await expect(button(d, 'References')).toHaveCount(0)
 })
 
@@ -477,7 +490,7 @@ test('the tag picker and duplicate action keep entries independent and status ch
   page: p,
 }) => {
   const d = await draft(p, 'Walk', true)
-  await button(d, 'Notes, checklist and more').click()
+  await button(d, 'Details').click()
   await field(d, 'Tags').fill('outdoors, Places')
   await field(d, 'Add a checklist item').fill('Pack')
   await button(d, 'Add item').click()
@@ -485,7 +498,8 @@ test('the tag picker and duplicate action keep entries independent and status ch
   await button(d, 'Create').click()
   await saved(p)
   await card(p, 'Walk').click()
-  await button(d, 'Duplicate').click()
+  await button(d, 'More actions').click()
+  await d.getByRole('menuitem', { name: 'Duplicate', exact: true }).click()
   await expect(field(d, 'Pack')).not.toBeChecked()
   await field(d, 'Title').fill('Run')
   await field(d, 'Start').fill('14:20')
@@ -521,7 +535,7 @@ test('a stale draft can be saved as a copy without overwriting the other window'
   const other = await linkedCalendar(p)
   await card(p, 'Shared entry').click()
   await field(d, 'Title').fill('My local copy')
-  await button(d, 'Notes, checklist and more').click()
+  await button(d, 'Details').click()
   await field(d, 'Notes').fill('Local notes')
   await field(d, 'Add a checklist item').fill('Reviewed')
   await button(d, 'Add item').click()
@@ -532,7 +546,10 @@ test('a stale draft can be saved as a copy without overwriting the other window'
   await saved(other)
   await expect(d.getByRole('alert')).toContainText('changed in another window')
   await expect(button(d, 'Save')).toBeDisabled()
-  await expect(button(d, 'Delete')).toBeDisabled()
+  await button(d, 'More actions').click()
+  const trash = d.getByRole('menuitem', { name: 'Move to Trash' })
+  await expect(trash).toBeDisabled()
+  await d.getByRole('menuitem', { name: 'Templates' }).press('Escape')
   await button(d, 'Save as copy').click()
   await expect(field(d, 'Title')).toHaveValue('My local copy')
   await expect(field(d, 'Notes')).toHaveValue('Local notes')
@@ -602,7 +619,7 @@ async function importAdditionalDates(p: Page) {
     'END:VCALENDAR',
     '',
   ].join('\r\n')
-  await button(p, 'Connect a source').click()
+  await openSources(p)
   const d = editor(p)
   await d
     .locator('input[type=file]')
@@ -665,7 +682,8 @@ test('a skipped date cannot become the sole occurrence when changing a repeat ru
   await saved(p)
   await expect(card(p, 'Fieldwork')).toHaveCount(3)
   await card(p, 'Fieldwork').last().click()
-  await button(d, 'Delete').click()
+  await button(d, 'More actions').click()
+  await d.getByRole('menuitem', { name: 'Move to Trash', exact: true }).click()
   await button(d, 'Delete entry').click()
   await button(d, 'Only this occurrence').click()
   await saved(p)
@@ -681,7 +699,7 @@ test('a skipped date cannot become the sole occurrence when changing a repeat ru
   await button(d, 'Save').click()
   await button(d, 'Entire series').click()
   await saved(p)
-  await button(p, 'All tasks').click()
+  await openLists(p)
   await button(p, 'Fieldwork').click()
   await expect(field(d, 'Date')).toHaveValue('2030-04-24')
 })
@@ -696,13 +714,14 @@ test('same title in two lists stays independent through checklist edits, complet
   ]) {
     const d = await draft(p, title)
     await choose(field(d, 'List'), list)
-    await button(d, 'Notes, checklist and more').click()
+    await button(d, 'Details').click()
     await field(d, 'Add a checklist item').fill(item)
     await field(d, 'Add a checklist item').press('Enter')
     await button(d, 'Create').click()
     await saved(p)
   }
   await p.reload()
+  await openSidebar(p)
   await button(side, 'Work').click()
   const row = () => button(p.locator('.list-scroll'), title)
   await row().press('Enter')

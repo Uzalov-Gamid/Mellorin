@@ -1,0 +1,338 @@
+/* Keep the editor mounted while switching between the card and the side panel.
+   The underlying day columns must be measured against the remaining width. */
+.app-shell {
+  --task-panel-width: clamp(376px, 30vw, 424px);
+}
+@media (min-width: 820px) and (max-width: 979px) {
+  .app-shell {
+    --task-panel-width: clamp(352px, 42vw, 376px);
+  }
+}
+@media (min-width: 820px) {
+  .app-shell:has(> dialog[data-editor-position='panel'][open]) > .workspace {
+    width: calc(100% - var(--task-panel-width));
+  }
+  .app-shell:has(> dialog[data-editor-position='panel'][open]) > .toast {
+    left: calc((100% - var(--task-panel-width)) / 2);
+    max-width: calc(100% - var(--task-panel-width) - 24px);
+    white-space: normal;
+  }
+  .app-shell:has(> dialog[data-editor-position='panel'][open])
+    > .workspace
+    > :is(.drawer, .planner-panel) {
+    display: none;
+  }
+}
+@media (min-width: 820px) and (max-width: 1399px) {
+  .app-shell:has(> dialog[data-editor-position='panel'][open]) > .workspace > .task-sidebar {
+    display: none;
+  }
+}
+
+/* Manual scheduling keeps the current dates. The planner next to it opens
+   the four-day preview. Both keep their original commands and shortcuts. */
+@media (min-width: 820px) and (max-width: 1150px) {
+  .workspace:not(:has(> .task-sidebar)) > .drawer {
+    position: static;
+    width: min(272px, 32.5vw);
+    height: auto;
+    box-shadow: none;
+  }
+}
+.calendar-main > .toolbar .arrange-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  order: 11;
+  gap: 6px;
+  min-width: 30px;
+  min-height: 30px;
+  flex: none;
+  padding: 0 8px;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 480;
+  border: 1px solid var(--border);
+  background: transparent;
+}
+.calendar-main > .toolbar .arrange-trigger svg {
+  width: 16px;
+  height: 16px;
+  color: var(--muted);
+}
+.calendar-main > .toolbar .arrange-trigger:hover {
+  background: var(--hover);
+}
+.calendar-main > .toolbar .arrange-trigger[aria-expanded='true'] {
+  background: var(--tint);
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+}
+.calendar-main > .toolbar .arrange-trigger[aria-expanded='true'] svg {
+  color: currentColor;
+}
+@container calendar (max-width: 855px) {
+  .calendar-main > .toolbar .arrange-trigger {
+    padding: 0;
+  }
+  .calendar-main > .toolbar .arrange-trigger span {
+    display: none;
+  }
+}
+@container calendar (max-width: 550px) {
+  .calendar-main > .toolbar .arrange-trigger {
+    display: none;
+  }
+}
+
+/* The window drag strip and the native Mac controls keep their reserved space. */
+.calendar-main > .toolbar {
+  border-bottom: 1px solid var(--line);
+}
+/* One set of toolbar controls. At desktop widths the contextual actions
+   sit beside the grid. A compact pane brings them back to the title bar. */
+.calendar-main {
+  position: relative;
+}
+.calendar-main > .toolbar > .date-nav {
+  order: 2;
+  margin-inline-start: 4px;
+}
+.calendar-main > .toolbar .date-nav .today-btn {
+  width: auto;
+  padding-inline: 8px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--ink);
+  gap: 6px;
+  white-space: nowrap;
+}
+.today-btn i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--current);
+}
+.calendar-main > .toolbar > :is(.selection-toggle, .calendar-add) {
+  display: none;
+}
+.calendar-main .date-head .day-label.today b {
+  background: var(--current);
+  color: var(--accent-label);
+}
+.calendar-main > .toolbar > h1 {
+  font-size: 19px;
+  letter-spacing: -0.5px;
+}
+@container calendar (min-width: 760px) {
+  .calendar-main > .toolbar > .selection-toggle {
+    display: inline-flex;
+    order: 5;
+    margin-right: 8px;
+  }
+}
+@media (min-height: 430px) {
+  @container calendar (min-width: 760px) {
+    .calendar-main > :is(.grid-tools, .calendar-pane) {
+      margin-inline-end: 52px;
+      border-right: 1px solid var(--line);
+    }
+    .calendar-main > .toolbar {
+      height: 56px;
+      padding-inline: 20px 12px;
+      gap: 5px;
+    }
+    .calendar-main > .toolbar > .date-nav {
+      margin-left: 12px;
+      gap: 2px;
+    }
+    .calendar-main > .toolbar .view-control {
+      padding-inline: 10px;
+      margin-inline-end: 4px;
+    }
+    .calendar-main > .toolbar .view-control::before,
+    .calendar-main > .toolbar .view-control::after {
+      content: '';
+      position: absolute;
+      inset-block: 7px;
+      width: 1px;
+      background: var(--border);
+    }
+    .calendar-main > .toolbar .view-control::before {
+      left: 0;
+    }
+    .calendar-main > .toolbar .view-control::after {
+      right: 0;
+    }
+    .calendar-main > .toolbar > :is(.layer-picker, .calendar-add, .arrange-trigger, .planner-trigger) {
+      position: absolute;
+      display: inline-flex;
+      right: 8px;
+      width: 36px;
+      height: 36px;
+      border: 0;
+      padding: 0;
+      margin: 0;
+      justify-content: center;
+      color: var(--surface-ink);
+    }
+    .calendar-main > .toolbar .layer-picker > .icon {
+      width: 36px;
+      height: 36px;
+      gap: 0;
+    }
+    .calendar-main > .toolbar .layer-picker small {
+      font-size: 10px;
+    }
+    .calendar-main > .toolbar :is(.arrange-trigger, .planner-trigger) span {
+      display: none;
+    }
+    .calendar-main > .toolbar :is(.arrange-trigger, .planner-trigger) svg {
+      color: currentColor;
+      width: 18px;
+      height: 18px;
+    }
+    .calendar-main > .toolbar > .arrange-trigger {
+      top: 66px;
+    }
+    .calendar-main > .toolbar > .planner-trigger {
+      top: 110px;
+    }
+    .calendar-main > .toolbar > .layer-picker {
+      top: 154px;
+    }
+    .calendar-main > .toolbar > .calendar-add {
+      top: 210px;
+    }
+    .calendar-main > .toolbar > .calendar-add::before {
+      position: absolute;
+      content: '';
+      top: -10px;
+      width: 23px;
+      height: 1px;
+      background: var(--line);
+    }
+    .calendar-main > .toolbar .layer-picker .pop {
+      right: calc(100% + 6px);
+      top: 0;
+      max-height: calc(100dvh - 226px);
+    }
+  }
+}
+@container calendar (max-width: 759.99px) {
+  .calendar-main > .toolbar .date-nav .today-btn {
+    padding-inline: 5px;
+  }
+  .calendar-main > .toolbar > .planner-trigger {
+    width: 30px;
+    padding: 0;
+    justify-content: center;
+  }
+  .calendar-main > .toolbar .planner-trigger span {
+    display: none;
+  }
+}
+@container calendar (max-width: 360px) {
+  .calendar-main > .toolbar .date-nav .icon {
+    width: 26px;
+  }
+  .calendar-main > .toolbar .date-nav .today-btn {
+    width: auto;
+    gap: 4px;
+    padding-inline: 3px;
+  }
+}
+
+.calendar-main .date-head {
+  height: 42px;
+}
+.calendar-main .date-head .day-label {
+  gap: 5px;
+  font-size: 13px;
+  font-weight: 500;
+}
+.calendar-main .date-head .day-label b {
+  font-weight: 540;
+}
+.workspace-rail .rail-buttons .icon {
+  border-radius: 6px;
+}
+.workspace-rail .rail-buttons .icon[aria-current='page'] {
+  color: var(--accent);
+}
+.grid-wrap .day-cell {
+  border-left-style: solid;
+}
+.grid-wrap .event,
+.grid-wrap .all-item,
+.month .all-item {
+  border-radius: 4px;
+}
+
+/* Completed work stays recognisable independently of list colour. */
+.grid-wrap .event.completed:not(.faded, .moving, .picked),
+:is(.grid-wrap, .month) .all-item:has(.marker.filled):not(.faded, .moving, .picked) {
+  background-image: repeating-linear-gradient(
+    135deg,
+    transparent 0 5px,
+    color-mix(in srgb, currentColor 17%, transparent) 5px 5.8px,
+    transparent 5.8px 6px
+  );
+}
+
+/* Optional low-saturation fills. The edge still comes from the owning list,
+   never from a priority or the conferencing service. */
+[data-soft-cards='true'] :is(.grid-wrap, .month) :is(.event, .all-item):not(.faded) {
+  --card: color-mix(in srgb, var(--tone) 17%, var(--paper));
+  --card-hover: color-mix(in srgb, var(--tone) 26%, var(--paper));
+  --card-border: color-mix(in srgb, var(--tone) 12%, var(--line));
+  color: var(--ink);
+}
+[data-soft-cards='true'] :is(.grid-wrap, .month) :is(.event, .all-item)[data-meeting]:not(.faded) {
+  --card: color-mix(in srgb, var(--tone) 8%, var(--paper));
+  --card-border: color-mix(in srgb, var(--tone) 70%, var(--ink));
+}
+[data-soft-cards='true'] :is(.event-time, .all-item small) {
+  color: color-mix(in srgb, var(--ink) 80%, var(--paper));
+}
+[data-soft-cards='true'] :is(.event > .tick, .all-item .marker) {
+  color: color-mix(in srgb, var(--list-edge) 35%, var(--ink));
+}
+[data-soft-cards='true'] .event > .tick:is(.done, :hover, :focus-visible)::before,
+[data-soft-cards='true'] .all-item .marker.filled {
+  background-color: color-mix(in srgb, var(--ink) 8%, transparent);
+}
+[data-soft-cards='true'] .proposal .proposal-skip {
+  color: var(--ink);
+}
+[data-soft-cards='true'] .proposal .proposal-skip:not(:disabled):hover {
+  color: var(--ink);
+  background: var(--hover);
+}
+
+/* The meeting perimeter stays legible next to opaque
+   planned slots. Bright fill is reserved for timed work in this palette. */
+:root:not([data-theme='light'])
+  [data-soft-cards='false']
+  .grid-wrap
+  .event[data-meeting]:not(.moving, .faded, .picked) {
+  --card: color-mix(in srgb, var(--tone) 23%, var(--paper));
+  --card-hover: color-mix(in srgb, var(--tone) 30%, var(--paper));
+  color: color-mix(in srgb, var(--tone) 42%, white);
+  --card-border: color-mix(in srgb, var(--tone) 80%, var(--ink));
+}
+:root:not([data-theme='light'])
+  [data-soft-cards='false']
+  .grid-wrap
+  .event[data-meeting]:not(.moving, .faded, .picked)
+  :is(.event-time, .marker, .tick, .meeting-service) {
+  color: inherit;
+}
+:root:not([data-theme='light'])
+  [data-soft-cards='false']
+  .grid-wrap
+  .event[data-meeting]
+  > .meeting-join {
+  background: color-mix(in srgb, currentColor 8%, transparent);
+  border-color: color-mix(in srgb, currentColor 32%, transparent);
+}

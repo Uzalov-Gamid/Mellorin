@@ -30,7 +30,7 @@
   align-items: center;
   gap: 9px;
   padding: 6px 9px;
-  min-height: 31px;
+  min-height: 30px;
   border-radius: 5px;
   cursor: pointer;
   font-weight: 440;
@@ -57,7 +57,7 @@
 }
 .choice-popup [role='option'][data-current='true'] {
   background: var(--menu-active);
-  color: #fff;
+  color: var(--menu-current);
 }
 .choice-popup [role='option'][aria-disabled='true'] {
   color: var(--quiet);
@@ -68,7 +68,7 @@
   height: 8px;
   border-radius: 50%;
   flex: none;
-  box-shadow: 0 0 0 1px #ffffff38;
+  box-shadow: 0 0 0 1px var(--swatch-outline);
 }
 .choice-popup .choice-group {
   padding: 8px 9px 5px;

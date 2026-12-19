@@ -1,0 +1,273 @@
+.mail-setup {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 100%;
+  padding: 36px 22px clamp(48px, 12vh, 112px);
+}
+.mail-step {
+  width: min(100%, 412px);
+}
+.mail-step-imap {
+  width: min(100%, 430px);
+}
+.mail-step-empty {
+  width: min(100%, 365px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding-bottom: 24px;
+}
+.mail-step h2 {
+  font-size: 21px;
+  font-weight: 570;
+  letter-spacing: -0.6px;
+  line-height: 1.26;
+}
+.mail-step h3 {
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--ink);
+  font-weight: 520;
+  margin-top: 24px;
+}
+.mail-step p {
+  font-size: 13px;
+  color: var(--mail-sub);
+  margin-top: 9px;
+  line-height: 20px;
+}
+.mail-step small {
+  display: block;
+  color: var(--mail-sub);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 17px;
+}
+.mail-step b {
+  font-weight: 550;
+}
+.mail-step-empty > svg {
+  margin-bottom: 20px;
+}
+.mail-step-empty p {
+  max-width: 320px;
+}
+.mail-step-empty .primary {
+  margin: 20px auto 6px;
+}
+.mail-setup-title,
+.mail-auth-note,
+.mail-setup-actions,
+.mail-permissions li,
+.mail-help summary {
+  display: flex;
+  align-items: center;
+}
+.mail-setup-title {
+  gap: 11px;
+  margin-bottom: 12px;
+}
+.mail-mark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 30px;
+  height: 30px;
+}
+.mail-mark svg {
+  width: 25px;
+  height: 25px;
+}
+.mail-providers {
+  margin-top: 22px;
+  border-block: 1px solid var(--line);
+}
+.mail-provider {
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr) 16px;
+  gap: 14px;
+  align-items: center;
+  width: 100%;
+  min-height: 68px;
+  padding: 12px 8px;
+  text-align: left;
+  border: none;
+  border-radius: 0;
+}
+.mail-provider + .mail-provider {
+  border-top: 1px solid var(--line);
+}
+.mail-provider:hover {
+  background: var(--hover);
+}
+.mail-provider b {
+  display: block;
+  font-size: 13.5px;
+  line-height: 20px;
+}
+.mail-provider small {
+  margin-top: 2px;
+}
+.mail-provider > svg {
+  color: var(--mail-sub);
+}
+.mail-permissions {
+  list-style: none;
+  padding: 6px 0 0;
+  margin: 0;
+}
+.mail-permissions li {
+  gap: 11px;
+  min-height: 40px;
+  border-bottom: 1px solid var(--line);
+}
+.mail-permissions li svg,
+.mail-auth-note svg,
+.mail-field svg {
+  color: var(--mail-sub);
+}
+.mail-auth-note {
+  gap: 9px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--mail-sub);
+  margin-top: 17px;
+}
+.mail-fields,
+.mail-servers {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-top: 22px;
+}
+.mail-servers {
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+.mail-server {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 74px 99px;
+  gap: 9px;
+}
+.mail-field {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 5px;
+}
+.mail-field > span {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+}
+.mail-field :is(input, .app-select),
+.mail-field > div {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  height: 32px;
+  border: 1px solid var(--action-border);
+  border-radius: 6px;
+  padding: 0 10px;
+  background: transparent;
+  font-size: 13px;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.mail-field > div {
+  border-color: var(--border);
+  color: var(--muted);
+  font-size: 12px;
+}
+.mail-field > input[type='password'] {
+  letter-spacing: 0.7px;
+}
+.mail-field .app-select {
+  width: 100%;
+}
+.mail-help {
+  padding: 0;
+  border: 0;
+  margin-top: 17px;
+}
+.mail-help summary {
+  cursor: pointer;
+  gap: 6px;
+  list-style: none;
+  font-size: 12.5px;
+  font-weight: 520;
+}
+.mail-help summary::-webkit-details-marker {
+  display: none;
+}
+.mail-help[open] summary svg {
+  transform: rotate(90deg);
+}
+details.mail-help[open] > ol {
+  padding: 9px 0 0 23px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--mail-sub);
+  margin: 0;
+}
+.mail-help li + li {
+  margin-top: 5px;
+}
+.mail-help li {
+  padding-left: 2px;
+}
+.mail-help .mail-field {
+  margin-top: 10px;
+}
+.mail-step .mail-hint,
+.mail-step .mail-notice {
+  margin-top: 12px;
+  font-size: 12px;
+  line-height: 18px;
+}
+.mail-step .mail-notice {
+  padding-left: 10px;
+  border-left: 2px solid var(--action-border);
+}
+.mail-setup-actions {
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 25px;
+  flex-wrap: wrap;
+}
+.mail-step-providers .mail-setup-actions {
+  justify-content: flex-end;
+  margin-top: 19px;
+}
+@container mail (max-width: 470px) {
+  .mail-setup {
+    padding: 24px 18px 40px;
+  }
+  .mail-server {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .mail-server .mail-field:first-child {
+    grid-column: 1/-1;
+  }
+  .mail-setup-actions .primary {
+    margin-left: auto;
+    white-space: normal;
+  }
+}
+
+@media (max-height: 820px) {
+  .mail-setup:has(.mail-step-imap) {
+    padding-block: 20px;
+  }
+  .mail-setup .mail-fields,
+  .mail-setup .mail-servers,
+  .mail-setup .mail-setup-actions {
+    margin-top: 14px;
+  }
+  .mail-setup .mail-servers {
+    padding-top: 12px;
+  }
+}

@@ -31,6 +31,7 @@ import {
   validDay,
   weekday,
 } from './model'
+import { displayTitle } from './meeting'
 import { IconButton, Sheet, useText } from './ui'
 import { ScopeEditor } from './Editors'
 import { sameRecord } from './storage'
@@ -95,7 +96,7 @@ function BookingPreview({
   const neighbor = (item: (typeof timed)[number]) => (
     <li key={item.occ.key}>
       <span>{spanLabel(item.start, item.end)}</span>
-      <span className="ellipsis">{item.occ.title}</span>
+      <span className="ellipsis">{displayTitle(item.occ)}</span>
     </li>
   )
   return (
@@ -152,12 +153,18 @@ function TaskPlan({
     gaps[0]
   const fit = (o: Occurrence) => (current ? fitTask(o, current, estimate(pref, o)) : null)
   const selection = candidates.find((o) => o.key === choice)
+  const selectionTitle = selection ? displayTitle(selection) : ''
   const [editing, setEditing, stale] = useDraft<'duration'>(
     () => selection && { key: durationKey(selection), value: estimate(pref, selection) },
   )
   const target = selection && fit(selection)
   const available = candidates.filter((o) => !!fit(o))
-  const taskNames = new Map(data.tasks.map((t) => [t.id, t.title]))
+  const taskNames = useMemo(() => {
+    const parents = new Set(gaps.map((gap) => gap.parent))
+    return new Map(
+      data.tasks.filter((item) => parents.has(item.id)).map((item) => [item.id, displayTitle(item)]),
+    )
+  }, [data.tasks, gaps])
   function schedule(item: Occurrence) {
     const original = data.tasks.find((t) => t.id === item.id)
     if (!target || !current || !original) return
@@ -337,7 +344,7 @@ function TaskPlan({
                     setError('')
                   }}
                 >
-                  <span className="ellipsis">{o.title}</span>
+                  <span className="ellipsis">{displayTitle(o)}</span>
                   <small>
                     {labels.get(o.list)} · {asDuration(fit(o)!.duration, ru)}
                   </small>
@@ -356,7 +363,7 @@ function TaskPlan({
             <div className="desk-booking">
               {target ? (
                 <>
-                  <BookingPreview timed={plan.timed} title={selection.title} target={target} />
+                  <BookingPreview timed={plan.timed} title={selectionTitle} target={target} />
                   <small>
                     {t('Time left', 'Останется')} · {asDuration(current.end - target.end, ru)}
                   </small>
@@ -385,7 +392,7 @@ function TaskPlan({
                 </>
               ) : (
                 <>
-                  <strong>{selection.title}</strong>
+                  <strong>{selectionTitle}</strong>
                   <p>{t('Choose a longer window.', 'Выберите окно подлиннее.')}</p>
                 </>
               )}
@@ -424,7 +431,7 @@ function TaskPlan({
                     }}
                   >
                     <div className="dialog-content">
-                      <strong>{selection.title}</strong>
+                      <strong>{selectionTitle}</strong>
                       <label>
                         {t('Duration in minutes', 'Длительность в минутах')}
                         <SuggestInput
@@ -630,11 +637,11 @@ function Activity({ data, actions, day }: Base & { day: Day }) {
                   className="side-btn"
                   onClick={() => actions.open(occ)}
                 >
-                  <span className="ellipsis">{title}</span>
+                  <span className="ellipsis">{displayTitle({ ...occ, title })}</span>
                 </button>
               ) : (
                 <p key={i} className="desk-old-entry">
-                  {area} · {title}
+                  {area} · {displayTitle({ kind: 'task', title, notes: '' })}
                 </p>
               ),
             )}

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   newTask,
   frame,
+  shiftWeekColumn,
   clock,
   distance,
   duration,
@@ -36,6 +37,25 @@ describe('civil dates', () => {
     expect(frame(day, 'multi', 25)).toHaveLength(14)
     expect(frame(day, 'multi', 0)).toEqual([day])
     expect(frame(day, 'day', 5)).toEqual([day])
+  })
+  it('keeps a shifted week across New Year until explicit calendar alignment', () => {
+    const first = shiftWeekColumn('2026-12-28', 2)
+    expect(frame(first, 'week', 7, {}, true)).toEqual(range('2026-12-30', 7))
+    expect(frame(first, 'week', 7, {})).toEqual(range('2026-12-28', 7))
+    expect(frame(first, 'week', 7, { weekStartsOn: 0 })).toEqual(range('2026-12-27', 7))
+    expect(frame(first, 'week', 7, { weekStartsOn: 6 })).toEqual(range('2026-12-26', 7))
+  })
+  it('moves in visible workdays and reverses the same gesture across weekends', () => {
+    const prefs = { showWeekends: false }
+    expect(shiftWeekColumn(day, -1, false)).toBe('2030-04-12')
+    expect(frame('2030-04-12', 'week', 7, prefs, true)).toEqual(['2030-04-12', ...range(day, 4)])
+    for (const start of range(day, 5)) {
+      for (let n = -10; n <= 10; n++) {
+        const shifted = shiftWeekColumn(start, n, false)
+        expect(frame(shifted, 'week', 7, prefs, true)[0]).toBe(shifted)
+        expect(shiftWeekColumn(shifted, -n, false)).toBe(start)
+      }
+    }
   })
   it('navigates months from the 31st and includes leap day', () => {
     expect(monthAt('2024-01-31', 1)).toBe('2024-02-01')

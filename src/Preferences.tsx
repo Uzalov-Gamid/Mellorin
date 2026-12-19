@@ -1,3 +1,6 @@
+import { Avatar, ImagePicker, type LocalProfile } from './Profile'
+import type { MailAccount } from './mail'
+import { UserRound, SlidersHorizontal, Mail } from 'lucide-react'
 import { AppSelect, choiceOpen } from './AppSelect'
 import { listColor } from './colors'
 import { TimeInput } from './TimeInput'
@@ -8,6 +11,11 @@ import {
   CalendarDays,
   Check,
   ChevronRight,
+  Clock3,
+  Eye,
+  Globe2,
+  Sun,
+  Moon,
   Database,
   Keyboard,
   Layers,
@@ -33,6 +41,8 @@ import { searchKey, smartLabels, smartViews } from './lists'
 import { sidebarTools, updateHidden } from './sidebar'
 import { native } from './storage'
 import { IconButton, MarkSample, Sheet, useText } from './ui'
+import { SizeButton } from './preferencesSize'
+import { windowDragRegion } from './windowChrome'
 import './preferences.css'
 
 type Label = [string, string]
@@ -46,8 +56,9 @@ type Item = {
   kind?: 'switch' | 'action' | 'command' | 'value' | 'entry' | 'layer'
   control: ReactNode
 }
-type Group = { title: Label; items: Item[]; help?: Label }
+type Group = { title: Label; items: Item[]; help?: Label; right?: boolean }
 export type PreferenceSection =
+  | 'profile'
   | 'general'
   | 'calendar'
   | 'tasks'
@@ -65,18 +76,15 @@ type Props = {
   editList: (list: List) => void
   sources: () => void
   example: () => void
+  profile: LocalProfile
+  accounts: MailAccount[]
+  manageMail: () => void
   initialSection?: PreferenceSection
 }
 
 const automatic: Label = ['Automatic', 'Автоматически']
 const minutes = (n: number): Label => [n + ' min', n + ' мин']
 const same = (name: string): Label => [name, name]
-
-function sizes(steps: number[], current?: number): Option<number | undefined>[] {
-  const values =
-    current != null && !steps.includes(current) ? [...steps, current].sort((a, b) => a - b) : steps
-  return [[undefined, automatic], ...values.map((n): Option<number> => [n, [n + ' px', n + ' пикс.']])]
-}
 
 function inputProps(key: string, title: string, help?: Label) {
   return {
@@ -141,6 +149,9 @@ export function Preferences({
   editList,
   sources,
   example,
+  profile,
+  accounts,
+  manageMail,
   initialSection = 'general',
 }: Props) {
   const { t } = useText()
@@ -220,6 +231,12 @@ export function Preferences({
     disabled = false,
   ): Item {
     const element = options.find(([v]) => v === value)
+    const Icon = {
+      language: Globe2,
+      clock: Clock3,
+      mode: CalendarDays,
+      theme: value === 'light' ? Sun : Moon,
+    }[key]
     return {
       key,
       title,
@@ -229,6 +246,7 @@ export function Preferences({
         <div className="pref-select">
           <AppSelect
             {...inputProps(key, t(...title), help)}
+            leading={Icon && <Icon aria-hidden="true" size={14} />}
             disabled={disabled}
             value={element?.[0] ?? ''}
             title={element ? t(...element[1]) : undefined}
@@ -256,6 +274,7 @@ export function Preferences({
     help?: Label,
     aliases?: string,
     accessibleName = t(...title),
+    extra?: ReactNode,
   ): Item {
     return {
       key,
@@ -264,16 +283,19 @@ export function Preferences({
       aliases,
       kind: 'switch',
       control: (
-        <span className="pref-toggle">
-          <input
-            {...inputProps(key, accessibleName, help)}
-            role="switch"
-            type="checkbox"
-            checked={checked}
-            onChange={(e) => update(e.target.checked)}
-          />
-          <span aria-hidden="true" />
-        </span>
+        <>
+          {extra}
+          <span className="pref-toggle">
+            <input
+              {...inputProps(key, accessibleName, help)}
+              role="switch"
+              type="checkbox"
+              checked={checked}
+              onChange={(e) => update(e.target.checked)}
+            />
+            <span aria-hidden="true" />
+          </span>
+        </>
       ),
     }
   }
@@ -492,22 +514,34 @@ export function Preferences({
         {
           title: ['Workspace', 'Рабочее пространство'],
           items: [
+            choice<'dark' | 'light'>(
+              'theme',
+              ['Theme', 'Тема'],
+              prefs.theme === 'light' ? 'light' : 'dark',
+              [
+                ['dark', ['Dark', 'Тёмная']],
+                ['light', ['Light', 'Светлая']],
+              ],
+              (theme) => change({ theme }),
+              undefined,
+              'appearance dark light colours colors оформление тёмная темная светлая цвет интерфейса',
+            ),
             toggle(
               'sidebar',
-              ['Show sidebar', 'Показывать боковую панель'],
-              prefs.sidebar,
-              (sidebar) => change({ sidebar }),
+              ['Show sidebar in Lists', 'Боковая панель в списках'],
+              prefs.listSidebar ?? prefs.sidebar,
+              (listSidebar) => change({ listSidebar }),
               [
                 'On small screens, use the sidebar button.',
                 'На узком экране панель открывается кнопкой.',
               ],
-            ),
-            choice(
-              'sidebar-width',
-              ['Sidebar width', 'Ширина боковой панели'],
-              prefs.sidebarWidth,
-              sizes([176, 216, 241, 288, 320, 360], prefs.sidebarWidth),
-              (sidebarWidth) => change({ sidebarWidth }),
+              'sidebar width automatic reset size ширина боковой панели сбросить размер автоматически',
+              undefined,
+              <SizeButton
+                axis="sidebar"
+                saved={prefs.sidebarWidth}
+                save={(sidebarWidth) => change({ sidebarWidth })}
+              />,
             ),
             toggle(
               'hints',
@@ -604,16 +638,15 @@ export function Preferences({
               ['Collapse the all-day row', 'Свернуть строку «Весь день»'],
               !!prefs.compactAllDay,
               (compactAllDay) => change({ compactAllDay }),
-            ),
-            choice(
-              'all-day-size',
-              ['All-day row height', 'Высота строки «Весь день»'],
-              prefs.allDayHeight,
-              sizes([24, 48, 72, 96, 144, 240], prefs.allDayHeight),
-              (allDayHeight) => change({ allDayHeight }),
-              ['The height adjusts to fit the window.', 'Высота ограничена размером окна.'],
-              'размер',
-              !!prefs.compactAllDay,
+              undefined,
+              'all-day row height automatic reset size высота строки весь день автоматически сбросить размер',
+              undefined,
+              <SizeButton
+                axis="day"
+                saved={prefs.allDayHeight}
+                save={(allDayHeight) => change({ allDayHeight })}
+                disabled={!!prefs.compactAllDay}
+              />,
             ),
           ],
         },
@@ -898,6 +931,7 @@ export function Preferences({
         },
         {
           title: ['Lists', 'Списки'],
+          right: true,
           help: [
             'Hidden lists still appear in search and in the task editor. Calendar visibility stays the same.',
             'Скрытые списки останутся в поиске и редакторе задач. Видимость в календаре не изменится.',
@@ -906,6 +940,7 @@ export function Preferences({
         },
         {
           title: ['Tools', 'Инструменты'],
+          right: true,
           items: [
             ...sidebarTools.map(({ id, title }) => sidebarToggle(id, title)),
             sidebarToggle('sources', ['Connect a source', 'Подключить источник']),
@@ -1012,6 +1047,11 @@ export function Preferences({
             command('create', ['New task', 'Новая задача'], ['N']),
             command('find', ['Search', 'Поиск'], ['F']),
             command('find-key', ['Search tasks and lists', 'Поиск задач и списков'], [modifier, 'F']),
+            command(
+              'lists-sidebar',
+              ['Toggle sidebar in Lists', 'Боковая панель в списках'],
+              [modifier, 'B'],
+            ),
             command('settings', ['Open settings', 'Открыть настройки'], [modifier, ',']),
             command('select-all', ['Select all tasks', 'Выбрать все задачи'], [modifier, 'A']),
             command('undo', ['Undo', 'Отменить действие'], [modifier, 'Z']),
@@ -1021,6 +1061,7 @@ export function Preferences({
         },
         {
           title: ['Calendar navigation', 'Навигация по календарю'],
+          right: true,
           items: [
             command('today', ['Today', 'Сегодня'], ['T']),
             command('jump', ['Go to date', 'Перейти к дате'], ['G']),
@@ -1037,6 +1078,7 @@ export function Preferences({
         },
         {
           title: ['Active calendar layer', 'Активный слой календаря'],
+          right: true,
           items: [
             command('show-all-layers', ['All layers', 'Все слои'], ['Shift', '0']),
             ...cleanNames.map((name, i) =>
@@ -1048,8 +1090,97 @@ export function Preferences({
     },
   ]
 
-  const current = sections.find((section) => section.id === selected) || sections[0]
-  const results = text ? resultSections(sections, text) : [current]
+  const profileSection: Section = {
+    id: 'profile',
+    title: ['Profile', 'Профиль'],
+    icon: UserRound,
+    groups: [
+      {
+        title: ['Personal details', 'Личные данные'],
+        items: [
+          {
+            key: 'avatar',
+            kind: 'action',
+            title: ['Profile image', 'Фотография'],
+            help: [profile.name || 'On this device', profile.name || 'На этом устройстве'],
+            control: (
+              <>
+                <Avatar profile={profile} />
+                <ImagePicker profile={profile} />
+              </>
+            ),
+          },
+          {
+            key: 'profile-name',
+            title: ['Display name', 'Отображаемое имя'],
+            control: (
+              <input
+                id="setting-profile-name"
+                aria-label={t('Display name', 'Отображаемое имя')}
+                autoComplete="off"
+                maxLength={100}
+                value={profile.name}
+                placeholder={t('Your name', 'Ваше имя')}
+                onChange={(e) => profile.change({ name: e.target.value })}
+              />
+            ),
+          },
+          {
+            key: 'device-zone',
+            kind: 'value',
+            title: ['Time zone', 'Часовой пояс'],
+            help: ['Follows your device settings.', 'Как в настройках устройства.'],
+            control: <span>{deviceZone}</span>,
+          },
+        ],
+      },
+      {
+        title: ['Connected mail accounts', 'Подключённые ящики'],
+        items: accounts
+          .filter((a) => !a.localOnly)
+          .map((a): Item => ({
+            key: a.id,
+            kind: 'action',
+            title: [a.address, a.address],
+            help: same(
+              a.provider === 'google' ? 'Google' : a.provider === 'microsoft' ? 'Microsoft' : 'IMAP',
+            ),
+            control: (
+              <button className="pref-secondary" type="button" onClick={() => finish(manageMail)}>
+                <SlidersHorizontal size={15} />
+                {t('Manage', 'Управление')}
+              </button>
+            ),
+          })),
+        help: accounts.some((a) => !a.localOnly)
+          ? undefined
+          : ['No mail accounts connected.', 'Почтовые ящики пока не подключены.'],
+      },
+      {
+        title: ['Mail', 'Почта'],
+        items: [
+          {
+            key: 'mail-accounts',
+            kind: 'command',
+            title: ['Mail settings', 'Настройки почты'],
+            help: [
+              'Connect a mailbox and choose a sending address.',
+              'Подключите ящик и выберите адрес отправки.',
+            ],
+            control: (
+              <button className="pref-secondary" type="button" onClick={() => finish(manageMail)}>
+                <Mail size={15} />
+                {t('Open', 'Открыть')}
+              </button>
+            ),
+          },
+        ],
+      },
+    ],
+  }
+  const allSections = [profileSection, ...sections]
+  const current = allSections.find((section) => section.id === selected) || sections[0]
+  const results = text ? resultSections(allSections, text) : [current]
   const badInput = badDuration || badHours || invalidName !== -1
   const warning = badDuration
     ? t('Enter a whole number from 5 to 240.', 'Введите целое число от 5 до 240.')
@@ -1079,6 +1210,7 @@ export function Preferences({
   }
   function navigateKeys(e: KeyboardEvent<HTMLElement>) {
     if (e.altKey || e.metaKey || e.ctrlKey || e.nativeEvent.isComposing) return
+    if ((e.target as HTMLElement).closest('.profile-entry')) return
     const index = sections.indexOf(current)
     const next =
       e.key === 'Home'
@@ -1096,6 +1228,17 @@ export function Preferences({
     navigate(id)
     nav.current?.querySelector<HTMLButtonElement>('[data-section="' + id + '"]')?.focus()
   }
+  function renderGroup(group: Group) {
+    return (
+      <section key={group.title[0]} className="pref-group">
+        <h4>{t(...group.title)}</h4>
+        {group.help && <p>{t(...group.help)}</p>}
+        {group.items.map((item) => (
+          <PreferenceRow key={item.key} item={item} />
+        ))}
+      </section>
+    )
+  }
   function sectionLinks(group: Section[]) {
     return group.map(({ id, title, icon: Icon }) => (
       <button
@@ -1103,11 +1246,12 @@ export function Preferences({
         key={id}
         data-section={id}
         aria-current={selected === id && !text ? 'page' : undefined}
-        tabIndex={selected === id ? 0 : -1}
+        tabIndex={selected === id || (selected === 'profile' && id === 'general') ? 0 : -1}
         onClick={() => navigate(id)}
       >
         <Icon aria-hidden="true" />
-        {t(...title)}
+        <span>{t(...title)}</span>
+        {selected === id && !text && <ChevronRight className="pref-current" aria-hidden="true" />}
       </button>
     ))
   }
@@ -1115,6 +1259,9 @@ export function Preferences({
     <Sheet title={t('Settings', 'Настройки')} close={() => finish()} wide>
       <div className="pref-shell" onKeyDown={keys}>
         <div className="pref-rail">
+          {windowDragRegion && (
+            <div className="pref-drag" data-tauri-drag-region={windowDragRegion} aria-hidden="true" />
+          )}
           <div className="pref-search">
             <Search aria-hidden="true" />
             <input
@@ -1154,6 +1301,24 @@ export function Preferences({
             )}
             onKeyDown={navigateKeys}
           >
+            <button
+              type="button"
+              className="profile-entry"
+              tabIndex={0}
+              aria-label={t('Profile', 'Профиль')}
+              aria-current={selected === 'profile' && !text ? 'page' : undefined}
+              onClick={() => navigate('profile')}
+            >
+              <Avatar profile={profile} />
+              <span>
+                <b>{profile.name.trim() || t('Profile', 'Профиль')}</b>
+                <small>
+                  {accounts.find((a) => !a.localOnly)?.address ||
+                    t('On this device', 'На этом устройстве')}
+                </small>
+              </span>
+              <ChevronRight size={14} />
+            </button>
             <h3>{t('Preferences', 'Параметры')}</h3>
             {sectionLinks(sections.slice(0, 5))}
             <h3>{t('Workspace', 'Рабочее пространство')}</h3>
@@ -1171,7 +1336,7 @@ export function Preferences({
                   {t('Search results', 'Результаты поиска')}
                 </option>
               )}
-              {sections.map(({ id, title }) => (
+              {allSections.map(({ id, title }) => (
                 <option key={id} value={id}>
                   {t(...title)}
                 </option>
@@ -1181,7 +1346,7 @@ export function Preferences({
         </div>
 
         <div className="pref-body">
-          <div className="pref-heading">
+          <div className="pref-heading" data-tauri-drag-region={windowDragRegion}>
             <h3 id="pref-heading">
               {text ? t('Search results', 'Результаты поиска') : t(...current.title)}
             </h3>
@@ -1209,15 +1374,14 @@ export function Preferences({
                     <ChevronRight aria-hidden="true" />
                   </button>
                 )}
-                {groups.map((group) => (
-                  <section key={group.title[0]} className="pref-group">
-                    <h4>{t(...group.title)}</h4>
-                    {group.help && <p>{t(...group.help)}</p>}
-                    {group.items.map((item) => (
-                      <PreferenceRow key={item.key} item={item} />
-                    ))}
-                  </section>
-                ))}
+                {groups.some((group) => group.right) && !text ? (
+                  <div className="pref-columns">
+                    <div>{groups.filter((group) => !group.right).map(renderGroup)}</div>
+                    <div>{groups.filter((group) => group.right).map(renderGroup)}</div>
+                  </div>
+                ) : (
+                  groups.map(renderGroup)
+                )}
               </div>
             ))}
             {!results.length && (
@@ -1259,6 +1423,7 @@ export function Preferences({
                 disabled={!prefs.hiddenSidebarItems?.length && !prefs.hiddenSidebarLists?.length}
                 onClick={() => change({ hiddenSidebarItems: undefined, hiddenSidebarLists: undefined })}
               >
+                <Eye size={14} aria-hidden="true" />
                 {t('Show all', 'Показать всё')}
               </button>
             ) : (
@@ -1267,6 +1432,7 @@ export function Preferences({
               </span>
             )}
             <button type="button" className="pref-primary" onClick={() => finish()}>
+              <Check size={14} aria-hidden="true" />
               {t('Done', 'Готово')}
             </button>
           </footer>

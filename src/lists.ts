@@ -326,7 +326,12 @@ export function parentsFor(tasks: Task[], ids: string[], list: string) {
   const invalid = branchIds(tasks, ids)
   return tasks.filter((t) => t.list === list && t.kind === 'task' && !invalid.has(t.id))
 }
-export function linkTasks(s: Snapshot, ids: string[], parent?: string): Snapshot {
+export function linkTasks(
+  s: Snapshot,
+  ids: string[],
+  parent?: string,
+  section: 'parent' | 'keep' = 'parent',
+): Snapshot {
   const selection = new Set(ids)
   const link = s.tasks.find((t) => t.id === parent)
   if (
@@ -337,14 +342,15 @@ export function linkTasks(s: Snapshot, ids: string[], parent?: string): Snapshot
       s.tasks.some((t) => selection.has(t.id) && t.list !== link.list))
   )
     return s
-  const next = link ? branchIds(s.tasks, ids) : selection
+  const align = link && section === 'parent'
+  const next = align ? branchIds(s.tasks, ids) : selection
   return {
     ...s,
     tasks: s.tasks.map((t) =>
       next.has(t.id)
         ? {
             ...t,
-            ...(link ? { section: link.section } : {}),
+            ...(align ? { section: link.section } : {}),
             ...(selection.has(t.id) ? { parent } : {}),
           }
         : t,

@@ -1,5 +1,5 @@
 import { test, expect, type Locator, type Page } from '@playwright/test'
-import { choose } from './choose'
+import { openSidebar, choose } from './choose'
 const button = (s: Page | Locator, name: string) => s.getByRole('button', { name, exact: true })
 const field = (s: Page | Locator, name: string) => s.getByLabel(name, { exact: true })
 const sidebar = (p: Page) => p.locator('.sidebar')
@@ -42,7 +42,7 @@ async function createList(p: Page, name: string, folder: string) {
 test.beforeEach(async ({ page }) => {
   await page.clock.setFixedTime(new Date('2030-04-15T10:27:00+03:00'))
   await page.goto('/')
-  await expect(page.locator('.welcome')).toBeVisible()
+  await openSidebar(page)
 })
 
 test('board drafts preserve multiline descriptions across views and support cancel and keyboard submit', async ({
@@ -118,7 +118,7 @@ test('folder views keep sections, collapsible subtrees and preferences separate 
   const d = dialog(p)
   await field(d, 'Title').fill('Survey')
   await choose(field(d, 'List'), { label: 'Briefing' })
-  await button(d, 'Notes, checklist and more').click()
+  await button(d, 'Details').click()
   await button(d, 'Add subtask').click()
   await field(d, 'Subtask title').fill('Call')
   await button(d, 'Create').click()

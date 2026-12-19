@@ -49,7 +49,7 @@ export function periodMotion(grid: HTMLElement, reduceMotion: boolean, edges: Pe
   const strips = grid.matches('.month')
     ? [grid]
     : Array.from(grid.querySelectorAll<HTMLElement>('.period-strip'))
-  const enabled = () => !reduceMotion && !reduced.matches
+  const enabled = () => !document.hidden && !reduceMotion && !reduced.matches
   let playing: Animation[] = []
   let origin = 0
   let offset = 0
@@ -144,15 +144,22 @@ export function periodMotion(grid: HTMLElement, reduceMotion: boolean, edges: Pe
     navigate(step)
   }
 
-  // Follow pixel input until it goes quiet. Multi-day snaps per column,
-  // day/week per page. Rebase full pages to keep a neighbour rendered.
-  function pan(dx: number, widths: number[], navigate: (step: number) => void, quiet: number) {
-    if (!edges || !enabled() || !Number.isFinite(dx)) return false
+  // Commit the distance in visible columns. Reduced motion suppresses
+  // the preview, but a two-day Week gesture must still move two days.
+  function pan(
+    dx: number,
+    widths: number[],
+    navigate: (step: number) => void,
+    quiet: number,
+    measureWithoutMotion = false,
+  ) {
+    const preview = edges && enabled()
+    if ((!preview && !measureWithoutMotion) || !Number.isFinite(dx)) return false
     const page = spanWidth(widths, widths.length)
     if (page <= widths.length) return false
     interrupt()
     amount += dx
-    show(clamp(offset - dx, -page, page))
+    if (preview) show(clamp(offset - dx, -page, page))
     if (pending) return true
     if (Math.abs(offset) >= page && Math.abs(amount) >= 32 && Math.sign(offset) !== Math.sign(dx)) {
       turn(-Math.sign(offset) * widths.length, navigate)
@@ -177,7 +184,7 @@ export function periodMotion(grid: HTMLElement, reduceMotion: boolean, edges: Pe
     }
     interrupt()
     const n = widths.length
-    const count = mode === 'multi' ? step : step * n
+    const count = mode === 'month' ? step * n : step
     const page = spanWidth(oldWidths, n)
     const from = clamp(offset + spanWidth(oldWidths, count), -page, page)
     const previous = oldWidths.map((_, i) => oldWidths[(((i + count) % n) + n) % n])
@@ -187,6 +194,12 @@ export function periodMotion(grid: HTMLElement, reduceMotion: boolean, edges: Pe
     const changed = previous.some((width, i) => Math.abs(width - widths[i]) > 0.1)
     settle(from, widths, changed ? previous : undefined)
   }
+  // A hidden WKWebView may stop animation callbacks while the user
+  // switches applications. Never leave the neighbouring rows attached.
+  function visibility() {
+    if (document.hidden) stop()
+  }
+  document.addEventListener('visibilitychange', visibility)
   reduced.addEventListener('change', stop)
   return {
     follow,
@@ -197,6 +210,7 @@ export function periodMotion(grid: HTMLElement, reduceMotion: boolean, edges: Pe
     pan,
     dispose() {
       stop()
+      document.removeEventListener('visibilitychange', visibility)
       reduced.removeEventListener('change', stop)
     },
   }

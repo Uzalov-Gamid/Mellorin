@@ -1,9 +1,9 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { arrangeTasks } from './choose'
+import { arrangeTasks, choose, inspectChoices } from './choose'
 
 const button = (root: Page | Locator, name: string) => root.getByRole('button', { name, exact: true })
 const labels = ['High', 'Medium', 'Low', 'No priority']
-const colors = ['rgb(255, 133, 133)', 'rgb(255, 190, 92)', 'rgb(125, 187, 255)', 'rgb(182, 182, 186)']
+const colors = ['rgb(255, 133, 133)', 'rgb(255, 190, 92)', 'rgb(125, 187, 255)', 'rgb(179, 179, 183)']
 
 async function checkRow(picker: Locator, selected: number, names = labels) {
   const choices = picker.getByRole('radio')
@@ -46,46 +46,87 @@ test.beforeEach(async ({ page }) => {
   await expect(page.locator('.welcome')).toBeVisible()
 })
 
-test('editor priorities keep one tab stop and respond to keyboard navigation without submitting', async ({
+async function checkFlag(picker: Locator, index: number, names = labels) {
+  const flag = picker.locator('svg[data-priority]')
+  await expect(flag).toHaveCount(1)
+  await expect(flag).toHaveCSS('stroke', colors[index])
+  await expect(flag).toHaveCSS('fill', index === 3 ? 'none' : colors[index])
+  await expect(picker).toHaveText(names[index])
+  await expect(picker).toHaveAttribute('value', String(3 - index))
+}
+
+test('one editor flag opens a keyboard picker and Escape leaves the task untouched', async ({
   page,
 }, info) => {
   await page.keyboard.press('n')
   const d = page.getByRole('dialog')
-  const group = d.getByRole('radiogroup', { name: 'Priority' })
+  const priority = d.getByRole('combobox', { name: 'Priority' })
   await d.getByLabel('Title', { exact: true }).fill('Prototype')
   await d.getByLabel('Notes', { exact: true }).press('Tab')
-  await expect(group.getByRole('radio', { name: labels[3] })).toBeFocused()
-  await checkRow(group, 3)
+  await expect(button(d, 'Add subtask')).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(button(d, 'Link existing task')).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(priority).toBeFocused()
+  await checkFlag(priority, 3)
+  await page.keyboard.press('Enter')
+  const menu = page.getByRole('listbox', { name: 'Priority' })
+  await expect(menu.getByRole('option')).toHaveText(labels)
+  await page.keyboard.press('Home')
+  await page.keyboard.press('Escape')
+  await expect(menu).toBeHidden()
+  await expect(priority).toBeFocused()
+  await checkFlag(priority, 3)
   for (const [key, index] of [
-    ['ArrowRight', 0],
+    ['Home', 0],
     ['ArrowDown', 1],
-    ['ArrowLeft', 0],
     ['End', 3],
     ['ArrowUp', 2],
-    ['Home', 0],
   ] as const) {
+    await page.keyboard.press('Enter')
     await page.keyboard.press(key)
-    await expect(group.getByRole('radio', { name: labels[index] })).toBeFocused()
-    await checkRow(group, index)
+    await page.keyboard.press('Enter')
+    await expect(menu).toBeHidden()
+    await checkFlag(priority, index)
   }
   await button(d, 'Note').click()
-  await expect(group).toHaveCount(0)
+  await expect(priority).toHaveCount(0)
+  await expect(d.getByRole('radiogroup', { name: 'Layer' })).toBeVisible()
   await button(d, 'Task').click()
-  await checkRow(group, 0)
+  await checkFlag(priority, 2)
   await d.screenshot({ path: info.outputPath('editor-priority.png') })
 })
 
 test.describe('compact editor', () => {
   test.use({ locale: 'ru-RU', viewport: { width: 320, height: 640 } })
-  test('Russian priority labels and the independent check fit in one row', async ({ page }, info) => {
+  test('Russian priorities, layers and action labels fit a narrow calendar card', async ({
+    page,
+  }, info) => {
     await page.keyboard.press('n')
     const d = page.getByRole('dialog')
-    const group = d.getByRole('radiogroup', { name: 'Приоритет' })
+    await d.getByLabel('Название', { exact: true }).fill('Обсудить эскизы')
+    await button(d, 'Ко времени').click()
+    await button(d, 'Когда').click()
+    const priority = d.getByRole('combobox', { name: 'Приоритет' })
     const names = ['Высокий', 'Средний', 'Низкий', 'Без приоритета']
     for (const [i, name] of names.entries()) {
-      await group.getByRole('radio', { name, exact: true }).click()
-      await checkRow(group, i, names)
+      await choose(priority, { label: name })
+      await checkFlag(priority, i, names)
     }
+    await inspectChoices(priority, async (popup) => {
+      await expect(popup).toBeInViewport({ ratio: 1 })
+      await expect(popup.getByRole('option')).toHaveText(names)
+    })
+    await d.getByRole('radio', { name: 'Слой 2' }).check()
+    await expect(d.getByRole('radio', { name: 'Слой 2' })).toBeChecked()
+    for (const label of ['Повтор', 'Напоминание', 'Детали', 'Задача', 'Заметка', 'Событие']) {
+      const text = d.getByText(label, { exact: true }).filter({ visible: true })
+      await expect(text).toBeInViewport({ ratio: 1 })
+      expect(await text.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+    }
+    expect(
+      await d.locator('.dialog-content').evaluate((el) => el.scrollWidth - el.clientWidth),
+    ).toBeLessThanOrEqual(1)
     await d.screenshot({ path: info.outputPath('editor-ru-priority.png') })
   })
 })

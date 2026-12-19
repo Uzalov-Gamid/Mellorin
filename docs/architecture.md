@@ -15,7 +15,7 @@ Use [Tauri's process model](https://v2.tauri.app/concept/process-model/) to sepa
 
 - An edit has one stable identity. Overlapping items and tasks with identical titles remain independent.
 - A recurring exception is identified by the series and original local date. Moving the occurrence leaves its identity intact.
-- A layer switch never changes an appointment. Dropping a group writes one revision. A stale write fails explicitly.
+- Switching the calendar’s layer filter never edits an appointment. Selecting a layer in the editor updates only the draft until submission. Dropping a group writes one revision. A stale write fails explicitly.
 - Local edits work offline. Optional connectors may update the local copy only after selection and consent. A failure cannot erase a local schedule.
 - Future AI output is declarative data validated against a versioned schema. The model cannot execute scripts or write to arbitrary paths.
 
@@ -48,6 +48,22 @@ Rust reads a consistent snapshot and applies only changed rows in a revision-che
 Native windows receive revision notices after a commit. Each keeps its own date, scroll, selection and navigation. The [client](../src/storage.ts) rebases unrelated queued changes. Conflicting edits to a record fail. If two windows change trash for the same original task, the client rejects the overlap even when the deletion IDs differ. This prevents duplicate entries and a restore racing with removal of its entry. After a stale write, the client accepts a newer snapshot only if it can verify that the local change is already present. An editor can preserve a stale draft as a copy. A rejected write leaves the local snapshot available for export before reloading.
 
 The browser development build uses a separate IndexedDB database, `mellorin-web`, at version 2. The upgrade retains the version 1 `calendar` object store and its `data` key. A single read-write transaction checks the revision and replaces the snapshot, including trash. Older builds requesting version 1 cannot reopen the upgraded database.
+
+## Editing a task and its children
+
+The [editor](../src/Editors.tsx) keeps one dialog anchored to the calendar. Opening a subtask replaces its active form while retaining the parent’s input, scroll position and return target. Each level keeps its own draft. A child opened directly from the calendar can resume its draft from the parent. Only the exact drafts consumed by the saved edit are cleared.
+
+The [working view](../src/useSubtasks.ts) includes a temporary parent for an unsaved task. [Card changes](../src/editorChanges.ts) keep the before and after records for touched IDs and any pending trash entries. A child uses the same scheduling, completion and recurrence rules as a top-level task. Returning to the parent stages edits locally. The outer save submits a single revision and undo step. Discarding an unsaved child creates no trash entry.
+
+Linking an existing task through the card retains its ID, descendants and board sections. Candidate selection excludes ancestors and descendants. The editor checks the affected paths again before saving. A concurrent change to a touched record blocks the save. Recovery creates new IDs for edited records and the ancestors needed to reach them, without replaying pending deletions. The existing database schema and backup format are sufficient.
+
+## Online meetings
+
+A meeting is a view of one task or event. The [scanner](../src/meeting.ts) reads the original title and description. It combines matching room addresses with an optional `meetingUrl` attachment, deduplicates equal links and supplies a short caption. Opening an existing calendar requires no migration. An absent recurrence override inherits the series room. An empty override removes it on that occurrence.
+
+[Provider rules](../src/meetingProviders.ts) and [native checks](../src-tauri/src/meeting.rs) share [invitation cases](../tests/meeting-links.json). No network requests are needed to recognize rooms or draw [service marks](../src/meetingIcon.tsx). Only an explicit Join action hands an address to the OS. The example room cannot be opened.
+
+[Manually attached URLs](../src/customMeeting.ts) have a separate [native command](../src-tauri/src/custom_meeting.rs) and [shared tests](../tests/custom-meetings.json). The command validates HTTPS, presents the domain and requires confirmation on each handoff. A generic iCalendar URL or an unrelated link in prose cannot opt into this action. The private iCalendar extension `X-MELLORIN-MEETING-URL;VALUE=TEXT` preserves explicit attachments. Treat exports, the system clipboard and invitation text as private because they can contain room access codes.
 
 ## Backups and interoperability
 

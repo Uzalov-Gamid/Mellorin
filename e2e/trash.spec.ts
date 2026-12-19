@@ -1,3 +1,4 @@
+import { openSidebar } from './choose'
 import { expect, test, type Locator, type Page } from '@playwright/test'
 
 const button = (root: Page | Locator, name: string) => root.getByRole('button', { name, exact: true })
@@ -55,7 +56,8 @@ async function seed(page: Page, fixture: 'tasks' | 'series' | 'ru') {
 
 async function remove(page: Page, title: string, scope?: string) {
   await card(page, title).click()
-  await button(dialog(page), 'Delete').click()
+  await button(dialog(page), 'More actions').click()
+  await dialog(page).getByRole('menuitem', { name: 'Move to Trash', exact: true }).click()
   await button(dialog(page), 'Delete entry').click()
   if (scope) await button(dialog(page), scope).click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
@@ -63,7 +65,7 @@ async function remove(page: Page, title: string, scope?: string) {
   await expect(card(page, title)).toHaveCount(0)
 }
 
-test('Trash survives restart and restores multiple tasks by keyboard from the collapsed rail', async ({
+test('Trash survives restart and restores multiple tasks by keyboard from the calendar rail', async ({
   page,
 }) => {
   await seed(page, 'tasks')
@@ -71,7 +73,6 @@ test('Trash survives restart and restores multiple tasks by keyboard from the co
   await remove(page, 'Outline')
   await page.reload()
   const rail = page.locator('.workspace-rail')
-  await button(rail, 'Toggle sidebar').click()
   await expect(button(rail, 'Application preferences')).toBeInViewport()
   await button(rail, 'Trash').press('Enter')
   const d = dialog(page)
@@ -110,25 +111,25 @@ test('context menu deletion and restoration both participate in Undo and Redo', 
   const toolbar = page.locator('.toolbar')
   await task.click({ button: 'right' })
   await page.getByRole('menuitem', { name: 'Delete', exact: true }).click()
-  await expect(button(d, 'Delete')).toBeDisabled()
-  await d.getByRole('checkbox', { name: /I confirm/ }).check()
+  await expect(button(d, 'Delete')).toBeEnabled()
+  await expect(d.getByRole('checkbox')).toHaveCount(0)
   await button(d, 'Delete').click()
   await expect(task).toHaveCount(0)
   await button(toolbar, 'Undo').click()
   await expect(task).toHaveCount(1)
-  await button(side(page), 'Trash').click()
+  await button(page.locator('.workspace-rail'), 'Trash').click()
   await expect(d.getByRole('status')).toContainText('Trash is empty')
   await button(d, 'Close').click()
   await button(toolbar, 'Redo').click()
   await expect(task).toHaveCount(0)
-  await button(side(page), 'Trash').click()
+  await button(page.locator('.workspace-rail'), 'Trash').click()
   await expect(d.getByRole('article')).toContainText('Sketch')
   await button(d, 'Restore').click()
   await button(d, 'Close').click()
   await expect(task).toHaveCount(1)
   await button(toolbar, 'Undo').click()
   await expect(task).toHaveCount(0)
-  await button(side(page), 'Trash').click()
+  await button(page.locator('.workspace-rail'), 'Trash').click()
   await expect(d.getByRole('article')).toContainText('Sketch')
   await button(d, 'Close').click()
   await button(toolbar, 'Redo').click()
@@ -146,7 +147,7 @@ for (const [scope, remaining] of [
     await remove(page, 'Soundcheck', scope)
     await expect(card(page, 'Rehearsal')).toHaveCount(remaining)
     await page.reload()
-    await button(side(page), 'Trash').click()
+    await button(page.locator('.workspace-rail'), 'Trash').click()
     const d = dialog(page)
     const row = d.getByRole('article')
     await expect(row).toContainText(scope)
@@ -178,7 +179,7 @@ test('Russian Trash keeps long unscheduled entries and Settings accessible at 32
 }) => {
   await seed(page, 'ru')
   await page.setViewportSize({ width: 320, height: 590 })
-  await button(page, 'Боковая панель').click()
+  await openSidebar(page)
   await expect(button(side(page), 'Настройки')).toBeInViewport({ ratio: 1 })
   await button(side(page), 'Корзина').click()
   const d = dialog(page)

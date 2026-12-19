@@ -50,6 +50,7 @@ export function TaskLocation({
   return (
     <AppSelect
       className="editor-list-choice"
+      searchLabels={[t('Find a list', 'Найти список'), t('No matching lists', 'Списки не найдены')]}
       aria-label={t('List', 'Список')}
       aria-description={suffix}
       title={suffix ? name + ' › ' + suffix : name}

@@ -13,21 +13,21 @@ export function restorePosition(s: Snapshot) {
 export function useViewState(
   data: Snapshot,
   write: (s: Snapshot) => void,
-  day: Day,
+  location: { day: Day; rollingWeek: boolean },
   demo: boolean,
   selection: RefObject<string | undefined>,
   flush: RefObject<() => void>,
   deferSwipe: boolean,
 ) {
   const disabled = !!position || demo
-  const previous = useRef(day)
+  const previous = useRef(location)
   const moved = useRef<(delay: number) => void>(() => {})
   const pending = useRef<number | undefined>(undefined)
   const next = useRef<CalendarPosition | undefined>(undefined)
-  const current = useRef({ data, write, day })
+  const current = useRef({ data, write, location })
   useLayoutEffect(() => {
-    current.current = { data, write, day }
-  }, [data, write, day])
+    current.current = { data, write, location }
+  }, [data, write, location])
   useEffect(() => {
     if (disabled) return
     function save() {
@@ -41,12 +41,16 @@ export function useViewState(
       write({ ...data, settings: [{ ...p, viewport: mark }] })
     }
     function read(delay = 165) {
-      const { day, data } = current.current
+      const {
+        location: { day, rollingWeek },
+        data,
+      } = current.current
       const el = document.querySelector<HTMLElement>('.grid-wrap')
       const previous = data.settings[0].viewport
       const visible = !!el?.clientHeight
       const mark = {
         day,
+        ...(rollingWeek && { rollingWeek }),
         recorded: today(),
         scroll: visible ? Math.max(0, el.scrollTop) : (previous?.scroll ?? data.settings[0].zoom * 7.5),
         left: visible ? Math.max(0, el.scrollLeft) : (previous?.left ?? 0),
@@ -74,8 +78,8 @@ export function useViewState(
     flush.current = () => {
       // A close request can arrive between painting the new day and the
       // passive navigation effect below. Capture that day before shutdown.
-      if (previous.current !== current.current.day) {
-        previous.current = current.current.day
+      if (previous.current !== current.current.location) {
+        previous.current = current.current.location
         read(0)
       } else save()
     }
@@ -97,11 +101,11 @@ export function useViewState(
     }
   }, [disabled, flush, selection])
   useEffect(() => {
-    if (previous.current !== day) {
-      previous.current = day
+    if (previous.current !== location) {
+      previous.current = location
       // The desktop close handler flushes this pending mark before waiting
       // for SQLite. Web reloads, buttons and keys keep immediate saves.
       if (!disabled) moved.current(deferSwipe ? 320 : 0)
     }
-  }, [day, disabled, deferSwipe])
+  }, [location, disabled, deferSwipe])
 }

@@ -23,6 +23,9 @@ try {
   const { importSource, readSource, restore, backup } = await server.ssrLoadModule('/src/imports.ts')
   const { calendarItems } = await server.ssrLoadModule('/src/projections.ts')
   const { readListOrder } = await server.ssrLoadModule('/src/storage.ts')
+  const { linkTasks } = await server.ssrLoadModule('/src/lists.ts')
+  const { subtaskChoices, cardChanges, withCardChanges, validCardLinks } =
+    await server.ssrLoadModule('/src/editorChanges.ts')
   const count = 50001
   const lines = Array.from(
     { length: count },
@@ -41,6 +44,24 @@ try {
   const visible = measure('Project a week', () => calendarItems(restored, '2030-04-15', '2030-04-21'))
   assert.equal(visible.length, 51)
   assert.equal(new Set(visible.map((o) => o.key)).size, 51)
+  const parent = restored.tasks[0]
+  const child = restored.tasks.at(-1)
+  const candidates = measure('Find eligible subtasks in one list', () =>
+    subtaskChoices(restored.tasks, parent.id, parent.list),
+  )
+  assert.equal(candidates.length, count - 1)
+  assert.equal(candidates.at(-1).id, child.id)
+  const draft = measure('Stage one existing task under another', () =>
+    cardChanges(restored, linkTasks(restored, [child.id], parent.id, 'keep'), parent.id),
+  )
+  assert.equal(draft.rows.size, 1)
+  const recorded = measure('Apply the staged subtask', () => withCardChanges(restored, draft))
+  assert.equal(recorded.tasks.at(-1).parent, parent.id)
+  assert.equal(validCardLinks(recorded, parent.id, parent, draft), true)
+  const detached = linkTasks(recorded, [child.id])
+  assert.equal(detached.tasks.length, count)
+  assert.equal(detached.tasks.at(-1).id, child.id)
+  assert.equal(cardChanges(restored, detached, parent.id), undefined)
 } finally {
   await server.close()
 }

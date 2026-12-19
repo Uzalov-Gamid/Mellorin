@@ -1,0 +1,44 @@
+.communication {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  background: var(--paper);
+  height: 100%;
+  isolation: isolate;
+}
+.editor-form .editor-origin {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  width: fit-content;
+  padding: 6px 9px;
+  border-radius: 6px;
+  background: var(--faint);
+  font-size: 12px;
+  color: var(--muted);
+}
+.editor-form .editor-origin:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+.editor-origin svg {
+  flex: none;
+}
+.comm-nav {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 5px 12px;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+}
+.comm-body {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+  min-width: 0;
+  position: relative;
+  overflow: hidden;
+}

@@ -1,0 +1,124 @@
+.calendar-main > .toolbar .pop.calendar-menu {
+  width: min(224px, calc(100vw - 24px));
+  min-width: 0;
+  padding: 5px;
+  overscroll-behavior: contain;
+}
+.calendar-main > .toolbar .pop.calendar-menu.options {
+  width: min(265px, calc(100vw - 30px));
+}
+.calendar-main > .toolbar .calendar-menu > button,
+.calendar-main > .toolbar .calendar-menu .mobile-options > button {
+  gap: 9px;
+  min-height: 30px;
+  padding: 5px 9px;
+  font-size: 13px;
+  font-weight: 450;
+  color: var(--ink);
+  text-align: left;
+  white-space: normal;
+}
+.calendar-main > .toolbar .calendar-menu > button[aria-pressed='true']:not(:hover, :focus-visible) {
+  background: transparent;
+  color: var(--ink);
+}
+.calendar-main > .toolbar .calendar-menu button > svg {
+  color: var(--muted);
+  width: 15px;
+  height: 15px;
+  min-width: 15px;
+  margin-left: 0;
+}
+.calendar-main > .toolbar .calendar-menu button > svg.calendar-check {
+  margin-left: auto;
+  width: 13px;
+  height: 13px;
+  min-width: 13px;
+  color: var(--menu-selected);
+}
+.calendar-main > .toolbar .calendar-menu kbd {
+  border: none;
+  background: transparent;
+  padding: 0;
+}
+.calendar-main > .toolbar .calendar-menu button:not([aria-pressed='true']) > kbd {
+  margin-right: 22px;
+}
+.calendar-main > .toolbar .calendar-menu .ellipsis {
+  flex: 1;
+}
+.calendar-main > .toolbar .calendar-menu hr {
+  border: none;
+  border-top: 1px solid var(--menu-border);
+  margin: 4px 5px;
+}
+.calendar-main > .toolbar .layer-picker .calendar-menu > button:first-child {
+  margin-bottom: 7px;
+  position: relative;
+}
+.calendar-main > .toolbar .layer-picker .calendar-menu > button:first-child::after {
+  content: '';
+  position: absolute;
+  inset: auto 5px -4px;
+  height: 1px;
+  background: var(--menu-border);
+}
+.calendar-main > .toolbar .calendar-menu p {
+  margin: 7px 9px 5px;
+}
+dialog.small:has(> .calendar-jump) {
+  width: min(324px, calc(100vw - 16px));
+}
+dialog .calendar-jump .dialog-content {
+  padding: 6px 16px 0;
+}
+.calendar-jump .date-label {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 8px;
+}
+.calendar-jump .date-calendar {
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+  width: 100%;
+  padding: 7px 0 0;
+  font-size: 13px;
+}
+.calendar-jump .editor-month b {
+  order: -1;
+  flex: 1;
+  font-weight: 560;
+}
+.calendar-jump .editor-days > button {
+  min-height: 28px;
+  padding: 3px 0;
+  font-size: 12px;
+}
+.calendar-jump .editor-days > button[aria-pressed='true'] {
+  color: var(--ink);
+  box-shadow: inset 0 0 0 1px var(--menu-selected);
+  background: var(--hover);
+}
+.calendar-jump .date-calendar .editor-days > button[aria-current='date'] {
+  color: var(--danger);
+  box-shadow: inset 0 0 0 1px var(--danger);
+}
+.calendar-jump .date-calendar > .text-button {
+  display: none;
+}
+dialog:has(.date-popup) .calendar-jump .date-calendar {
+  visibility: hidden;
+}
+.calendar-jump .jump-today {
+  margin-right: auto;
+}
+.calendar-jump .jump-today::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  background: var(--danger);
+  border-radius: 50%;
+}

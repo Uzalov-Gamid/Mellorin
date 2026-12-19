@@ -1,3 +1,4 @@
+import { openSidebar } from './choose'
 import { expect, test, type Locator } from '@playwright/test'
 
 const button = (area: Locator, name: string) => area.getByRole('button', { name, exact: true })
@@ -10,6 +11,7 @@ test('drops an undated task menu when a popout schedules the task before complet
   await page.goto('/')
   const title = 'Read the brief'
   const sidebar = page.locator('.sidebar')
+  await openSidebar(page)
   await button(sidebar, 'Work').click()
   const capture = page.getByLabel('Quick add', { exact: true })
   await capture.fill(title)

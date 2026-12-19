@@ -7,7 +7,8 @@ test.beforeEach(async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' })
   await page.clock.setFixedTime(new Date(day(15) + 'T10:27:00+03:00'))
   await page.goto('/')
-  await expect(page.locator('.sidebar')).toBeVisible()
+  await expect(page.locator('.workspace-rail')).toBeVisible()
+  await expect(page.locator('.sidebar')).toHaveCount(0)
   await page.evaluate(
     async ({ model, storage }) => {
       const { load, save, native } = await import(storage)
@@ -125,13 +126,19 @@ async function settled(page: Page, first: number, scroll: number) {
   expect(await root.evaluate((el) => el.scrollTop)).toBe(scroll)
 }
 
-for (const [direction, steps, neighbor] of [
-  [1, 2, 22],
-  [-1, 1, 14],
+for (const [mode, direction, steps, neighbor] of [
+  ['multi-day', 1, 2, 22],
+  ['multi-day', -1, 1, 14],
+  ['week', 1, 2, 22],
+  ['week', -1, 3, 14],
 ] as const) {
   test(
-    'multi-day tracks each wheel report and reveals April ' + neighbor + ' before snapping',
+    mode + ' tracks each wheel report and reveals April ' + neighbor + ' before snapping',
     async ({ page }) => {
+      if (mode === 'week') {
+        await page.keyboard.press('2')
+        await expect(page.locator('.view-button')).toHaveText('Week')
+      }
       const size = (await grid(page).locator('.day-cell').first().boundingBox())!.width
       const deltas = Array.from({ length: Math.round((size * steps) / 10) }, () => direction * 10)
       const { incoming, scroll } = await pan(page, deltas)

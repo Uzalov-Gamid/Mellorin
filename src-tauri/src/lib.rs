@@ -1,5 +1,9 @@
+mod assistant;
+mod custom_meeting;
 mod files;
 mod links;
+mod mail;
+mod meeting;
 #[cfg(test)]
 mod volume;
 #[cfg(target_os = "macos")]
@@ -252,6 +256,16 @@ pub fn run() {
             read_calendar,
             commit_calendar,
             links::take_task_links,
+            assistant::local_models,
+            assistant::local_answer,
+            mail::mail_status,
+            mail::mail_connect_imap,
+            mail::mail_connect_oauth,
+            mail::mail_inbox,
+            mail::mail_send,
+            mail::mail_disconnect,
+            meeting::open_meeting,
+            custom_meeting::confirm_meeting,
             windows::open_workspace_window,
             files::export_file,
             files::read_feed

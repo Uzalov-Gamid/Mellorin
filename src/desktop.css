@@ -3,7 +3,7 @@ button,
 input,
 textarea,
 .icon {
-  border-radius: 5px;
+  border-radius: var(--control-radius);
 }
 button svg,
 .icon svg {
@@ -11,25 +11,6 @@ button svg,
 }
 button:not(:disabled):active {
   filter: brightness(0.86);
-}
-.primary,
-.secondary,
-.plain,
-.danger {
-  min-height: 30px;
-  padding: 5px 11px;
-  font-size: 13px;
-  font-weight: 510;
-}
-.primary {
-  box-shadow: none;
-}
-.secondary {
-  background: #353537;
-  border-color: transparent;
-}
-.secondary:hover:not(:disabled) {
-  background: #414144;
 }
 .icon {
   height: 29px;
@@ -74,7 +55,7 @@ dialog footer {
 .pop button {
   border-radius: 5px;
   padding-block: 5px;
-  min-height: 31px;
+  min-height: 30px;
 }
 .pop button.picked {
   color: var(--menu-selected);
@@ -90,8 +71,8 @@ dialog footer {
 .toast,
 .demo-strip {
   color: var(--ink);
-  background: #303033;
-  border: 1px solid #444446;
+  background: var(--surface-raised);
+  border: 1px solid var(--surface-border);
 }
 .toast button,
 .demo-strip button {
@@ -142,12 +123,6 @@ dialog footer {
 }
 .drawer h2 {
   font-size: 17px;
-}
-@media (min-width: 980px) {
-  .workspace:has(.workspace-rail) .toolbar > .icon:first-child,
-  .workspace:has(.workspace-rail) .desk-bar > .icon:first-child {
-    display: none;
-  }
 }
 @media (max-width: 979px) {
   .mac-window:not([data-demo='true']) .workspace {
@@ -217,9 +192,6 @@ dialog footer {
   order: 3;
   min-width: 1px;
 }
-.calendar-main > .toolbar > .icon:first-child {
-  order: 0;
-}
 .calendar-main > .toolbar > .date-nav {
   order: 3;
   gap: 1px;
@@ -233,7 +205,6 @@ dialog footer {
 .calendar-main > .toolbar > .view-control {
   order: 6;
 }
-.calendar-main .options .compact-search,
 .calendar-main .options .mobile-options {
   display: none;
 }
@@ -242,9 +213,6 @@ dialog footer {
 }
 .calendar-main > .toolbar > .more-control {
   order: 10;
-}
-.calendar-main > .toolbar > .search-top {
-  order: 9;
 }
 .calendar-main > .toolbar > .planner-trigger {
   order: 11;
@@ -260,18 +228,13 @@ dialog footer {
   background: transparent;
   border: 0;
   border-radius: 5px;
-  color: #b1b1b5;
+  color: var(--surface-ink);
 }
 .calendar-main > .toolbar .date-nav svg,
 .calendar-main > .toolbar > .icon svg,
 .calendar-main > .toolbar > .popup-root > .icon svg {
   width: 18px;
   height: 18px;
-}
-.calendar-main > .toolbar .date-nav .today-btn svg {
-  width: 13px;
-  height: 13px;
-  stroke-width: 2.5;
 }
 .calendar-main > .toolbar .view-button svg {
   width: 13px;
@@ -315,7 +278,7 @@ dialog footer {
 .calendar-main > .toolbar button[aria-pressed='true'],
 .calendar-main > .toolbar > .icon.accent {
   background: var(--hover);
-  color: #fff;
+  color: var(--menu-current);
 }
 .calendar-main > .toolbar > .planner-trigger[aria-pressed='true'] {
   background: var(--menu-active);
@@ -392,20 +355,13 @@ dialog footer {
     gap: 2px 6px;
     padding: 6px 10px 7px;
   }
-  .calendar-main > .toolbar > .icon:first-child {
-    grid-area: 1/1;
-  }
   .calendar-main > .toolbar > h1 {
-    grid-area: 1/2;
+    grid-area: 1/1/2/3;
     font-size: 18px;
     margin: 0;
   }
-  .calendar-main > .toolbar > .spacer,
-  .calendar-main > .toolbar > .search-top {
+  .calendar-main > .toolbar > .spacer {
     display: none;
-  }
-  .calendar-main .options .compact-search {
-    display: flex;
   }
   .calendar-main > .toolbar > .date-nav {
     grid-area: 2/2/3/5;
@@ -476,7 +432,7 @@ dialog footer {
   font-size: 10px;
   color: var(--muted);
   padding: 1px 6px;
-  background: #28282a;
+  background: var(--time-offset);
   border-radius: 5px;
   margin-left: 12px;
 }
@@ -497,7 +453,7 @@ dialog footer {
 .calendar-main .date-head .day-label:hover b {
   min-width: 25px;
   border-radius: 50%;
-  background: #434346;
+  background: var(--date-hover);
   color: var(--ink);
 }
 .calendar-main .date-head .day-label.today b {
@@ -533,12 +489,12 @@ dialog footer {
 }
 .hour-labels > span {
   font-size: 12px;
-  color: #b8b8bd;
+  color: var(--time-label);
   font-weight: 400;
 }
 .hour-labels > span.minor-tick {
   font-size: 10px;
-  color: #a8a8ae;
+  color: var(--time-minor);
   opacity: 0;
 }
 .hour-labels:hover > span.minor-tick {
@@ -550,7 +506,7 @@ dialog footer {
   font-size: 12px;
 }
 .grid-wrap .day-cell {
-  border-left: 1px dashed #343436;
+  border-left: 1px dashed var(--day-divider);
 }
 .grid-wrap .day-cell:first-child {
   border-left-style: solid;
@@ -617,6 +573,10 @@ dialog footer {
 }
 .event:not(.faded).brief .event-body {
   padding-block: 0;
+}
+/* The card fill switches instantly. Keep the title in sync with its background. */
+.event .event-body {
+  transition-property: background, box-shadow;
 }
 .event .event-time {
   order: 1;
@@ -721,7 +681,7 @@ dialog footer {
 .block,
 .band {
   border-radius: 4px;
-  background-color: color-mix(in srgb, var(--tone) 7%, #222);
+  background-color: color-mix(in srgb, var(--tone) 7%, var(--block-base));
   background-image: repeating-linear-gradient(45deg, transparent 0 3px, #ffffff05 3px 4px);
   border: 0;
 }

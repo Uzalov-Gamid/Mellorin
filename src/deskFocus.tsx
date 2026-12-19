@@ -11,6 +11,9 @@ import {
   Upload,
 } from 'lucide-react'
 import { ymd } from './model'
+import { listColor } from './colors'
+import './deskFocus.css'
+import { displayTitle } from './meeting'
 import { IconButton, Sheet, useText } from './ui'
 import {
   type Base,
@@ -33,6 +36,19 @@ import {
   timerLabel,
 } from './deskLogic'
 
+function sessionTitle(task: Timer['task'], meetingUrl?: string) {
+  return task && displayTitle({ kind: 'task', title: task.title, notes: '', meetingUrl })
+}
+
+function useCurrentTitle(tasks: Base['data']['tasks'], task: Timer['task']) {
+  // Timers store a title snapshot. Keep that title even if the linked task
+  // has changed, using its explicit room only to hide an embedded URL.
+  return useMemo(() => {
+    if (!task || !/https:\/\//i.test(task.title)) return task?.title
+    return sessionTitle(task, tasks.find((item) => item.id === task.id)?.meetingUrl)
+  }, [tasks, task])
+}
+
 function useSession({ data, actions }: Base, settle: boolean) {
   const timer = data.settings[0].timer ?? initialTimer()
   const a = timer.active
@@ -52,11 +68,12 @@ export function TimerStatus({ data, actions, show }: Base & { show: () => void }
   const { t } = useText()
   const { timer, now } = useSession({ data, actions }, data.settings[0].area !== 'focus')
   const active = timer.active
+  const title = useCurrentTitle(data.tasks, active?.task ?? null)
   if (!active) return null
   return (
     <button className="side-btn desk-status" onClick={show}>
       {active.since === null ? <Pause /> : <TimerIcon />}
-      <span className="ellipsis">{active.task?.title || t('Focus', 'Фокус')}</span>
+      <span className="ellipsis">{title || t('Focus', 'Фокус')}</span>
       <time>{timerLabel({ ...timer, mode: active.mode }, now)}</time>
     </button>
   )
@@ -109,19 +126,19 @@ function TimerTask({
             {t('Focus without a task', 'Без задачи')}
             {!current && <Check />}
           </button>
-          {rows.slice(0, limit).map(({ id, list, title }) => (
+          {rows.slice(0, limit).map((task) => (
             <button
-              key={id}
+              key={task.id}
               tabIndex={0}
               className="side-btn"
               disabled={stale}
-              onClick={() => choose({ id, list, title })}
+              onClick={() => choose({ id: task.id, list: task.list, title: task.title })}
             >
               <span>
-                {title}
-                <small>{lookup.get(list)}</small>
+                {displayTitle(task)}
+                <small>{lookup.get(task.list)}</small>
               </span>
-              {id === current?.id && <Check />}
+              {task.id === current?.id && <Check />}
             </button>
           ))}
           {rows.length > limit && (
@@ -180,6 +197,13 @@ export function FocusDesk({ data, actions }: Base) {
   }
   const match = !!active && active.mode === mode
   const current = active?.task || timer.task
+  const list = current?.list && data.lists.find((item) => item.id === current.list)
+  const clock = timerLabel(timer, now)
+  const rooms = useMemo(
+    () => new Map(data.tasks.filter((v) => v.meetingUrl).map((v) => [v.id, v.meetingUrl])),
+    [data.tasks],
+  )
+  const taskTitle = (task: Timer['task']) => task && sessionTitle(task, rooms.get(task.id))
   const label = !active
     ? t('Start', 'Начать')
     : !match
@@ -220,32 +244,47 @@ export function FocusDesk({ data, actions }: Base) {
             </IconButton>
           )}
         </div>
-        <button
-          className="desk-current-task"
-          disabled={!!active}
-          aria-label={t('Choose a task', 'Выбрать задачу')}
-          onClick={() => setForm('task')}
-        >
-          <span className="ellipsis">{current?.title || t('Focus without a task', 'Без задачи')}</span>
-          {!active && <ChevronDown />}
-        </button>
+        <div className="focus-target">
+          {list && (
+            <span className="focus-list">
+              <i style={{ backgroundColor: listColor(list) }} aria-hidden="true" />
+              <span className="ellipsis">{list.title}</span>
+            </span>
+          )}
+          <button
+            className="desk-current-task"
+            disabled={!!active}
+            aria-label={t('Choose a task', 'Выбрать задачу')}
+            onClick={() => setForm('task')}
+          >
+            <span className="ellipsis">
+              {taskTitle(current) || t('Focus without a task', 'Без задачи')}
+            </span>
+            {!active && <ChevronDown />}
+          </button>
+        </div>
         <div className="desk-clock-face">
           <svg viewBox="0 0 200 200" aria-hidden="true">
-            <circle cx="100" cy="100" r="96" fill="none" stroke="var(--line)" strokeWidth="2" />
+            <circle cx="100" cy="100" r="96" fill="none" stroke="var(--border)" strokeWidth="1.25" />
             <circle
               cx="100"
               cy="100"
               r="96"
               fill="none"
               stroke="var(--desk-highlight)"
-              strokeWidth="3"
+              strokeWidth="2"
+              strokeLinecap={ratio ? 'round' : 'butt'}
               pathLength="1"
               strokeDasharray={String(ratio) + ' 1'}
               transform="rotate(-90 100 100)"
             />
           </svg>
-          <time role="timer" aria-label={t('Focus timer', 'Таймер фокуса')}>
-            {timerLabel(timer, now)}
+          <time
+            role="timer"
+            data-long={clock.length > 6 || undefined}
+            aria-label={t('Focus timer', 'Таймер фокуса')}
+          >
+            {clock}
           </time>
           <small role="status">{status}</small>
         </div>
@@ -258,11 +297,11 @@ export function FocusDesk({ data, actions }: Base) {
               else apply({ type: active.since === null ? 'resume' : 'pause', id: active.id })
             }}
           >
-            {match && active.since !== null ? <Pause /> : <Play />}
+            {active && !match ? <TimerIcon /> : match && active.since !== null ? <Pause /> : <Play />}
             {label}
           </button>
           {match && (
-            <button className="secondary" onClick={() => apply({ type: 'finish', id: active.id })}>
+            <button className="plain" onClick={() => apply({ type: 'finish', id: active.id })}>
               <Square />
               {t('Finish', 'Завершить')}
             </button>
@@ -324,7 +363,7 @@ export function FocusDesk({ data, actions }: Base) {
                   <TimerReset size={17} aria-label={type} />
                 )}
                 <div>
-                  <b>{r.task?.title || type}</b>
+                  <b>{taskTitle(r.task) || type}</b>
                   <small>
                     {localTime(r.startedAt)}–{localTime(r.endedAt)}
                   </small>
@@ -387,7 +426,7 @@ export function FocusDesk({ data, actions }: Base) {
           read={(value) => readSessions(value, data.sessions)}
           preview={(item) => (
             <>
-              {item.task?.title || t('Focus', 'Фокус')} ·{' '}
+              {taskTitle(item.task) || t('Focus', 'Фокус')} ·{' '}
               {new Date(item.startedAt).toLocaleDateString(lang)} · {duration(item.durationMs)}
             </>
           )}

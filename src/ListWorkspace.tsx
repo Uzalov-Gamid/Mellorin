@@ -1,7 +1,12 @@
+import { ArrangeTasksIcon } from './ArrangeTasksIcon'
+import { ListDay } from './ListDay'
+import { ListTime, ScheduleButton, type Schedule, type TimeTarget } from './ListTime'
+import './listViews.css'
 import { AppSelect, choiceOpen } from './AppSelect'
 import { windowDragRegion } from './windowChrome'
 import {
   useState,
+  type ReactNode,
   useRef,
   useMemo,
   useEffect,
@@ -30,7 +35,6 @@ import {
   GripVertical,
   List as ListIcon,
   PanelLeft,
-  PanelRight,
   Plus,
   Search,
   X,
@@ -70,11 +74,14 @@ import {
   searchKey,
   searchable,
   smartLabels,
+  priorityLabels,
   transfer,
   type Column,
 } from './lists'
 import { Sheet, IconButton, useText } from './ui'
 import { listColor } from './colors'
+import { meetingFor } from './meeting'
+import { MeetingIcon } from './meetingUI'
 
 function listTone(list?: List, task?: Occurrence) {
   const color = task?.color || listColor(list)
@@ -133,7 +140,14 @@ function ShowMore({
   )
 }
 
-type Props = { data: Snapshot; actions: TaskActions; initialQuery: string; reset: number }
+type Props = {
+  data: Snapshot
+  actions: TaskActions
+  initialQuery: string
+  reset: number
+  sidebarOpen: boolean
+  sidebarTrigger: React.RefObject<HTMLButtonElement | null>
+}
 const modes: ListMode[] = ['list', 'board', 'timeline']
 const columnsMime = 'application/x-mellorin-section',
   cardsMime = 'application/x-mellorin-card'
@@ -313,6 +327,10 @@ function timelineOrigin(items: Occurrence[], selected: Set<string>) {
   return timelineDay(sumDays(next || previous || day, -2))
 }
 function Timeline({
+  columns,
+  wide,
+  schedule,
+  add,
   items,
   query,
   open,
@@ -324,6 +342,10 @@ function Timeline({
   owners,
 }: {
   owners: Map<string, List>
+  wide: boolean
+  schedule?: Schedule
+  columns: Column[]
+  add?: (col: Column) => void
   items: Occurrence[]
   query: string
   open: (o: Occurrence) => void
@@ -333,13 +355,15 @@ function Timeline({
   change: (patch: ListOptions) => void
   scroll: RefObject<HTMLDivElement | null>
 }) {
-  const { t, format, time } = useText()
+  const { t, format, time, ru } = useText()
   const [origin] = useState(() => timelineOrigin(items, selected))
   const start = timelineDay(view.timelineStart || origin)
-  const days = range(start, 14)
+  const length = view.timelineDays ?? (wide && !view.timelineStart && !view.timelineLeft ? 7 : 14)
+  const days = range(start, length)
+  const [collapsed, toggleCollapsed] = useState<Set<string>>(() => new Set())
   const weekends = new Set(days.filter(isWeekend))
   const now = today()
-  const { extra, more } = useBatches(JSON.stringify([start, query]))
+  const { extra, more } = useBatches(JSON.stringify([start, query, length]))
   const scheduledLimit = pageSize + extra('scheduled')
   const undatedLimit = pageSize + extra('undated')
   const scheduled = useMemo(
@@ -349,12 +373,12 @@ function Timeline({
           if (!o.date) return []
           const offset = distance(start, o.date)
           const end = offset + occupiedDays(o)
-          return end > 0 && offset < 14
+          return end > 0 && offset < length
             ? [
                 {
                   o,
                   from: Math.max(0, offset),
-                  to: Math.min(14, end),
+                  to: Math.min(length, end),
                   first: o.date,
                   last: sumDays(o.date, occupiedDays(o) - 1),
                 },
@@ -362,7 +386,7 @@ function Timeline({
             : []
         })
         .sort((a, b) => a.first.localeCompare(b.first) || (a.o.start ?? -1) - (b.o.start ?? -1)),
-    [items, start],
+    [items, start, length],
   )
   const unscheduled = useMemo(() => items.filter((o) => !o.date), [items])
   const persist = useRef(change)
@@ -376,7 +400,82 @@ function Timeline({
   }, [scroll])
   function move(day: Day) {
     clearTimeout(timer.current)
-    change({ timelineStart: timelineDay(day), timelineLeft: scroll.current?.scrollLeft || 0 })
+    change({
+      timelineStart: timelineDay(day),
+      timelineDays: length,
+      timelineLeft: scroll.current?.scrollLeft || 0,
+    })
+  }
+  function resize(value: 7 | 14) {
+    if (value === length) return
+    clearTimeout(timer.current)
+    if (scroll.current) scroll.current.scrollLeft = 0
+    change({ timelineStart: start, timelineLeft: 0, timelineDays: value })
+  }
+  // Section order follows the list and the board. A task may have several
+  // tags, so the timeline still plots each occurrence only once.
+  const owner = useMemo(() => {
+    const map = new Map<string, Column>()
+    for (const c of columns) for (const entry of c.items) if (!map.has(entry.key)) map.set(entry.key, c)
+    return map
+  }, [columns])
+  function rowsBySection<T>(
+    part: 'timed' | 'undated',
+    rows: T[],
+    occ: (v: T) => Occurrence,
+    render: (v: T) => ReactNode,
+  ) {
+    if (view.group === 'none') return rows.map(render)
+    const groups = new Map<Column, T[]>()
+    const other: T[] = []
+    for (const item of rows) {
+      const col = owner.get(occ(item).key)
+      if (!col) {
+        other.push(item)
+        continue
+      }
+      const existing = groups.get(col)
+      if (existing) existing.push(item)
+      else groups.set(col, [item])
+    }
+    const result: ReactNode[] = []
+    for (const c of columns) {
+      const values = groups.get(c)
+      if (!values) continue
+      const token = JSON.stringify([part, view.group, c.id])
+      const folded = collapsed.has(token)
+      result.push(
+        <div className="time-heading" key={'heading:' + token}>
+          <button
+            type="button"
+            aria-expanded={!folded}
+            aria-label={
+              t('Collapse or expand ', 'Свернуть или раскрыть ') +
+              c.title +
+              ' · ' +
+              (part === 'timed' ? t('Scheduled', 'В плане') : t('No date', 'Без даты'))
+            }
+            onClick={() => {
+              const next = new Set(collapsed)
+              if (folded) next.delete(token)
+              else next.add(token)
+              toggleCollapsed(next)
+            }}
+          >
+            {folded ? <ChevronRight /> : <ChevronDown />}
+            <strong className="ellipsis">{c.title}</strong>
+            <small>{values.length}</small>
+          </button>
+          {add && part === 'timed' && (
+            <IconButton label={t('New task in ', 'Новая задача · ') + c.title} onClick={() => add(c)}>
+              <Plus />
+            </IconButton>
+          )}
+        </div>,
+      )
+      if (!folded) result.push(...values.map(render))
+    }
+    return [...result, ...other.map(render)]
   }
   const dates = new Map<Day, string>()
   function short(d: Day) {
@@ -384,12 +483,20 @@ function Timeline({
     return dates.get(d)
   }
   return (
-    <div className="timeline">
+    <div
+      className="timeline"
+      data-range={length}
+      style={{ '--timeline-days': length } as React.CSSProperties}
+    >
       <div className="timeline-controls">
         <IconButton
-          label={t('Previous two weeks', 'Предыдущие две недели')}
+          label={
+            length === 7
+              ? t('Previous week', 'Предыдущая неделя')
+              : t('Previous two weeks', 'Предыдущие две недели')
+          }
           disabled={start <= firstTimelineDay}
-          onClick={() => move(sumDays(start, -14))}
+          onClick={() => move(sumDays(start, -length))}
         >
           <ChevronLeft />
         </IconButton>
@@ -397,15 +504,27 @@ function Timeline({
           {t('Today', 'Сегодня')}
         </button>
         <IconButton
-          label={t('Next two weeks', 'Следующие две недели')}
+          label={
+            length === 7
+              ? t('Next week', 'Следующая неделя')
+              : t('Next two weeks', 'Следующие две недели')
+          }
           disabled={start >= lastTimelineDay}
-          onClick={() => move(sumDays(start, 14))}
+          onClick={() => move(sumDays(start, length))}
         >
           <ChevronRight />
         </IconButton>
         <b aria-live="polite">
-          {short(start)} – {format(days[13], { month: 'short', day: 'numeric', year: 'numeric' })}
+          {short(start)} –{' '}
+          {format(days[length - 1], { month: 'short', day: 'numeric', year: 'numeric' })}
         </b>
+        <div className="timeline-range" role="group" aria-label={t('Timeline range', 'Диапазон шкалы')}>
+          {([7, 14] as const).map((days) => (
+            <button type="button" key={days} aria-pressed={days === length} onClick={() => resize(days)}>
+              {days} {t('days', 'дней')}
+            </button>
+          ))}
+        </div>
       </div>
       <div
         className={time(1439).length > 5 ? 'time-scroll long-hours' : 'time-scroll'}
@@ -415,7 +534,7 @@ function Timeline({
           clearTimeout(timer.current)
           if (left !== (view.timelineLeft || 0))
             timer.current = window.setTimeout(
-              () => persist.current({ timelineLeft: left, timelineStart: start }),
+              () => persist.current({ timelineLeft: left, timelineStart: start, timelineDays: length }),
               180,
             )
         }}
@@ -436,45 +555,72 @@ function Timeline({
             </button>
           ))}
         </div>
-        {scheduled.slice(0, scheduledLimit).map(({ o, from, to, first, last }) => (
-          <div
-            key={o.key}
-            style={listTone(owners.get(o.list), o)}
-            className={
-              'time-row' + (selected.has(o.key) ? ' marked' : '') + (closed(o) ? ' finished' : '')
-            }
-          >
-            <button className="time-name" aria-pressed={selected.has(o.key)} onClick={() => open(o)}>
-              <ListDot list={owners.get(o.list)} />
-              <span className="ellipsis">{o.title}</span>
-            </button>
-            {days.map((d, i) => (
-              <i
-                key={d}
-                style={{ gridColumn: i + 2 }}
-                className={d === now ? 'now' : weekends.has(d) ? 'rest-day' : ''}
-              />
-            ))}
-            <button
-              className="time-bar"
-              aria-description={
-                short(first) +
-                (last === first ? '' : ' – ' + short(last)) +
-                (o.start !== null ? ' · ' + time(o.start) : '')
-              }
-              aria-label={o.title}
-              aria-pressed={selected.has(o.key)}
-              style={{ gridColumn: from + 2 + ' / ' + (to + 2) }}
-              onClick={() => open(o)}
-            >
-              <span className="ellipsis">{o.start == null ? o.title : time(o.start)}</span>
-            </button>
-          </div>
-        ))}
+        {rowsBySection(
+          'timed',
+          scheduled.slice(0, scheduledLimit),
+          (r) => r.o,
+          ({ o, from, to, first, last }) => {
+            const meeting = meetingFor(o, false, ru)
+            const title = meeting?.title ?? o.title
+            const provider = meeting?.links[0].provider
+            return (
+              <div
+                key={o.key}
+                data-meeting={provider}
+                style={listTone(owners.get(o.list), o)}
+                className={
+                  'time-row' + (selected.has(o.key) ? ' marked' : '') + (closed(o) ? ' finished' : '')
+                }
+              >
+                <div className="time-caption">
+                  <button
+                    className="time-name"
+                    title={title}
+                    aria-label={title}
+                    aria-description={provider}
+                    aria-pressed={selected.has(o.key)}
+                    onClick={() => open(o)}
+                  >
+                    <ListDot list={owners.get(o.list)} />
+                    {provider && <MeetingIcon provider={provider} />}
+                    <span className="ellipsis">{title}</span>
+                  </button>
+                  {!!o.duration && <small>{shortDuration(o.duration, ru)}</small>}
+                  {schedule && <ScheduleButton item={o} title={title} schedule={schedule} />}
+                </div>
+                {days.map((d, i) => (
+                  <i
+                    key={d}
+                    style={{ gridColumn: i + 2 }}
+                    className={d === now ? 'now' : weekends.has(d) ? 'rest-day' : ''}
+                  />
+                ))}
+                <button
+                  className="time-bar"
+                  aria-description={
+                    short(first) +
+                    (last === first ? '' : ' – ' + short(last)) +
+                    (o.start !== null ? ' · ' + time(o.start) : '')
+                  }
+                  aria-label={title}
+                  aria-pressed={selected.has(o.key)}
+                  style={{ gridColumn: from + 2 + ' / ' + (to + 2) }}
+                  onClick={() => open(o)}
+                >
+                  <span className="ellipsis">
+                    {o.start == null ? t('All day', 'Весь день') : time(o.start)}
+                  </span>
+                </button>
+              </div>
+            )
+          },
+        )}
         <ShowMore count={scheduledLimit} total={scheduled.length} onClick={() => more('scheduled')} />
         {!scheduled.length && (
           <p className="hint">
-            {t('No entries in these two weeks.', 'На эти две недели пока ничего не запланировано.')}
+            {length === 7
+              ? t('No entries this week.', 'На эту неделю пока ничего не запланировано.')
+              : t('No entries in these two weeks.', 'На эти две недели пока ничего не запланировано.')}
           </p>
         )}
       </div>
@@ -484,17 +630,46 @@ function Timeline({
             {t('No date', 'Без даты')}
             <small>{unscheduled.length}</small>
           </strong>
-          {unscheduled.slice(0, undatedLimit).map((o) => (
-            <button
-              key={o.key}
-              className={'side-btn' + (closed(o) ? ' finished' : '')}
-              aria-pressed={selected.has(o.key)}
-              onClick={() => open(o)}
-            >
-              <ListDot list={owners.get(o.list)} />
-              <span>{o.title}</span>
-            </button>
-          ))}
+          {rowsBySection(
+            'undated',
+            unscheduled.slice(0, undatedLimit),
+            (o) => o,
+            (o) => {
+              const meeting = meetingFor(o, view.details !== false, ru)
+              const provider = meeting?.links[0].provider
+              const title = meeting?.title ?? o.title
+              const note = meeting?.preview ?? o.notes
+              return (
+                <div key={o.key} className="time-floating">
+                  <button
+                    aria-label={title}
+                    className={'side-btn' + (closed(o) ? ' finished' : '')}
+                    data-meeting={provider}
+                    aria-description={provider}
+                    aria-pressed={selected.has(o.key)}
+                    onClick={() => open(o)}
+                  >
+                    <ListDot list={owners.get(o.list)} />
+                    {provider && <MeetingIcon provider={provider} />}
+                    <span className="time-copy">
+                      <span>{title}</span>
+                      {view.details !== false && note && <small className="ellipsis">{note}</small>}
+                      {view.details !== false && !!o.tags.length && (
+                        <small className="ellipsis">{o.tags.map((tag) => '#' + tag).join(' ')}</small>
+                      )}
+                    </span>
+                  </button>
+                  {!!o.duration && (
+                    <small>
+                      <Clock3 />
+                      {shortDuration(o.duration, ru)}
+                    </small>
+                  )}
+                  {schedule && <ScheduleButton item={o} title={title} schedule={schedule} />}
+                </div>
+              )
+            },
+          )}
           <ShowMore count={undatedLimit} total={unscheduled.length} onClick={() => more('undated')} />
         </div>
       )}
@@ -542,7 +717,14 @@ type DragSource =
 type DropTarget = { mark: string; before?: string }
 type Draft = { title: string; notes: string }
 type SectionDialog = { before?: string; edit?: Section; position?: number }
-export default function Lists({ data, actions: a, initialQuery, reset }: Props) {
+export default function Lists({
+  data,
+  actions: a,
+  initialQuery,
+  reset,
+  sidebarOpen,
+  sidebarTrigger,
+}: Props) {
   const { t, ru, when, time } = useText()
   const prefs = data.settings[0]
   const list = data.lists.find((l) => l.id === prefs.selectedList && !l.archived)
@@ -579,6 +761,8 @@ export default function Lists({ data, actions: a, initialQuery, reset }: Props) 
   const [query, setQuery] = useState(initialQuery)
   const fold = useMemo(() => new Set(view.folded || []), [view.folded])
   const [picked, pick] = useState(new Set<string>())
+  const [day, chooseDay] = useState<Day>()
+  const [targetTime, schedule] = useState<TimeTarget>()
   const [recent, setRecent] = useState(new Map<string, Occurrence>())
   const [editing, setEditing] = useState(false)
   const [drafts, setDrafts] = useState<Record<string, Draft>>({})
@@ -650,7 +834,7 @@ export default function Lists({ data, actions: a, initialQuery, reset }: Props) 
     [generated, list, view.completed, smart, query, needle, tagKey, titleIndex, recent],
   )
   const columns = useMemo(
-    () => (mode === 'timeline' ? [] : columnsFor(data, rows, list, view, ru, today(), folder)),
+    () => columnsFor(data, rows, list, view, ru, today(), folder),
     [data.tasks, data.lists, rows, list, view, mode, ru, folder],
   )
   const selected = useMemo(
@@ -658,9 +842,10 @@ export default function Lists({ data, actions: a, initialQuery, reset }: Props) 
     [rows, picked],
   )
   const shown = useMemo(() => {
+    if (mode === 'timeline') return []
     if (query && columns.length > pageSize) return columns.filter((c) => c.items.length)
     return board ? columns : columns.filter((c) => c.items.length || (!!list && sections))
-  }, [board, columns, list, sections, query])
+  }, [board, mode, columns, list, sections, query])
   const lineKey = JSON.stringify([key, mode, view.group || 'section'])
   const { extra, more } = useBatches(
     JSON.stringify([lineKey, query, view.sort, view.descending, view.completed]),
@@ -739,6 +924,7 @@ export default function Lists({ data, actions: a, initialQuery, reset }: Props) 
     setSection(null)
     setMove(null)
     setSettings(false)
+    schedule(undefined)
   }, [key, reset])
   useLayoutEffect(() => {
     const target = scroller.current
@@ -1085,15 +1271,26 @@ export default function Lists({ data, actions: a, initialQuery, reset }: Props) 
     const l = titleIndex.get(o.list)
     const details = view.details !== false
     const checked = picked.has(o.key)
-    const title = o.title
+    // Resolve only the mounted batch. Search and sorting use the original fields.
+    const meeting = meetingFor(o, details, ru)
+    const title = meeting?.title ?? o.title
+    const notes = meeting?.preview ?? o.notes
+    const provider = meeting?.links[0].provider
     const listMeta = !list && l && owner !== o.list
     const hasMeta =
-      listMeta || o.date || o.recurring || o.checks.length || o.tags.length || o.priority || o.reminder
+      listMeta || o.recurring || o.checks.length || o.tags.length || o.priority || o.reminder
+    const late = !closed(o) && !!o.date && o.date < today()
+    const absoluteTime = o.start === null ? '' : time(o.start)
+    const range =
+      absoluteTime && !board && o.duration && o.duration < 1440
+        ? absoluteTime + ' – ' + time((o.start! + o.duration) % 1440)
+        : absoluteTime
     return (
       <article
         key={o.key}
         data-key={o.key}
         data-id={o.id}
+        data-meeting={provider}
         data-depth={depth}
         className={
           'list-card' +
@@ -1101,7 +1298,7 @@ export default function Lists({ data, actions: a, initialQuery, reset }: Props) 
           (checked ? ' marked' : '') +
           (drop === 'before:' + o.key ? ' insert' : drop === 'after:' + o.key ? ' insert-after' : '')
         }
-        style={{ marginInlineStart: Math.min(depth, 5) * 14 }}
+        style={{ ...listTone(l, o), marginInlineStart: Math.min(depth, 5) * 14 }}
         draggable
         onDragStart={(e) => {
           if (e.altKey || (e.target as HTMLElement).closest('.tick,.icon,input,textarea')) {
@@ -1160,6 +1357,7 @@ export default function Lists({ data, actions: a, initialQuery, reset }: Props) 
         <button
           className="card-title"
           aria-label={title}
+          aria-description={provider}
           onKeyDown={(e) => {
             if (e.key !== 'ContextMenu' && !(e.shiftKey && e.key === 'F10')) return
             e.preventDefault()
@@ -1181,53 +1379,71 @@ export default function Lists({ data, actions: a, initialQuery, reset }: Props) 
             if (!editing) a.inspect(o)
           }}
         >
-          <span className="card-line">{title}</span>
-          {details && o.notes && <span className="card-notes">{o.notes}</span>}
-          {details && !!hasMeta && (
-            <span className="card-meta">
-              {listMeta && (
-                <span className="card-owner">
-                  <ListDot list={l} /> {l.title}
-                </span>
-              )}
-              {o.date && (
-                <span className="card-date">
-                  <CalendarDays aria-hidden="true" />
-                  {dayLabel(o.date)}
-                  {o.start !== null ? ' · ' + time(o.start) : ''}
-                </span>
-              )}
-              {o.start !== null && o.duration > 0 && (
-                <span title={t('Duration', 'Длительность')}>
-                  <Clock3 aria-hidden="true" />
-                  {shortDuration(o.duration, ru)}
-                </span>
-              )}
-              {o.recurring && (
-                <span title={t('Repeating task', 'Повторяющаяся задача')}>
-                  <Repeat2 aria-hidden="true" />
-                </span>
-              )}
-              {o.reminder && (
-                <span title={t('Reminder', 'Напоминание')}>
-                  <AlarmClock aria-hidden="true" />
-                </span>
-              )}
-              {o.checks.length > 0 && (
-                <span title={t('Checklist', 'Чек-лист')}>
-                  <ListChecks aria-hidden="true" />
-                  {o.checks.filter((c) => c.done).length}/{o.checks.length}
-                </span>
-              )}
-              {o.tags.map((tag) => (
-                <span key={tag}>#{tag}</span>
-              ))}
-              {!!o.priority && (
-                <span className={'card-priority p' + o.priority} title={t('Priority', 'Приоритет')}>
-                  <Flag aria-hidden="true" />
-                  {'!'.repeat(o.priority)}
-                </span>
-              )}
+          <span className="card-copy">
+            <span className="card-line">
+              {provider && <MeetingIcon provider={provider} />}
+              {title}
+            </span>
+            {details && notes && <span className="card-notes">{notes}</span>}
+            {details && !!hasMeta && (
+              <span className="card-attributes">
+                {listMeta && (
+                  <span className="card-owner">
+                    <ListDot list={l} /> {l.title}
+                  </span>
+                )}
+                {o.recurring && (
+                  <span title={t('Repeating task', 'Повторяющаяся задача')}>
+                    <Repeat2 aria-hidden="true" />
+                  </span>
+                )}
+                {o.reminder && (
+                  <span title={t('Reminder', 'Напоминание')}>
+                    <AlarmClock aria-hidden="true" />
+                  </span>
+                )}
+                {o.checks.length > 0 && (
+                  <span title={t('Checklist', 'Чек-лист')}>
+                    <ListChecks aria-hidden="true" />
+                    {o.checks.filter((c) => c.done).length}/{o.checks.length}
+                    {board && (
+                      <progress
+                        aria-label={t('Checklist', 'Чек-лист')}
+                        max={o.checks.length}
+                        value={o.checks.filter((c) => c.done).length}
+                      />
+                    )}
+                  </span>
+                )}
+                {o.tags.map((tag) => (
+                  <span className="card-tag" key={tag}>
+                    #{tag}
+                  </span>
+                ))}
+                {!!o.priority && (
+                  <span className={'card-priority p' + o.priority} title={t('Priority', 'Приоритет')}>
+                    <Flag aria-hidden="true" />
+                    {t(...priorityLabels[o.priority])}
+                  </span>
+                )}
+              </span>
+            )}
+          </span>
+          {details && (
+            <span className="card-planning card-meta">
+              <span className="card-date" data-late={late || undefined}>
+                <CalendarDays aria-hidden="true" />
+                {o.date ? dayLabel(o.date) : t('No date', 'Без даты')}
+                {range ? ' · ' + range : ''}
+              </span>
+              <span className="card-length" title={t('Duration', 'Длительность')}>
+                {o.duration > 0 && (
+                  <>
+                    <Clock3 aria-hidden="true" />
+                    {shortDuration(o.duration, ru)}
+                  </>
+                )}
+              </span>
             </span>
           )}
         </button>
@@ -1255,8 +1471,9 @@ export default function Lists({ data, actions: a, initialQuery, reset }: Props) 
             a.menu(o, b.left, b.bottom)
           }}
         >
-          {hasChildren ? <Ellipsis /> : <ChevronDown />}
+          <Ellipsis />
         </IconButton>
+        {!editing && <ScheduleButton item={o} title={title} schedule={schedule} />}
       </article>
     )
   }
@@ -1410,7 +1627,18 @@ export default function Lists({ data, actions: a, initialQuery, reset }: Props) 
   return (
     <main className="list-workspace">
       <header className="toolbar ws-toolbar" data-tauri-drag-region={windowDragRegion}>
-        <IconButton label={t('Toggle sidebar', 'Боковая панель')} onClick={a.toggleSide}>
+        <IconButton
+          ref={sidebarTrigger}
+          label={t('Toggle sidebar', 'Боковая панель')}
+          title={
+            t('Toggle sidebar', 'Боковая панель') +
+            (/Mac|iPad|iPhone/.test(navigator.platform) ? ' (⌘B)' : ' (Ctrl+B)')
+          }
+          aria-keyshortcuts="Meta+B Control+B"
+          aria-expanded={sidebarOpen}
+          aria-controls={sidebarOpen ? 'list-sidebar' : undefined}
+          onClick={a.toggleSide}
+        >
           <PanelLeft />
         </IconButton>
         <ListDot list={list} />
@@ -1431,7 +1659,7 @@ export default function Lists({ data, actions: a, initialQuery, reset }: Props) 
         </IconButton>
         {list && (
           <IconButton label={t('Arrange this list', 'Разобрать список')} onClick={() => a.arrange(list)}>
-            <PanelRight />
+            <ArrangeTasksIcon />
           </IconButton>
         )}
         <button
@@ -1447,6 +1675,10 @@ export default function Lists({ data, actions: a, initialQuery, reset }: Props) 
           <span>{emptyFolder ? t('Create list', 'Создать список') : t('Create', 'Создать')}</span>
         </button>
       </header>
+      <ListDay data={data} actions={a} expanded={mode === 'list'} onDayChange={chooseDay} />
+      {targetTime && (
+        <ListTime {...targetTime} data={data} actions={a} day={day} close={() => schedule(undefined)} />
+      )}
       <div className="list-tools">
         <div className="list-modes" role="group" aria-label={t('View', 'Представление')}>
           {modes.map((m, i) => {
@@ -1548,6 +1780,7 @@ export default function Lists({ data, actions: a, initialQuery, reset }: Props) 
       <div
         className={'list-scroll ' + mode}
         ref={scroller}
+        data-fit={(board && !view.width) || undefined}
         style={{ '--column-size': (view.width || 272) + 'px' } as React.CSSProperties}
       >
         {emptyFolder ? (
@@ -1561,6 +1794,10 @@ export default function Lists({ data, actions: a, initialQuery, reset }: Props) 
           <Timeline
             key={key}
             items={rows}
+            columns={columns}
+            wide={!!day}
+            schedule={editing ? undefined : schedule}
+            add={sections ? (c) => a.quickCreate(initial(c)) : undefined}
             owners={titleIndex}
             query={query}
             open={(o) => (editing ? toggle(o.key) : a.open(o))}

@@ -1,5 +1,5 @@
 import { test, expect, type Locator, type Page } from '@playwright/test'
-import { arrangeTasks, choose } from './choose'
+import { openSidebar, arrangeTasks, choose } from './choose'
 import { TIME_BLOCKS_ENABLED } from '../src/features'
 
 const button = (where: Page | Locator, name: string) => where.getByRole('button', { name, exact: true })
@@ -23,6 +23,7 @@ test('custom list color survives restart, follows the list in the editor and can
   page,
 }) => {
   const d = editor(page)
+  await openSidebar(page)
   await button(page, 'Add list').click()
   await field(d, 'Name').fill('Studio')
   await button(d, 'Custom color').click()
@@ -90,7 +91,8 @@ test('keyboard navigation selects a swatch, Escape dismisses only the palette, i
   await page.reload()
   await card(page, 'Workshop').click()
   await expect(color).toHaveAccessibleDescription('#1144AA')
-  await button(d, 'Duplicate').click()
+  await button(d, 'More actions').click()
+  await d.getByRole('menuitem', { name: 'Duplicate', exact: true }).click()
   await button(d, 'Note').click()
   await expect(button(d, 'Note color')).toHaveAccessibleDescription('#1144AA')
   await field(d, 'Title').fill('Workshop note')
@@ -223,7 +225,7 @@ if (TIME_BLOCKS_ENABLED) {
 test('narrow Russian editor keeps the action row visible through long forms and color validation', async ({
   page,
 }) => {
-  await button(page, 'Settings').click()
+  await button(page, 'Application preferences').click()
   const d = editor(page)
   await choose(field(d, 'Language'), 'ru')
   await button(d, 'Готово').click()
@@ -233,7 +235,7 @@ test('narrow Russian editor keeps the action row visible through long forms and 
   await field(d, 'Название').fill('Текст '.repeat(60))
   await button(d, 'Ко времени').click()
   await choose(field(d, 'Повтор'), { label: 'Еженедельно' })
-  await button(d, 'Заметки, чек-лист и другое').click()
+  await button(d, 'Детали').click()
   await field(d, 'Теги').fill('Проект, Заметки')
   const body = d.locator('.dialog-content')
   expect(await body.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true)
@@ -252,7 +254,7 @@ test('narrow Russian editor keeps the action row visible through long forms and 
   await saved(page)
 })
 
-test('completed cards soften without losing their list stripe or task color', async ({ page }) => {
+test('classic fills keep exact colors and list stripes on completed cards', async ({ page }) => {
   await page.evaluate(
     async ({ model, storage }) => {
       const { load, save, native } = await import(storage)
@@ -271,8 +273,13 @@ test('completed cards soften without losing their list stripe or task color', as
     { model: '/src/model.ts', storage: '/src/storage.ts' },
   )
   await page.reload()
-  const blue = 'rgb(174, 203, 235)',
-    pink = 'rgb(247, 191, 193)'
+  await button(page, 'More options').click()
+  const subtle = button(page, 'Subtle card colors')
+  await expect(subtle).toHaveAttribute('aria-pressed', 'true')
+  await subtle.click()
+  await page.keyboard.press('Escape')
+  const blue = 'rgb(135, 177, 255)',
+    pink = 'rgb(237, 141, 175)'
   const inbox = 'rgb(112, 165, 236)',
     work = 'rgb(250, 133, 135)'
   async function check(item: Locator, fill: string, edge: string, completed = false) {
@@ -317,7 +324,7 @@ test('completed cards soften without losing their list stripe or task color', as
   await check(month, blue, inbox, true)
   await expect(month.locator('span').last()).toHaveCSS('text-decoration-line', 'line-through')
   await expect(month.locator('small')).toHaveText('09:00')
-  await button(page.locator('.sidebar'), 'Settings').click()
+  await button(page.locator('.workspace-rail'), 'Application preferences').click()
   const preferences = page.getByRole('dialog')
   await button(preferences, 'Tasks').click()
   await preferences.getByRole('switch', { name: 'Dim completed tasks' }).click()
@@ -418,6 +425,7 @@ test('rounded checkboxes keep their contrast and keyboard actions across the gri
   await choose(field(arrange, 'Choose list'), { label: 'Work' })
   await checkMark(button(arrange, 'Complete Read chapter'))
   await button(arrange, 'Close tasks').click()
+  await openSidebar(page)
   const side = page.locator('.sidebar')
   await button(side, 'Expand tasks in Work').click()
   await expect(

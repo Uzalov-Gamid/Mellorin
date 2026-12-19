@@ -1,10 +1,22 @@
+import { useLocalProfile } from './Profile'
+import { useMail } from './useMail'
+import type { MailFocus, MailThread } from './mail'
+import { latestIncoming } from './mailData'
+import { Communication } from './Communication'
 import { restoreTrashed } from './trashModel'
-import { DateField } from './DateField'
+import { DateField, MonthPicker } from './DateField'
+import './calendarMenus.css'
 import { AppSelect, choiceOpen } from './AppSelect'
 import { TIME_BLOCKS_ENABLED } from './features'
-import { useEffect, useMemo, useRef, useState, lazy, Suspense } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, lazy, Suspense } from 'react'
 import {
-  Circle,
+  SquareDashedMousePointer,
+  Calendar as CalendarIcon,
+  CalendarDays,
+  CalendarRange,
+  Columns3,
+  CircleCheck,
+  PanelTop,
   CalendarPlus,
   Ellipsis,
   ListChecks,
@@ -15,8 +27,11 @@ import {
   Layers3,
   Link2,
   Minus,
-  PanelLeft,
-  PanelRight,
+  Palette,
+  ListTodo,
+  Mail,
+  Sparkles,
+  Trash2,
   Plus,
   Redo2,
   Search,
@@ -43,6 +58,7 @@ import {
   type Scope,
   type Mode,
   frame,
+  shiftWeekColumn,
   firstOpen,
   isSingle,
   UnsupportedShift,
@@ -69,8 +85,18 @@ import { Language, IconButton, useText, capital, Sheet } from './ui'
 import { TimerStatus } from './deskFocus'
 import './desk.css'
 import './layerPicker.css'
-import { applyBulk, applyScopedEdit, BulkError, setSeriesAbandoned } from './toolsBulk'
+import { applyBulk, BulkError } from './toolsBulk'
+import {
+  type CardChanges,
+  withCardChanges,
+  cardConflict,
+  applyCardEdit,
+  cardReminder,
+  needsScope,
+} from './editorChanges'
 import { Sidebar } from './Panels'
+import { sidebarTools } from './sidebar'
+import { ArrangeTasksIcon } from './ArrangeTasksIcon'
 import { Preferences, type PreferenceSection } from './Preferences'
 import { UiPreferences, PopupOrigin, type PopupPoint } from './ui'
 import { macWindow, windowDragRegion } from './windowChrome'
@@ -88,6 +114,7 @@ import {
 } from './windows'
 import { occurrence } from './model'
 import { dueAlerts, findInCalendar } from './projections'
+import { displayTitle } from './meeting'
 import { usePeriodItems } from './usePeriodItems'
 import { observeTaskLinks } from './links'
 import { closed, completion, normaliseTree, reorder, resolveRef } from './lists'
@@ -124,22 +151,33 @@ type Dialog =
   | { type: 'actions'; item: Occurrence; x: number; y: number; original: Task }
   | { type: 'list'; item: List }
   | { type: 'task'; item: EditorState; slot?: DraftSlot }
-  | { type: 'scope'; edit: Edit; original: Task }
+  | { type: 'scope'; edit: Edit; original: Task; related?: CardChanges }
   | { type: 'block'; zone: Zone | null; initial: Block }
   | null
 
+const viewIcons = { day: CalendarIcon, week: CalendarDays, multi: Columns3, month: CalendarRange }
+
 function DateJump({ anchor, go, close }: { anchor: Day; go: (day: Day) => void; close: () => void }) {
   const { t } = useText()
+  const [date, setDate] = useState(anchor)
+  const form = useRef<HTMLFormElement>(null)
+  // Remounting the month for a typed date must not move focus out of the input.
+  useLayoutEffect(() => {
+    form.current?.querySelector<HTMLInputElement>('#jump-day')?.focus({ preventScroll: true })
+  }, [date])
+  function jump(day: Day) {
+    go(day)
+    close()
+  }
   return (
     <Sheet small title={t('Go to date', 'Перейти к дате')} close={close}>
       <form
+        ref={form}
+        className="calendar-jump"
         onSubmit={(e) => {
           e.preventDefault()
           const day = new FormData(e.currentTarget).get('date')
-          if (validDay(day)) {
-            go(day)
-            close()
-          }
+          if (validDay(day)) jump(day)
         }}
       >
         <div className="dialog-content">
@@ -154,10 +192,15 @@ function DateJump({ anchor, go, close }: { anchor: Day; go: (day: Day) => void; 
               min="1900-01-01"
               max="2200-12-31"
               defaultValue={anchor}
+              onDateChange={setDate}
             />
           </div>
+          <MonthPicker key={date} value={date} choose={jump} close={close} />
         </div>
         <footer>
+          <button type="button" className="plain jump-today" onClick={() => jump(today())}>
+            {t('Today', 'Сегодня')}
+          </button>
           <button type="button" className="plain" onClick={close}>
             {t('Cancel', 'Отмена')}
           </button>
@@ -263,12 +306,13 @@ export default function App({ initial }: { initial: Store }) {
       void listening.then((stop) => stop())
     }
   }, [])
-  const { language: lang, reduceMotion, dimCompleted } = (demo || data).settings[0]
-  useEffect(() => {
+  const { language: lang, reduceMotion, dimCompleted, theme } = (demo || data).settings[0]
+  useLayoutEffect(() => {
     document.documentElement.lang = lang
+    document.documentElement.dataset.theme = theme === 'light' ? 'light' : 'dark'
     document.documentElement.dataset.reduceMotion = String(!!reduceMotion)
     document.documentElement.dataset.dimCompleted = String(dimCompleted !== false)
-  }, [lang, reduceMotion, dimCompleted])
+  }, [lang, reduceMotion, dimCompleted, theme])
   function persist(next: Snapshot) {
     if (demo) {
       setDemo(next)
@@ -345,7 +389,17 @@ export default function App({ initial }: { initial: Store }) {
           write={persist}
           flushView={flushView}
           demo={!!demo}
-          exampleMode={() => setDemo(demo ? null : example(today(), lang === 'ru'))}
+          exampleMode={() => {
+            if (demo) return setDemo(null)
+            const sample = example(today(), lang === 'ru')
+            sample.settings[0].theme = theme
+            const { sidebar, listSidebar, sidebarWidth, softCards } = data.settings[0]
+            Object.assign(sample.settings[0], {
+              softCards,
+              ...(native ? { sidebar, listSidebar, sidebarWidth } : {}),
+            })
+            setDemo(sample)
+          }}
           refresh={refresh}
           pending={pending}
           error={error}
@@ -375,15 +429,23 @@ function Calendar({
 }) {
   const { t, format } = useText()
   const prefs = data.settings[0]
-  const [{ day: anchor, swiped }, moveAnchor] = useState(() => ({
-    day: restorePosition(data)?.day || today(),
-    swiped: false,
-  }))
-  function setAnchor(next: React.SetStateAction<Day>, swiped = false) {
-    moveAnchor((previous) => {
-      const day = typeof next === 'function' ? next(previous.day) : next
-      return day === previous.day ? previous : { day, swiped }
-    })
+  const [calendarPosition, moveAnchor] = useState(() => {
+    const saved = restorePosition(data)
+    return {
+      day: saved?.day || today(),
+      rollingWeek: prefs.mode === 'week' && !!saved?.rollingWeek,
+      swiped: false,
+    }
+  })
+  const { day: anchor, rollingWeek, swiped } = calendarPosition
+  // Direct date choices (including Today) reset even when the chosen date
+  // happens to be the first column of a manually scrolled week.
+  function setAnchor(day: Day) {
+    moveAnchor((previous) =>
+      day === previous.day && !previous.rollingWeek
+        ? previous
+        : { day, rollingWeek: false, swiped: false },
+    )
   }
   const [expanded, setExpanded] = useState(false)
   const openedTask = useRef(false)
@@ -444,10 +506,58 @@ function Calendar({
   const [plannerSlot, setPlannerSlot] = useState<number>()
   const [editing, setEditing] = useState(false)
   const [selected, setSelected] = useState<Set<string>>(new Set())
-  const area = prefs.area || 'calendar'
+  // Mail and the brief borrow the workspace without modifying a calendar
+  // preference or introducing account information into a calendar backup.
+  const [extra, setExtra] = useState<'mail' | 'brief'>()
+  const [conversation, setConversation] = useState<string>()
+  const area = extra ?? prefs.area ?? 'calendar'
+  const mail = useMail(demo, area === 'mail')
+  const profile = useLocalProfile(demo)
+  const mailDrafts = useRef(new Map<string, EditorState>())
+  const pendingMail = useRef(new Map<string, string>())
+  function visit(section: 'mail' | 'brief', focus?: MailFocus, chat?: string) {
+    close()
+    dismissPanels()
+    endSelection()
+    if (focus) mail.setFocus(focus)
+    setConversation(section === 'mail' ? chat : undefined)
+    setExtra(section)
+  }
+  function mailSource(id: string) {
+    const thread = mail.threads.find(
+      (item) => item.taskId === id || pendingMail.current.get(id) === item.id,
+    )
+    if (thread)
+      return {
+        title: thread.subject,
+        open: () => visit('mail', { threadId: thread.id, mode: 'message' }),
+      }
+  }
+  function openAssociated(taskId: string) {
+    const source = data.tasks.find((task) => task.id === taskId)
+    if (source) open(occurrence(source, source.date))
+    else
+      notify(
+        t(
+          'The linked task is unavailable. Check Trash.',
+          'Связанная задача недоступна. Проверьте корзину.',
+        ),
+      )
+  }
+  function fromMail(thread: MailThread) {
+    if (thread.taskId && data.tasks.some((task) => task.id === thread.taskId))
+      return openAssociated(thread.taskId)
+    const last = latestIncoming(thread) ?? thread.messages.at(-1)!
+    const existing = mailDrafts.current.get(thread.id)
+    const task = newTask(defaultList.id, null, null, thread.subject.slice(0, 500), prefs.layer || 1)
+    task.notes = [last.fromName + ' <' + last.from + '>', last.body].join('\n\n').slice(0, 5000)
+    const item = existing ?? { task }
+    pendingMail.current.set(item.task.id, thread.id)
+    dialog({ type: 'task', item })
+  }
   const [carrying, carry] = useState(false)
   const focused = useRef<string | undefined>(restorePosition(data)?.selected || undefined)
-  useViewState(data, write, anchor, demo, focused, flushView, native && swiped)
+  useViewState(data, write, calendarPosition, demo, focused, flushView, native && swiped)
   useEffect(() => {
     const finish = () => carry(false)
     const track = (e: Event) => {
@@ -469,15 +579,19 @@ function Calendar({
   }, [])
   const [message, setMessage] = useState<{ text: string } | null>(null)
   const [exportMessage, setExportMessage] = useState('')
-  const [small, setSmall] = useState(window.innerWidth < 980)
+  const [windowWidth, setWindowWidth] = useState(window.innerWidth)
+  const small = windowWidth < 980
+  const focusTaskPanel = useRef(false)
   const [sideOpen, setSideOpen] = useState(false)
   const sidebarTrigger = useRef<HTMLButtonElement | null>(null)
   const focusFirstTask = useRef(false)
   const toolbar = useRef<HTMLDivElement>(null)
+  const taskPanelButton = useRef<HTMLButtonElement>(null)
   useEffect(() => {
-    if (small && sideOpen)
+    if (!small || area !== 'lists') setSideOpen(false)
+    else if (sideOpen)
       document.querySelector<HTMLElement>('.sidebar .mobile-close')?.focus({ preventScroll: true })
-  }, [small, sideOpen])
+  }, [area, small, sideOpen])
   const [nowCount, goNow] = useState(0)
   const [reveal, setReveal] = useState<{ date: Day; start: number | null } | null>(null)
   const [history, setHistory] = useState<Change[]>([]),
@@ -488,7 +602,6 @@ function Calendar({
     return () => window.clearTimeout(timer)
   }, [message])
   const [plannerOpen, setPlannerOpen] = useState(false)
-  const [plannerSidebar, setPlannerSidebar] = useState(false)
   const [suggestions, setSuggestions] = useState(plannerDefaults)
   const [minute, setMinute] = useState(0)
   const [settingsSection, setSettingsSection] = useState<PreferenceSection>('general')
@@ -507,8 +620,8 @@ function Calendar({
   )
   const mode = plan ? 'multi' : prefs.mode
   const days = useMemo(
-    () => frame(anchor, mode, plannerOpen ? 4 : prefs.count, prefs),
-    [anchor, mode, prefs.count, prefs.weekStartsOn, prefs.showWeekends, plannerOpen],
+    () => frame(anchor, mode, plannerOpen ? 4 : prefs.count, prefs, rollingWeek),
+    [anchor, mode, prefs.count, prefs.weekStartsOn, prefs.showWeekends, plannerOpen, rollingWeek],
   )
   function openSettings(section: PreferenceSection) {
     setSettingsSection(section)
@@ -519,7 +632,6 @@ function Calendar({
     dismissPanels()
     if (!plannerOpen) {
       setSuggestions(plannerDefaults())
-      setPlannerSidebar(prefs.sidebar && window.innerWidth >= 1480)
     }
     setPlannerOpen(!plannerOpen)
   }
@@ -600,6 +712,17 @@ function Calendar({
     setMessage({ text: s })
   }
   function setPrefs(p: Partial<Prefs>) {
+    if (
+      rollingWeek &&
+      ((p.mode && p.mode !== prefs.mode) ||
+        ('weekStartsOn' in p && p.weekStartsOn !== prefs.weekStartsOn) ||
+        ('showWeekends' in p && p.showWeekends !== prefs.showWeekends))
+    ) {
+      moveAnchor((previous) =>
+        previous.rollingWeek ? { ...previous, rollingWeek: false, swiped: false } : previous,
+      )
+    }
+    if (p.area) setExtra(undefined)
     if ('mode' in p || 'count' in p || p.drawer) setPlannerOpen(false)
     if ('defaultDuration' in p) setSuggestions((d) => ({ ...d, defaultMinutes: undefined }))
     write({ ...data, settings: [{ ...prefs, ...p }] })
@@ -680,7 +803,7 @@ function Calendar({
       return
     }
     try {
-      await openWorkspace(viewport(anchor, o, focused.current))
+      await openWorkspace(viewport(anchor, o, focused.current, rollingWeek))
       setMenu('')
     } catch {
       notify(t('Could not open a window', 'Не удалось открыть окно'))
@@ -712,11 +835,20 @@ function Calendar({
     setAnchor(d)
     setSideOpen(false)
   }
-  function step(n: number, swipe = false) {
-    setAnchor(
-      (old) => (mode === 'month' ? monthAt(old, n) : sumDays(old, mode === 'week' ? 7 * n : n)),
-      swipe,
-    )
+  function step(n: number, source: 'period' | 'column' | 'swipe' = 'period') {
+    moveAnchor((previous) => {
+      const swiped = source === 'swipe'
+      const old = previous.day
+      if (mode === 'week' && source !== 'period') {
+        const first = frame(old, 'week', 7, prefs, previous.rollingWeek)[0]
+        return { day: shiftWeekColumn(first, n, prefs.showWeekends), rollingWeek: true, swiped }
+      }
+      return {
+        day: mode === 'month' ? monthAt(old, n) : sumDays(old, mode === 'week' ? 7 * n : n),
+        rollingWeek: mode === 'week' && previous.rollingWeek,
+        swiped,
+      }
+    })
   }
   function scale(dir: number) {
     const index = HOUR_LEVELS.indexOf(prefs.zoom)
@@ -751,21 +883,36 @@ function Calendar({
     close()
     setSideOpen(false)
     setPlannerSlot(undefined)
-    if (where !== area) setPrefs({ area: where })
+    setExtra(undefined)
+    if (where !== (prefs.area ?? 'calendar')) setPrefs({ area: where })
   }
   function arrange(list?: List) {
     close()
     setSideOpen(false)
+    const opening = !!list || area !== 'calendar' || plannerOpen || !prefs.drawer
+    focusTaskPanel.current = opening
     setPrefs({
       area: 'calendar',
-      drawer: list || area !== 'calendar' ? true : !prefs.drawer,
+      drawer: opening,
       ...(list ? { arrange: { ...prefs.arrange, by: 'list' as const, list: list.id } } : {}),
     })
   }
   function showTasks() {
+    const opening = plannerOpen || !prefs.drawer
+    focusTaskPanel.current = opening
+    if (
+      !opening &&
+      (document.activeElement?.closest('.drawer') || document.activeElement === document.body)
+    ) {
+      requestAnimationFrame(() => {
+        const trigger = taskPanelButton.current
+        const fallback = toolbar.current?.querySelector<HTMLButtonElement>('.more-control > button')
+        ;(trigger?.offsetWidth ? trigger : fallback)?.focus({ preventScroll: true })
+      })
+    }
     setSideOpen(false)
     setMenu('')
-    setPrefs({ drawer: !prefs.drawer })
+    setPrefs({ drawer: opening })
   }
   function compose(patch: Partial<Task> = {}) {
     const task = {
@@ -888,12 +1035,21 @@ function Calendar({
       settings: [settings],
     }
   }
-  function add(task: Task, children: Task[] = []) {
-    if (error) return
-    const v = showTarget(task.date, task.list, task.layer, {
-      ...data,
-      tasks: [...data.tasks, task, ...children],
+  function consumeDrafts(related?: CardChanges) {
+    related?.usedDrafts?.forEach((value, key) => {
+      if (drafts.current.get(key) === value) drafts.current.delete(key)
     })
+  }
+  function add(task: Task, related?: CardChanges) {
+    if (error || cardConflict(data, related)) return
+    const originThread = pendingMail.current.get(task.id)
+    if (originThread) {
+      mail.linkTask(originThread, task.id)
+      pendingMail.current.delete(task.id)
+      mailDrafts.current.delete(originThread)
+    }
+    const source = withCardChanges({ ...data, tasks: [...data.tasks, task] }, related)
+    const v = extra ? source : showTarget(task.date, task.list, task.layer, source)
     if (draft?.task.id === task.id) keepDraft(null)
     if (sheet && typeof sheet === 'object' && sheet.type === 'task' && sheet.item.sourceDraft)
       drafts.current.delete(sheet.item.sourceDraft)
@@ -905,24 +1061,16 @@ function Calendar({
         ? t('Added to calendar', 'Добавлено в календарь')
         : t('Added to Tasks', 'Добавлено в задачи'),
     )
-    if (task.reminder) void permission()
+    consumeDrafts(related)
+    if (task.reminder || cardReminder(related)) void permission()
     close()
   }
-  function apply(edit: Edit, scope: Scope = 'one') {
-    if (error) return
+  function apply(edit: Edit, scope: Scope = 'one', related?: CardChanges) {
+    if (error || cardConflict(data, related)) return
     const { occ, patch } = edit
     let result: Snapshot
     try {
-      const master =
-        occ.recurring && occ.abandoned && patch?.abandoned === false
-          ? data.tasks.find(
-              (v) => v.id === occ.id && v.abandoned && (v.abandonedOn || v.date) === occ.original,
-            )
-          : undefined
-      const base = master
-        ? { ...data, tasks: data.tasks.map((t) => (t === master ? setSeriesAbandoned(t, null) : t)) }
-        : data
-      result = applyScopedEdit(base, edit, scope)
+      result = applyCardEdit(withCardChanges(data, related), edit, scope)
     } catch (e) {
       if (e instanceof BulkError) {
         warnScope(t(e.en, e.ru))
@@ -964,24 +1112,16 @@ function Calendar({
     if (sheet && typeof sheet === 'object' && (sheet.type === 'task' || sheet.type === 'scope'))
       drafts.current.delete(occ.key)
     commit(result, confirmation)
-    if (patch?.reminder) void permission()
+    consumeDrafts(related)
+    if (patch?.reminder || cardReminder(related)) void permission()
     close()
   }
-  function edit(e: Edit) {
+  function edit(e: Edit, related?: CardChanges) {
     warnScope('')
-    if (
-      e.occ.recurring &&
-      (e.patch?.rule !== undefined || !isSingle(data, e.occ)) &&
-      !(
-        e.patch &&
-        Object.keys(e.patch).every((v) =>
-          ['done', 'abandoned', 'completedOn', 'completedUndated', 'checks'].includes(v),
-        )
-      )
-    ) {
+    if (needsScope(data, e)) {
       const original = data.tasks.find((t) => t.id === e.occ.id)
-      if (original) dialog({ type: 'scope', edit: e, original })
-    } else apply(e)
+      if (original) dialog({ type: 'scope', edit: e, original, related })
+    } else apply(e, 'one', related)
   }
   function complete(occ: Occurrence) {
     edit({ occ, patch: completion(occ, closed(occ) ? 'open' : 'done') })
@@ -1012,7 +1152,7 @@ function Calendar({
         if (!notified.current.has(key)) {
           notified.current.add(key)
           sendNotification({
-            title: row.title,
+            title: displayTitle(row),
             body:
               'Mellorin · ' +
               (row.date !== today() ? row.date + ' · ' : '') +
@@ -1026,7 +1166,7 @@ function Calendar({
     return () => clearInterval(n)
   }, [data.tasks, data.lists, demo, prefs.remindersEnabled, prefs.hourFormat])
   useEffect(() => {
-    const resize = () => setSmall(window.innerWidth < 980)
+    const resize = () => setWindowWidth(window.innerWidth)
     const clicked = (e: PointerEvent) => {
       if (!(e.target as Element).closest('.popup-root,.choice-popup')) setMenu('')
     }
@@ -1081,6 +1221,20 @@ function Calendar({
         if (e.key === 'Escape') {
           e.preventDefault()
           input.blur()
+        }
+        return
+      }
+      if (area === 'lists' && !e.shiftKey && (e.metaKey || e.ctrlKey) && e.code === 'KeyB') {
+        e.preventDefault()
+        if (!e.repeat) toggleListSidebar()
+        return
+      }
+      if (extra && !sideOpen && !menu) {
+        if (e.key === 'Escape') {
+          if (extra === 'mail' && !conversation && mail.focus.mode && mail.focus.mode !== 'inbox') return
+          if (conversation) setConversation(undefined)
+          else setExtra(undefined)
+          e.preventDefault()
         }
         return
       }
@@ -1155,7 +1309,8 @@ function Calendar({
           break
         case 'ArrowLeft':
         case 'ArrowRight':
-          setAnchor((a) => sumDays(a, e.key === 'ArrowRight' ? 1 : -1))
+          if (mode === 'week') step(e.key === 'ArrowRight' ? 1 : -1, 'column')
+          else setAnchor(sumDays(anchor, e.key === 'ArrowRight' ? 1 : -1))
           break
         case 'Digit1':
         case 'Digit2':
@@ -1171,6 +1326,21 @@ function Calendar({
     window.addEventListener('keydown', keys)
     return () => window.removeEventListener('keydown', keys)
   })
+  const arranging = area === 'calendar' && !!prefs.drawer && !plan
+  // Only Lists owns the sidebar. Older profiles also store a calendar sidebar
+  // preference, which is deliberately ignored outside of the Lists fallback.
+  const showSide = area === 'lists' && (small ? sideOpen : (prefs.listSidebar ?? prefs.sidebar))
+  function toggleListSidebar() {
+    if (area !== 'lists') return
+    if (small && sideOpen) return dismissPanels()
+    if (small) setSideOpen(true)
+    else {
+      if (showSide && document.activeElement?.closest('.task-sidebar')) {
+        sidebarTrigger.current?.focus({ preventScroll: true })
+      }
+      setPrefs({ listSidebar: !showSide })
+    }
+  }
   const taskActions: TaskActions = {
     open,
     complete,
@@ -1183,13 +1353,7 @@ function Calendar({
     update: write,
     undo,
     redo,
-    toggleSide: (e?: React.MouseEvent<HTMLButtonElement>) => {
-      if (!small && plan) return setPlannerSidebar((v) => !v)
-      if (!small) return setPrefs({ sidebar: !prefs.sidebar })
-      if (sideOpen) return dismissPanels()
-      sidebarTrigger.current = e?.currentTarget ?? null
-      setSideOpen(true)
-    },
+    toggleSide: toggleListSidebar,
     find: () => dialog('search'),
     selectDate: select,
     notifyPermission: () => void permission(),
@@ -1225,13 +1389,14 @@ function Calendar({
     !position && prefs.timer?.active ? (
       <TimerStatus data={data} actions={taskActions} show={() => navigate('focus')} />
     ) : null
-  const showSide = small ? sideOpen : plan ? plannerSidebar : prefs.sidebar
   const isEmpty = !data.tasks.length && (!TIME_BLOCKS_ENABLED || !data.blocks.length)
   const focusMode = prefs.layer !== 0
+  const softCards = prefs.softCards !== false
   return (
     <div
       className={'app-shell' + (macWindow ? ' mac-window' : '') + (plan ? ' planning' : '')}
       data-demo={demo}
+      data-soft-cards={softCards}
       onPointerDownCapture={(e) => {
         const target = e.target as Element
         if (!target.closest('dialog'))
@@ -1292,13 +1457,17 @@ function Calendar({
         )}
         {(!small || showSide) && (
           <Sidebar
+            section={extra}
+            visit={visit}
             railOnly={!showSide}
-            toggle={() => taskActions.toggleSide()}
             actions={taskActions}
             data={data}
             days={days}
             anchor={anchor}
-            choose={choose}
+            choose={(date) => {
+              choose(date)
+              navigate('calendar')
+            }}
             editList={editList}
             showList={(item) =>
               write({
@@ -1338,7 +1507,23 @@ function Calendar({
             </div>
           }
         >
-          {area !== 'calendar' && area !== 'lists' && (
+          {extra && (
+            <Communication
+              section={extra}
+              mail={mail}
+              data={data}
+              visit={visit}
+              createTask={fromMail}
+              openTask={openAssociated}
+              open={open}
+              chatId={conversation}
+              setChat={setConversation}
+              narrow={small}
+              backToCalendar={() => navigate('calendar')}
+              editorOpen={!!sheet && typeof sheet === 'object' && sheet.type === 'task'}
+            />
+          )}
+          {area !== 'calendar' && area !== 'lists' && area !== 'mail' && area !== 'brief' && (
             <Desk
               data={data}
               area={area}
@@ -1357,6 +1542,8 @@ function Calendar({
               <ListWorkspace
                 data={data}
                 actions={taskActions}
+                sidebarOpen={showSide}
+                sidebarTrigger={sidebarTrigger}
                 initialQuery={finder.query}
                 reset={finder.reset}
               />
@@ -1366,13 +1553,6 @@ function Calendar({
         <main className="calendar-main" hidden={area !== 'calendar'}>
           {/* Explicit tab stops keep the toolbar and its menus reachable in WebKit. */}
           <div className="toolbar" data-tauri-drag-region={windowDragRegion} ref={toolbar}>
-            <IconButton
-              tabIndex={0}
-              label={t('Toggle sidebar', 'Боковая панель')}
-              onClick={taskActions.toggleSide}
-            >
-              <PanelLeft />
-            </IconButton>
             <h1 title={title}>
               <button
                 className="jump-date"
@@ -1394,6 +1574,9 @@ function Calendar({
               <IconButton tabIndex={0} label={t('Previous period', 'Назад')} onClick={() => step(-1)}>
                 <ChevronLeft />
               </IconButton>
+              <IconButton tabIndex={0} label={t('Next period', 'Вперёд')} onClick={() => step(1)}>
+                <ChevronRight />
+              </IconButton>
               <IconButton
                 tabIndex={0}
                 onClick={reset}
@@ -1401,10 +1584,8 @@ function Calendar({
                 aria-keyshortcuts="T"
                 label={t('Today', 'Сегодня')}
               >
-                <Circle aria-hidden />
-              </IconButton>
-              <IconButton tabIndex={0} label={t('Next period', 'Вперёд')} onClick={() => step(1)}>
-                <ChevronRight />
+                <i aria-hidden />
+                {t('Today', 'Сегодня')}
               </IconButton>
             </div>
             {(history.length > 0 || future.length > 0) && (
@@ -1427,6 +1608,19 @@ function Calendar({
                 </IconButton>
               </div>
             )}
+            <IconButton
+              tabIndex={0}
+              className="selection-toggle"
+              label={t('Select tasks', 'Выделение задач')}
+              aria-pressed={editing || !!picked.length}
+              onClick={() => {
+                dismissPanels()
+                if (editing || picked.length) endSelection()
+                else setEditing(true)
+              }}
+            >
+              <SquareDashedMousePointer />
+            </IconButton>
             <div className="popup-root view-control">
               <button
                 tabIndex={0}
@@ -1438,21 +1632,32 @@ function Calendar({
                 <ChevronDown />
               </button>
               {menu === 'views' && (
-                <div className="pop">
-                  {modes.map(([k, label], i) => (
-                    <button
-                      tabIndex={0}
-                      key={k}
-                      className={k === mode ? 'picked' : ''}
-                      onClick={() => {
-                        setPrefs({ mode: k })
-                        if (k !== 'multi') close()
-                      }}
-                    >
-                      {label}
-                      <kbd>{i + 1}</kbd>
-                    </button>
-                  ))}
+                <div
+                  className="pop calendar-menu"
+                  role="group"
+                  aria-label={t('Calendar view', 'Вид календаря')}
+                >
+                  {modes.map(([k, label], i) => {
+                    const View = viewIcons[k]
+                    return (
+                      <button
+                        tabIndex={0}
+                        key={k}
+                        aria-pressed={k === mode}
+                        aria-keyshortcuts={String(i + 1)}
+                        className={k === mode ? 'picked' : ''}
+                        onClick={() => {
+                          setPrefs({ mode: k })
+                          if (k !== 'multi') close()
+                        }}
+                      >
+                        <View aria-hidden />
+                        <span className="ellipsis">{label}</span>
+                        <kbd aria-hidden>{i + 1}</kbd>
+                        {k === mode && <Check className="calendar-check" aria-hidden />}
+                      </button>
+                    )
+                  })}
                   {mode === 'multi' && (
                     <div className="step-count">
                       <IconButton
@@ -1489,8 +1694,11 @@ function Calendar({
                 {focusMode && <small>{prefs.layer}</small>}
               </IconButton>
               {menu === 'layers' && (
-                <div className="pop">
-                  <strong>{t('Focus layer', 'Активный слой')}</strong>
+                <div
+                  className="pop calendar-menu"
+                  role="group"
+                  aria-label={t('Focus layer', 'Активный слой')}
+                >
                   {[t('All layers', 'Все слои'), ...prefs.names].map((n, i) => (
                     <button
                       tabIndex={0}
@@ -1501,9 +1709,10 @@ function Calendar({
                       aria-keyshortcuts={`Shift+${i}`}
                       onClick={() => chooseLayer(i as LayerView)}
                     >
+                      <Layers3 aria-hidden />
                       <span className="ellipsis">{n}</span>
-                      {prefs.layer === i && <Check aria-hidden />}
                       <kbd aria-hidden="true">Shift+{i}</kbd>
+                      {prefs.layer === i && <Check className="calendar-check" aria-hidden />}
                     </button>
                   ))}
                   <p>
@@ -1515,15 +1724,6 @@ function Calendar({
                 </div>
               )}
             </div>
-            <IconButton
-              tabIndex={0}
-              className="search-top"
-              aria-keyshortcuts="F"
-              label={t('Search', 'Поиск')}
-              onClick={() => dialog('search')}
-            >
-              <Search />
-            </IconButton>
             <div className="popup-root more-control">
               <IconButton
                 tabIndex={0}
@@ -1534,7 +1734,34 @@ function Calendar({
                 <Ellipsis />
               </IconButton>
               {menu === 'more' && (
-                <div className="pop options">
+                <div className="pop options calendar-menu">
+                  {small && (
+                    <>
+                      <button tabIndex={0} onClick={() => navigate('lists')}>
+                        <ListTodo />
+                        {prefs.hiddenSidebarItems?.includes('all')
+                          ? t('Open lists', 'Открыть списки')
+                          : t('Open all tasks', 'Открыть все задачи')}
+                      </button>
+                      <button tabIndex={0} onClick={() => visit('mail')}>
+                        <Mail />
+                        {t('Open mail', 'Открыть почту')}
+                      </button>
+                      <button tabIndex={0} onClick={() => visit('brief')}>
+                        <Sparkles />
+                        {t('Open daily brief', 'Открыть обзор дня')}
+                      </button>
+                      {sidebarTools
+                        .filter(({ id }) => !prefs.hiddenSidebarItems?.includes(id))
+                        .map(({ id, open, icon: Icon }) => (
+                          <button key={id} tabIndex={0} onClick={() => navigate(id)}>
+                            <Icon />
+                            {t(...open)}
+                          </button>
+                        ))}
+                      <hr />
+                    </>
+                  )}
                   <button
                     tabIndex={0}
                     aria-pressed={editing}
@@ -1544,11 +1771,45 @@ function Calendar({
                       close()
                     }}
                   >
-                    <Check />
+                    <SquareDashedMousePointer aria-hidden />
                     {editing
                       ? t('Finish selection', 'Закончить выделение')
                       : t('Select multiple', 'Выбрать несколько')}
                   </button>
+                  <hr />
+                  <button
+                    tabIndex={0}
+                    aria-pressed={!prefs.compactAllDay}
+                    onClick={() => setPrefs({ compactAllDay: !prefs.compactAllDay })}
+                  >
+                    <PanelTop aria-hidden />
+                    {t('All-day row', 'Строка «Весь день»')}
+                    {!prefs.compactAllDay && <Check className="calendar-check" aria-hidden />}
+                  </button>
+                  <button
+                    tabIndex={0}
+                    aria-pressed={prefs.showDone}
+                    onClick={() => setPrefs({ showDone: !prefs.showDone })}
+                  >
+                    <CircleCheck aria-hidden />
+                    {t('Completed tasks', 'Выполненные задачи')}
+                    {prefs.showDone && <Check className="calendar-check" aria-hidden />}
+                  </button>
+                  <button
+                    tabIndex={0}
+                    aria-pressed={softCards}
+                    onClick={() => setPrefs({ softCards: !softCards })}
+                  >
+                    <Palette aria-hidden />
+                    {t('Subtle card colors', 'Приглушить цвета карточек')}
+                    {softCards && <Check className="calendar-check" aria-hidden />}
+                  </button>
+                  <hr />
+                  <button tabIndex={0} onClick={() => openSettings('calendar')}>
+                    <Settings2 aria-hidden />
+                    {t('Calendar settings', 'Настройки календаря')}
+                  </button>
+                  <hr />
                   <label className="gap-control">
                     {t('Free time', 'Свободно')}
                     <AppSelect
@@ -1576,12 +1837,12 @@ function Calendar({
                   >
                     <CalendarPlus />
                     {t('Show countdowns in calendar', 'Отсчёты в календаре')}
-                    {prefs.showCountdowns && <Check />}
+                    {prefs.showCountdowns && <Check className="calendar-check" aria-hidden />}
                   </button>
-                  <button tabIndex={0} aria-pressed={!!prefs.drawer} onClick={() => arrange()}>
-                    <PanelRight />
+                  <button tabIndex={0} aria-pressed={!plan && !!prefs.drawer} onClick={() => arrange()}>
+                    <ArrangeTasksIcon />
                     {t('Arrange tasks', 'Разобрать задачи')}
-                    {prefs.drawer && <Check />}
+                    {!plan && prefs.drawer && <Check className="calendar-check" aria-hidden />}
                   </button>
                   {TIME_BLOCKS_ENABLED && (
                     <button tabIndex={0} onClick={() => block()}>
@@ -1589,10 +1850,14 @@ function Calendar({
                       {t('New time block', 'Новый блок')}
                     </button>
                   )}
-                  <button className="compact-search" tabIndex={0} onClick={() => dialog('search')}>
+                  <button
+                    aria-keyshortcuts="F Meta+F Control+F"
+                    tabIndex={0}
+                    onClick={() => dialog('search')}
+                  >
                     <Search />
                     {t('Search', 'Поиск')}
-                    <kbd>F</kbd>
+                    <kbd aria-hidden="true">F</kbd>
                   </button>
                   <div className="step-count">
                     <ZoomIn />
@@ -1648,12 +1913,16 @@ function Calendar({
                       {t('Layers', 'Слои')}
                     </button>
                   </div>
+                  <hr />
+                  <button tabIndex={0} onClick={() => dialog('sources')}>
+                    <Link2 />
+                    {t('Sources and backups', 'Источники и копии')}
+                  </button>
                   {small && (
                     <>
-                      <hr />
-                      <button tabIndex={0} onClick={() => dialog('sources')}>
-                        <Link2 />
-                        {t('Sources and backups', 'Источники и копии')}
+                      <button tabIndex={0} onClick={() => dialog('trash')}>
+                        <Trash2 />
+                        {t('Trash', 'Корзина')}
                       </button>
                       <button tabIndex={0} onClick={() => dialog('settings')}>
                         <Settings2 />
@@ -1664,6 +1933,23 @@ function Calendar({
                 </div>
               )}
             </div>
+            <button
+              ref={taskPanelButton}
+              type="button"
+              className="arrange-trigger"
+              title={t('Arrange tasks on the calendar', 'Разобрать задачи в календаре')}
+              aria-label={t('Task panel', 'Панель задач')}
+              aria-expanded={arranging}
+              aria-controls={arranging ? 'arrange-tasks' : undefined}
+              onClick={(event) => {
+                event.currentTarget.focus()
+                dismissPanels()
+                showTasks()
+              }}
+            >
+              <ArrangeTasksIcon />
+              <span>{t('Tasks', 'Задачи')}</span>
+            </button>
             <button
               type="button"
               className="planner-trigger"
@@ -1678,6 +1964,15 @@ function Calendar({
               <ListChecks aria-hidden />
               <span>{t('Planner', 'Планировщик')}</span>
             </button>
+            <IconButton
+              className="calendar-add"
+              label={t('Add calendar task', 'Добавить задачу в календарь')}
+              aria-keyshortcuts="N"
+              tabIndex={0}
+              onClick={() => quickCreate()}
+            >
+              <Plus />
+            </IconButton>
           </div>
           {(editing || picked.length > 0) && (
             <div className="selection-strip grid-tools">
@@ -1751,7 +2046,7 @@ function Calendar({
               edit={edit}
               editBlock={block}
               moveBlock={moveBlock}
-              navigate={(n) => step(n, true)}
+              navigate={(n) => step(n, 'swipe')}
               changeZoom={(zoom) => setPrefs({ zoom })}
               resizeAllDay={(allDayHeight) => setPrefs({ allDayHeight })}
               collapseAllDay={(compactAllDay) => setPrefs({ compactAllDay })}
@@ -1821,14 +2116,16 @@ function Calendar({
             openSettings={() => openSettings('planning')}
           />
         )}
-        {!plan && area === 'calendar' && prefs.drawer && (
-          <aside className="drawer">
+        {area === 'calendar' && prefs.drawer && (
+          <aside id="arrange-tasks" className="drawer" hidden={!!plan}>
             <Suspense fallback={null}>
               <Arrange
                 data={data}
                 actions={taskActions}
                 focusFirst={focusFirstTask}
-                close={() => setPrefs({ drawer: false })}
+                focusPanel={focusTaskPanel}
+                active={arranging}
+                close={showTasks}
               />
             </Suspense>
           </aside>
@@ -1847,7 +2144,16 @@ function Calendar({
         {sheet === 'date' && <DateJump anchor={anchor} go={choose} close={close} />}
         {sheet === 'search' && <SearchTasks {...common} actions={taskActions} />}
         {sheet && typeof sheet === 'object' && sheet.type === 'bulk' && (
-          <BulkEditor {...common} actions={taskActions} items={sheet.items} drag={sheet.drag} />
+          <BulkEditor
+            {...common}
+            actions={taskActions}
+            items={sheet.items}
+            drag={sheet.drag}
+            onSelectionChange={(items) => {
+              if (editing || picked.length) setSelected(new Set(items.map((item) => item.key)))
+              if (sheet.drag && items.length) setSheet({ ...sheet, items })
+            }}
+          />
         )}
         {sheet && typeof sheet === 'object' && sheet.type === 'actions' && (
           <TaskMenu {...common} actions={taskActions} item={sheet.item} x={sheet.x} y={sheet.y} />
@@ -1864,6 +2170,9 @@ function Calendar({
         )}
         {sheet === 'settings' && (
           <Preferences
+            profile={profile}
+            accounts={mail.accounts}
+            manageMail={() => visit('mail', { mode: 'accounts' })}
             initialSection={settingsSection}
             {...common}
             change={setPrefs}
@@ -1897,19 +2206,36 @@ function Calendar({
           <PopupOrigin.Provider value={origin.current}>
             <TaskEditor
               key={sheet.item.instance?.key ?? sheet.item.task.id}
+              initialPanel={!!extra || area === 'lists'}
+              sourceMail={mailSource(sheet.item.task.id)}
               {...common}
               state={sheet.item}
               previewSlot={sheet.slot ? previewSlot : undefined}
               change={edit}
               add={add}
-              clone={(v, sourceDraft) => dialog({ type: 'task', item: { task: v, sourceDraft } })}
+              clone={(v, sourceDraft, changes) =>
+                dialog({
+                  type: 'task',
+                  item: {
+                    task: v,
+                    sourceDraft,
+                    draft: changes ? { step: '', tags: v.tags.join(', '), changes } : undefined,
+                  },
+                })
+              }
               canNotify={native && !demo}
               update={write}
               open={open}
-              compose={compose}
-              keepDraft={(value) => {
-                const key = sheet.item.instance?.key
-                if (!key) keepDraft(value)
+              recalled={(key) => drafts.current.get(key)}
+              remember={(value, key) => {
+                const threadId = pendingMail.current.get(sheet.item.task.id)
+                if (!key && threadId) {
+                  if (value) mailDrafts.current.set(threadId, value)
+                  else {
+                    mailDrafts.current.delete(threadId)
+                    pendingMail.current.delete(sheet.item.task.id)
+                  }
+                } else if (!key) keepDraft(value)
                 else if (value) drafts.current.set(key, value)
                 else drafts.current.delete(key)
               }}
@@ -1920,6 +2246,7 @@ function Calendar({
           typeof sheet === 'object' &&
           sheet.type === 'scope' &&
           (!missingScopeList &&
+          !cardConflict(data, sheet.related) &&
           sameRecord(
             sheet.original,
             data.tasks.find((t) => t.id === sheet.original.id),
@@ -1929,7 +2256,7 @@ function Calendar({
               first={firstOpen(sheet.original, sheet.edit.occ.original)}
               close={close}
               edit={sheet.edit}
-              apply={(scope) => apply({ ...sheet.edit, single: scope === 'one' }, scope)}
+              apply={(scope) => apply({ ...sheet.edit, single: scope === 'one' }, scope, sheet.related)}
             />
           ) : (
             <Sheet

@@ -2,6 +2,60 @@
 
 ## Unreleased
 
+## 0.5.5
+
+The first packaged standalone Mellorin calendar for Apple silicon includes the workspace, meeting cards and editor changes from the development builds below.
+
+- Scroll Week by one or more days and keep the first visible day on restart that day. Today or T returns to the current calendar week. The toolbar arrows keep the offset when paging by seven days.
+- Move selected tasks to Trash with Delete without an extra confirmation switch. Review repeat scope and subtasks in the same dialog. Undo and restore remain available.
+
+### 1.0.0-alpha.26
+
+- Keep the calendar grid free of the list tree, including while planning or arranging tasks. In Lists, use the title bar button or Command+B on macOS and Ctrl+B elsewhere to toggle the tree. Open the mini calendar there to jump to a date.
+- Look for two time slots and an arrow to arrange tasks. Search remains available from More, the left rail and the keyboard. In a narrow calendar, More also opens the other workspaces.
+- Keep the native Mac window buttons centred above navigation when moving, resizing and zooming the window.
+
+### 1.0.0-alpha.25
+
+- Open the calendar with a compact navigation rail on a new desktop profile. Switch to Lists for the list tree. Pin the day beside the editor on a wide screen and schedule from List, Board or Timeline. Choose a week or two weeks per list.
+- Search for lists and parents, enter a duration, manage subtasks in their own editor and inspect the selection before a bulk edit. Change the date, visibility of completed tasks and all-day row from the calendar toolbar.
+- Add a local name and photo under Profile. Connect an account on macOS, import a local EML, review a thread and confirm a reply. See [mail setup and limits](docs/mail.md) for credentials, client registration and local-only operations.
+- Open Daily brief for the next event and requests from selected mailboxes. Open a source message, propose a reply or create a linked task. Built-in summaries work offline. A local Ollama model is optional.
+- Try synthetic mail and calls in the example week without contacting providers. Its example calls cannot be joined.
+
+### 1.0.0-alpha.24
+
+- Use the compact calendar toolbar to return to Today or select multiple tasks. The right edge of a wide calendar groups the task panel, planner, layers, search and quick creation.
+- See the day alongside Lists. Browse dates, open an entry or start a task at a free hour. Close the editor to return to the same date and scroll position. Pin the day on wide screens to keep both visible.
+- Edit tasks and subtasks in the popover or side panel. Drag checklist items by their handles or use the keyboard. Convert an item on a non-repeating task to a subtask with its own details and keep its completion state.
+- Use quieter, outlined actions across the dark and light themes. Resize the sidebar and all-day row by dragging or using the divider's menu and keyboard shortcuts. Previously saved sizes remain available.
+
+### 1.0.0-alpha.23
+
+- Recognize supported MTS Link, Yandex Telemost, SaluteJazz, Webex and Jitsi Meet invitations alongside Google Meet, Zoom and Microsoft Teams. Existing tasks and events gain controls when read. No resave or duplicate entry is needed.
+- Use **Meeting** to attach an HTTPS room from another provider. Pick a single link already in the text or enter one directly. Check the domain in a separate prompt before opening an unrecognized service.
+- Identify calls by their outline and local service icon. Compact cards keep **Join** separate from the task checkbox and resize handles. The editor shows the agenda, host, copy action and link editor in both positions.
+- Keep room URLs out of short task captions and notifications while preserving the original invitation for editing. Carry attached links through subtasks, templates, repeats, JSON backups and Mellorin iCalendar exports.
+
+### 1.0.0-alpha.22
+
+- Open Tasks next to Planner to place work on the current calendar. Switch back from the four-day preview without losing an unfinished title, search or expanded groups.
+- Open a calendar entry near its time slot or a list entry in a right-hand panel. Move the same editor between both positions at window widths of 820 pixels and up. Keep the draft, subtasks, keyboard focus and the previous workspace.
+- Use a denser date header and subtle card fills with a list color stripe by default. Restore solid fills in More options or switch between dark and light in Settings → General.
+- Paste a supported Google Meet, Zoom or Microsoft Teams link into a task or event. Join from the editor or a roomy calendar card. Multiple links require an explicit choice. The example week uses a disabled meeting.
+- Show the meeting provider and a short caption in lists, boards and timelines. Keep the original text for search and editing. Recognize compatible URL and CONFERENCE fields when importing new iCalendar events.
+- Keep each workspace’s expanded lists independent so a full list does not repeat the same tasks in the sidebar. Preserve quick-add drafts across switches.
+
+### 1.0.0-alpha.21
+
+- Open saved entries without selecting their titles. A blank new task still accepts the first keystroke. Descriptions grow and shrink with the text, with scrolling for long notes.
+- Pick priority from a single labeled flag and select layer 1, 2 or 3 directly in the editor. Repeat, Reminder, Details and entry types now have visible labels.
+- Add subtasks below the description on both new and saved tasks. Enter starts another line. Change each task’s completion independently and save the group in one undoable step.
+- Open a subtask in the same card and return to the parent’s draft, keyboard focus and scroll position. A conflicting edit from another window can be kept as a separate copy.
+- Find an existing task in the same list, link it under a task and detach it again without losing its schedule, layer or descendants. Undo the link change before saving or with the calendar’s Undo action.
+- Search long parent lists without opening thousands of options. Linking from the card keeps existing board columns. Reopen a calendar draft through its parent and protect unsaved subtask changes before deletion.
+- Use Tab to move through subtask actions in the same order in Chrome and WebKit. Detach and Restore link keep keyboard focus on the same control.
+
 ### 1.0.0-alpha.20
 
 - Keep slow horizontal gestures under the pointer in Day, Week and Multi-day. A short pause or reversal no longer triggers a turn from the previous animation. Remove system title bubbles over task cards and preserve their accessible names.

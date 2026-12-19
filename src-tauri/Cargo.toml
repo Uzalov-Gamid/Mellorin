@@ -1,6 +1,6 @@
 [package]
 name = "mellorin-calendar"
-version = "1.0.0-alpha.20"
+version = "0.5.5"
 description = "Mellorin local calendar"
 edition = "2021"
 license-file = "../LICENSE"
@@ -22,6 +22,15 @@ tauri-plugin-deep-link = "2"
 percent-encoding = "2"
 time = { version = "0.3", features = ["macros", "parsing"] }
 [target.'cfg(target_os = "macos")'.dependencies]
+base64 = "0.22"
+imap = { version = "=3.0.0-alpha.15", default-features = false }
+lettre = { version = "0.11.26", default-features = false, features = ["builder", "smtp-transport", "tokio1-native-tls"] }
+mail-parser = { version = "1.0", features = ["full_encoding"] }
+native-tls = "0.2"
+oauth2 = { version = "5", default-features = false, features = ["reqwest-blocking", "timing-resistant-secret-traits"] }
+security-framework = "3"
+tokio = { version = "1", features = ["net", "time"] }
+zeroize = { version = "1", features = ["serde"] }
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSButton", "NSControl", "NSResponder", "NSView", "NSWindow", "objc2-core-foundation"] }
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSGeometry", "objc2-core-foundation"] }

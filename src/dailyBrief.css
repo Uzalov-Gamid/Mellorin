@@ -1,0 +1,514 @@
+.daily-brief {
+  position: relative;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 14px;
+  overflow: hidden;
+  container: brief/inline-size;
+}
+.brief-head,
+.brief-head button,
+.brief-meet,
+.brief-ops,
+.brief-ops button,
+.brief-link,
+.brief-read,
+.brief-event,
+.agent-title,
+.agent-source,
+.agent-linked,
+.agent-input {
+  display: flex;
+  align-items: center;
+}
+.brief-head,
+.agent-title {
+  border-bottom: 1px solid var(--line);
+  height: 57px;
+  flex: none;
+  padding: 0 20px;
+  gap: 8px;
+}
+.daily-brief h1,
+.daily-brief h2,
+.daily-brief h3,
+.daily-brief p,
+.agent-chat p {
+  margin: 0;
+}
+.brief-head h1 {
+  font-size: 17px;
+  font-weight: 580;
+  letter-spacing: -0.3px;
+  flex: 1;
+}
+.brief-head small,
+.daily-brief small,
+.agent-chat small {
+  font-size: 12px;
+  color: var(--muted);
+}
+.brief-head .icon,
+.agent-title .icon,
+.agent-input .icon {
+  height: 30px;
+  width: 30px;
+}
+.brief-head .icon svg,
+.agent-title .icon svg,
+.agent-input .icon svg,
+.agent-options svg,
+.brief-choices svg,
+.brief-open svg {
+  width: 16px;
+  height: 16px;
+}
+.brief-open,
+.brief-view,
+.brief-link,
+.brief-ops button {
+  gap: 7px;
+  min-height: 30px;
+  padding: 4px 10px;
+  font-size: 13px;
+  border-radius: 6px;
+  color: var(--ink);
+}
+.brief-open:hover,
+.brief-view:hover,
+.brief-link:hover,
+.brief-ops button:hover,
+.brief-event:hover,
+.agent-source:hover,
+.agent-linked:hover,
+.brief-choices button:hover,
+.agent-options button:hover {
+  background: var(--hover);
+}
+.brief-source {
+  position: relative;
+}
+.brief-source::after {
+  content: '';
+  position: absolute;
+  right: -5px;
+  top: 7px;
+  height: 16px;
+  border-right: 1px solid var(--line);
+}
+.brief-choices,
+.agent-options {
+  position: absolute;
+  background: var(--paper);
+  box-shadow: 0 12px 30px #0003;
+  border: 1px solid var(--border);
+  width: min(270px, 90vw);
+  border-radius: 8px;
+  padding: 5px;
+  font-size: 13px;
+  overflow: auto;
+  max-height: min(350px, 55vh);
+  z-index: 5;
+}
+.brief-choices {
+  right: -70px;
+  top: 35px;
+}
+.brief-choices b,
+.agent-options small {
+  display: block;
+  color: var(--muted);
+  font-weight: 500;
+  line-height: 1.4;
+  padding: 8px 10px;
+}
+.brief-choices button,
+.agent-options button {
+  gap: 8px;
+  width: 100%;
+  min-height: 32px;
+  text-align: left;
+  padding: 6px 10px;
+  border-radius: 5px;
+  word-break: break-word;
+}
+.brief-choices .ellipsis,
+.brief-read strong {
+  flex: 1;
+  text-align: left;
+}
+.brief-scroll,
+.agent-content {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.brief-inner,
+.agent-chat.in-brief .agent-bottom,
+.in-brief .agent-content,
+.agent-chat.expanded .agent-bottom,
+.agent-chat.expanded .agent-content {
+  width: min(720px, 100% - 44px);
+  margin: 0 auto;
+}
+.brief-inner {
+  padding: clamp(24px, 4.4vh, 52px) 0;
+}
+.brief-inner h2 {
+  font-size: 24px;
+  line-height: 1.25;
+  font-weight: 600;
+  letter-spacing: -0.6px;
+}
+.brief-inner > p {
+  margin-top: 7px;
+  color: var(--muted);
+  line-height: 1.5;
+}
+.brief-meet {
+  gap: 14px;
+  border: 1px solid color-mix(in srgb, var(--current) 23%, var(--line));
+  background: color-mix(in srgb, var(--current) 6%, var(--paper));
+  border-radius: 7px;
+  padding: 15px 16px;
+  margin-top: 22px;
+  flex-wrap: wrap;
+}
+.brief-meet > div {
+  flex: 1;
+  min-width: 110px;
+}
+.brief-meet b,
+.brief-meet small,
+.agent-linked b,
+.agent-linked small {
+  display: block;
+}
+.brief-meet b,
+.brief-read strong,
+.agent-title b,
+.agent-linked b {
+  font-weight: 550;
+}
+.brief-meet small,
+.agent-linked small {
+  margin-top: 4px;
+}
+.brief-meet .meeting-icon {
+  width: 25px;
+  height: 25px;
+}
+.brief-meet .meeting-join {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--action-border);
+  font-size: 13px;
+  padding: 6px 11px;
+  border-radius: 6px;
+}
+.brief-meet .meeting-join:hover {
+  background: var(--hover);
+}
+.brief-meet .join-brief {
+  display: none;
+}
+.brief-inner h3 {
+  margin-top: 28px;
+  font-size: 14px;
+  font-weight: 550;
+  line-height: 32px;
+  border-bottom: 1px solid var(--line);
+}
+.brief-letter {
+  display: flex;
+  gap: 13px;
+  border-bottom: 1px solid var(--line);
+  padding: 17px 0;
+}
+.brief-letter > div {
+  min-width: 0;
+  flex: 1;
+}
+.brief-letter svg,
+.brief-link svg,
+.brief-event svg,
+.agent-title > svg,
+.agent-source svg,
+.agent-linked svg {
+  width: 16px;
+  height: 16px;
+  color: var(--muted);
+  flex: none;
+}
+.brief-read {
+  width: 100%;
+  padding: 0 0 3px;
+  gap: 12px;
+}
+.brief-read:hover strong {
+  text-decoration: underline;
+}
+.brief-letter p {
+  margin-top: 8px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+.brief-ops {
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+.brief-ops button:first-child {
+  margin-left: 0;
+}
+.brief-letter small {
+  overflow-wrap: anywhere;
+}
+.brief-event {
+  width: 100%;
+  text-align: left;
+  gap: 12px;
+  padding: 9px 0;
+  min-height: 38px;
+  border-radius: 4px;
+  font-size: 13px;
+}
+.brief-event time {
+  color: var(--muted);
+  width: 55px;
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+.brief-event i,
+.brief-meet i {
+  width: 7px;
+  height: 7px;
+  border-radius: 100%;
+  flex: none;
+}
+.brief-event span {
+  flex: 1;
+}
+.brief-link {
+  color: var(--muted);
+  margin: 10px 0;
+}
+.agent-chat {
+  display: flex;
+  flex-direction: column;
+  background: var(--paper);
+  height: 100%;
+  position: relative;
+  min-width: 0;
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.agent-chat.in-brief {
+  height: auto;
+  flex: none;
+}
+.agent-chat.in-brief[data-active='true'] {
+  position: absolute;
+  inset: 57px 0 0;
+  z-index: 3;
+}
+.chat-pane {
+  width: clamp(370px, 30vw, 460px);
+  border-left: 1px solid var(--line);
+}
+.chat-pane:has(.expanded) {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  z-index: 4;
+}
+.agent-title {
+  padding-inline: 18px 12px;
+}
+.agent-title b {
+  font-size: 16px;
+}
+.agent-title small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+  text-align: right;
+}
+.agent-chat .agent-content {
+  padding: 22px;
+  overflow-wrap: anywhere;
+}
+.agent-chat.in-brief .agent-content,
+.agent-chat.expanded .agent-content {
+  padding-inline: 0;
+}
+.agent-source,
+.agent-linked {
+  font-size: 13px;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  text-align: left;
+  max-width: 100%;
+}
+.agent-source {
+  width: fit-content;
+  color: var(--muted);
+  margin-bottom: 26px;
+}
+.agent-source span,
+.agent-linked span {
+  min-width: 0;
+  flex: 1;
+}
+.agent-linked {
+  width: 100%;
+  margin: 16px 0;
+}
+.agent-content p {
+  margin-bottom: 14px;
+  white-space: pre-wrap;
+}
+.exchange {
+  margin-top: 18px;
+}
+.exchange small {
+  display: block;
+  margin-bottom: 4px;
+}
+.exchange p:first-child {
+  background: var(--faint);
+  border-radius: 10px;
+  padding: 10px 13px;
+  width: fit-content;
+  max-width: 90%;
+  margin: 20px 0 18px auto;
+}
+.agent-bottom {
+  flex: none;
+  padding: 10px 0 20px;
+}
+.agent-bottom p[role='alert'],
+.brief-inner p[role='alert'] {
+  color: var(--danger);
+  font-size: 13px;
+  margin: 6px 0;
+}
+.in-mail:not(.expanded) .agent-bottom {
+  padding: 10px 16px 16px;
+}
+.agent-input {
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  background: var(--soft);
+  border-radius: 13px;
+}
+.agent-input:focus-within {
+  border-color: var(--action-border);
+}
+.agent-input textarea,
+.agent-input textarea:focus {
+  border: 0;
+  outline: 0;
+  box-shadow: none;
+  background: transparent;
+  resize: none;
+  font: inherit;
+  width: 100%;
+  color: var(--ink);
+  padding: 0 4px;
+  line-height: 20px;
+}
+.agent-input > small {
+  flex: 1;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 11px;
+}
+.agent-input > .icon {
+  background: var(--hover);
+}
+.agent-menu-anchor {
+  position: relative;
+}
+.agent-options {
+  left: 0;
+  bottom: 36px;
+  width: min(254px, 75vw);
+}
+.agent-options hr {
+  height: 1px;
+  border: 0;
+  background: var(--line);
+}
+.agent-options [aria-pressed='true'] {
+  background: var(--rail-selected);
+}
+.agent-options small {
+  font-size: 12px;
+}
+@media (max-width: 850px) {
+  .chat-pane {
+    position: absolute;
+    inset: 0;
+    z-index: 4;
+    width: 100%;
+  }
+}
+@container brief (max-width:600px) {
+  .brief-head small {
+    display: none;
+  }
+  .brief-head {
+    gap: 4px;
+    padding: 0 11px;
+  }
+  .brief-open {
+    padding: 4px;
+    font-size: 12px;
+  }
+  .brief-head h1 {
+    font-size: 15px;
+  }
+  .brief-inner,
+  .agent-chat.in-brief .agent-bottom,
+  .in-brief .agent-content {
+    width: calc(100% - 26px);
+  }
+  .brief-meet {
+    padding: 10px;
+    gap: 7px;
+  }
+  .brief-meet .brief-view {
+    padding: 3px 4px;
+  }
+  .brief-choices {
+    right: -66px;
+    width: 225px;
+  }
+  .brief-ops {
+    gap: 4px;
+  }
+  .brief-ops button {
+    font-size: 12px;
+    padding-inline: 6px;
+  }
+  .brief-inner h2 {
+    font-size: 21px;
+  }
+  .brief-event {
+    gap: 8px;
+  }
+  .agent-bottom {
+    padding-bottom: 10px;
+  }
+}

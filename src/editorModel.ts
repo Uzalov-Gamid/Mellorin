@@ -57,6 +57,14 @@ export function changeRule(rule: string, part: 'INTERVAL' | 'UNTIL' | 'BYDAY', v
   if (value && !(part === 'INTERVAL' && value === '1')) base.push(part + '=' + value)
   return base.join(';')
 }
+// Keep the end and interval when changing only the frequency. Existing
+// imported rules are opaque, including their property order and exceptions.
+export function repeatPreset(rule: string, preset: string) {
+  const { choice, editable } = repeated(rule)
+  if (preset === choice || !presets.includes(preset)) return rule
+  if (!preset || !editable) return preset
+  return [preset, ...rule.split(';').filter((part) => /^(INTERVAL|UNTIL)=/.test(part))].join(';')
+}
 export function toggleWeekday(rule: string, day: string) {
   const { days } = repeated(rule)
   const wanted = new Set(days)
@@ -101,6 +109,7 @@ export function withChecklist(fields: Fields, step: string, tags: string): Field
 
 export function cleanFields(fields: Fields): Fields {
   const out = { ...fields }
+  if ('meetingUrl' in out) out.meetingUrl = out.meetingUrl?.trim() || undefined
   if (out.kind !== 'task') {
     out.done = false
     out.abandoned = undefined
@@ -124,7 +133,13 @@ export function asFields(o: Occurrence) {
 }
 export function emptyContent(f: Fields) {
   return (
-    !f.title.trim() && !f.notes.trim() && !f.tags.length && !f.checks.length && !f.priority && !f.color
+    !f.title.trim() &&
+    !f.notes.trim() &&
+    !f.meetingUrl?.trim() &&
+    !f.tags.length &&
+    !f.checks.length &&
+    !f.priority &&
+    !f.color
   )
 }
 export function copyChecks(checks: Check[]): Check[] {
@@ -136,6 +151,7 @@ export function createTemplate(name: string, fields: Fields): Task {
     ...newTask(source.list),
     templateName: name.trim(),
     color: source.color,
+    meetingUrl: source.meetingUrl,
     title: source.title.trim(),
     kind: source.kind,
     priority: source.priority,
@@ -149,6 +165,7 @@ export function applyTemplate(fields: Fields, template: Task): Fields {
     ...fields,
     title: template.title,
     color: template.color || fields.color,
+    meetingUrl: template.meetingUrl,
     notes: template.notes,
     priority: template.priority,
     kind: template.kind,

@@ -1,5 +1,6 @@
 import { AppSelect } from './AppSelect'
 import { listColor } from './colors'
+import { displayTitle } from './meeting'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import {
   ArrowRight,
@@ -60,7 +61,13 @@ export function Arrange({
   actions: a,
   close,
   focusFirst,
-}: Shared & { focusFirst: React.RefObject<boolean> }) {
+  focusPanel,
+  active,
+}: Shared & {
+  focusFirst: React.RefObject<boolean>
+  focusPanel: React.RefObject<boolean>
+  active: boolean
+}) {
   const { t, ru } = useText()
   const day = today()
   const ui = data.settings[0]
@@ -74,9 +81,17 @@ export function Arrange({
   const [selected, setSelected] = useState<Set<string> | null>(null)
   const [folded, setFolded] = useState(new Set<string>())
   const filter = useRef<HTMLInputElement>(null)
+  const closeButton = useRef<HTMLButtonElement>(null)
   const picker = useRef<HTMLButtonElement>(null)
   const list = useRef<HTMLDivElement>(null)
   const lastFocus = useRef('')
+  // On phones this panel covers the toolbar. Move focus only after the
+  // requested panel has mounted, never when loading a saved layout.
+  useLayoutEffect(() => {
+    if (!active || !focusPanel.current) return
+    focusPanel.current = false
+    closeButton.current?.focus({ preventScroll: true })
+  }, [active, focusPanel])
   const lookup = useMemo(() => new Map(data.lists.map((l) => [l.id, l])), [data.lists])
   const { groups, choices, value } = useMemo(
     () => arrangeGroups(data, prefs, q, ru, day),
@@ -133,7 +148,21 @@ export function Arrange({
   })
   const fieldValue = value === undefined ? '*' : 'g:' + value
   return (
-    <section className="task-panel tools-arrange" aria-label={label}>
+    <section
+      className="task-panel tools-arrange"
+      aria-label={label}
+      onKeyDown={(e) => {
+        if (e.key !== 'Tab' || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return
+        const drawer = e.currentTarget.parentElement
+        if (!drawer || getComputedStyle(drawer).position !== 'absolute') return
+        const stops = Array.from(
+          e.currentTarget.querySelectorAll<HTMLElement>('button:enabled,input:enabled,[tabindex="0"]'),
+        ).filter((el) => el.tabIndex >= 0 && el.getClientRects().length)
+        if (e.target !== (e.shiftKey ? stops[0] : stops.at(-1))) return
+        e.preventDefault()
+        ;(e.shiftKey ? stops.at(-1) : stops[0])?.focus()
+      }}
+    >
       <header>
         <h2>{label}</h2>
         <span className="spacer" />
@@ -164,7 +193,7 @@ export function Arrange({
         >
           <ListFilter />
         </IconButton>
-        <IconButton label={t('Close tasks', 'Закрыть задачи')} onClick={close}>
+        <IconButton ref={closeButton} label={t('Close tasks', 'Закрыть задачи')} onClick={close}>
           <X />
         </IconButton>
       </header>
@@ -333,6 +362,7 @@ export function Arrange({
               <span>{rows.length}</span>
             </button>
             {first.map(({ o, depth }) => {
+              const name = displayTitle(o)
               const taskKey = JSON.stringify([token, o.key]),
                 hasChildren = parents.has(o.key)
               const checked = !!selected?.has(o.key)
@@ -362,7 +392,7 @@ export function Arrange({
                   {selected && (
                     <input
                       type="checkbox"
-                      aria-label={t('Select ', 'Выбрать ') + o.title}
+                      aria-label={t('Select ', 'Выбрать ') + name}
                       checked={checked}
                       onChange={() => setSelected(toggle(selected, o.key))}
                     />
@@ -370,6 +400,7 @@ export function Arrange({
                   <div className="tools-arrange-row" data-arrange={taskKey}>
                     <Row
                       item={o}
+                      title={name}
                       list={lookup.get(o.list)}
                       open={() => (selected ? setSelected(toggle(selected, o.key)) : a.open(o))}
                       check={() => a.complete(o)}
@@ -382,7 +413,7 @@ export function Arrange({
                       label={
                         (folded.has(taskKey)
                           ? t('Expand ', 'Развернуть ')
-                          : t('Collapse ', 'Свернуть ')) + o.title
+                          : t('Collapse ', 'Свернуть ')) + name
                       }
                       aria-expanded={!folded.has(taskKey)}
                       onClick={() => setFolded(toggle(folded, taskKey))}
@@ -391,7 +422,7 @@ export function Arrange({
                     </IconButton>
                   )}
                   <IconButton
-                    label={t('Actions for ', 'Действия · ') + o.title}
+                    label={t('Actions for ', 'Действия · ') + name}
                     data-arrange={JSON.stringify([token, 'menu', o.key])}
                     className="tools-more"
                     onClick={(e) => context(e.currentTarget)}

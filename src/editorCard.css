@@ -1,0 +1,412 @@
+/* Docking keeps the same form and tab order. The calendar popover has
+   its close and dock controls in the schedule row, the panel above it. */
+dialog[data-editor-position] {
+  --head-end: 39px;
+  --editor-pad: clamp(11px, 4vw, 19px);
+}
+dialog[data-editor-position='popover']:has(> .dialog-head .editor-position) {
+  --head-end: 70px;
+}
+dialog[data-editor-position='panel'] {
+  --head-end: 10px;
+}
+dialog[data-editor-position] .editor-form .editor-task-head {
+  min-height: 48px;
+  padding-inline: calc(var(--editor-pad) - 5px) calc(var(--head-end) + 32px);
+  gap: 2px;
+}
+dialog[data-editor-position] .editor-form .editor-task-head[data-timed] {
+  padding-right: calc(var(--head-end) + 92px);
+}
+dialog[data-editor-position] .editor-form .dialog-content {
+  padding: 14px var(--editor-pad) 6px;
+  gap: 7px;
+}
+.editor-form .meeting-text {
+  margin-inline: -4px;
+}
+dialog[data-editor-position] .editor-form .dialog-content input.title-input {
+  font-size: 18px;
+  letter-spacing: -0.35px;
+  font-weight: 600;
+}
+dialog[data-editor-position] .editor-form .dialog-content .editor-description,
+.editor-form .meeting-preview:not(.title-input + span) {
+  font-size: 14px;
+  line-height: 1.45;
+  color: color-mix(in srgb, var(--ink) 42%, var(--muted));
+}
+.editor-form .meeting-text + .meeting-text {
+  margin-top: -6px;
+}
+dialog[data-editor-position] .editor-form .dialog-content .editor-description:focus {
+  color: var(--ink);
+}
+.editor-form .meeting-entry {
+  margin: 8px -2px 0;
+}
+.editor-form .editor-properties {
+  margin-top: 1px;
+  border-top: 1px solid var(--line);
+  padding-top: 7px;
+  gap: 2px;
+}
+/* Compact controls share the header without moving the date fields or
+   unmounting custom reminders and repeat choices on schedule expansion. */
+dialog .editor-form .editor-priority,
+dialog .editor-form .editor-quick-actions .editor-option {
+  position: absolute;
+  top: 10px;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  justify-content: center;
+  align-items: center;
+  border-radius: 5px;
+  right: var(--head-end);
+  z-index: 1;
+}
+dialog .editor-form .editor-quick-actions .editor-reminder {
+  right: calc(var(--head-end) + 30px);
+}
+dialog .editor-form .editor-quick-actions .editor-repeat {
+  right: calc(var(--head-end) + 60px);
+}
+.editor-form .editor-priority :is(.choice-label, .choice-arrow),
+.editor-quick-actions .editor-option :is(label, span) > span {
+  display: none;
+}
+.editor-form .editor-quick-actions:not(:has(.editor-weekdays)) {
+  display: contents;
+}
+.editor-form .editor-quick-actions .editor-option > :is(span, label) {
+  display: flex;
+  align-items: center;
+}
+.editor-form .editor-layers {
+  gap: 1px;
+}
+.editor-form .editor-layers > svg {
+  margin-right: 2px;
+}
+.editor-form .editor-layers input + span {
+  width: 24px;
+  height: 26px;
+}
+.editor-form .editor-layers input:checked + span {
+  color: var(--ink);
+  background: var(--hover);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+dialog[data-editor-position] .editor-form .editor-kind {
+  flex: none;
+  order: -1;
+  margin: 0;
+  gap: 0;
+}
+.editor-form .editor-kind .kinds {
+  margin: 0;
+  gap: 0;
+}
+.editor-form .editor-kind .kinds::after {
+  content: none;
+}
+dialog .editor-form .editor-kind .kinds button {
+  padding-inline: 5px;
+}
+.editor-form .editor-kind .kinds button:not(.on) span {
+  display: none;
+}
+.editor-form .editor-more {
+  display: inline-flex;
+  gap: 5px;
+}
+.editor-form .editor-details {
+  border-top: 1px solid var(--line);
+  padding-block: 8px 3px;
+}
+dialog[data-editor-position] .editor-form footer {
+  min-height: 50px;
+  padding: 8px calc(var(--editor-pad) - 6px);
+  gap: 3px;
+}
+dialog[data-editor-position] .editor-form footer :is(.primary, .plain) {
+  min-height: 30px;
+  border-radius: 6px;
+}
+.editor-form .editor-utilities {
+  display: flex;
+  gap: 1px;
+  align-items: center;
+  padding-right: 6px;
+  margin-right: 2px;
+  border-right: 1px solid var(--line);
+}
+dialog .editor-form .check-tools .remove:hover:not(:disabled) {
+  color: var(--danger);
+}
+.editor-form .editor-color-trigger span {
+  width: 11px;
+  height: 11px;
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+dialog .editor-form footer .editor-list-choice {
+  padding-left: 1px;
+  font-size: 12px;
+}
+.editor-form .editor-progress {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--muted);
+  min-height: 29px;
+}
+.editor-form button.editor-progress {
+  justify-self: start;
+  padding-right: 4px;
+  border-radius: 4px;
+}
+.editor-form button.editor-progress:hover {
+  background: var(--hover);
+}
+.editor-form button.editor-progress[aria-expanded='false'] svg {
+  transform: rotate(-90deg);
+}
+.editor-form .editor-progress strong {
+  font-weight: 570;
+  color: var(--ink);
+  font-size: 13px;
+}
+.editor-form :is(.editor-checks, .editor-subtasks) {
+  gap: 0;
+  padding: 0;
+  grid-template-columns: minmax(0, 1fr);
+  border-top: 0;
+}
+.editor-form :is(.editor-checks, .editor-subtasks):has(.editor-progress) {
+  margin-top: 6px;
+}
+.editor-form :is(.editor-check, .editor-subtask) {
+  border-bottom: 1px solid var(--line);
+  min-height: 34px;
+}
+.editor-form .editor-subtask .editor-child {
+  padding-inline: 2px;
+  font-size: 13px;
+}
+.editor-form .editor-subtask > label {
+  justify-items: start;
+  min-width: 20px;
+}
+dialog .editor-form .editor-subtask .editor-child > small,
+dialog .editor-form .editor-subtasks .editor-child-actions .text-button,
+dialog .editor-form .editor-relation .editor-back {
+  color: var(--muted);
+  font-size: 12px;
+}
+dialog .editor-form .editor-subtasks .editor-child-actions .text-button {
+  min-height: 34px;
+  padding-inline: 0 4px;
+  font-size: 13px;
+}
+dialog .editor-form .editor-subtasks .editor-child-actions .text-button:hover,
+dialog .editor-form .editor-relation .editor-back:hover {
+  color: var(--ink);
+}
+.editor-form :is(.editor-checks, .editor-subtasks) input[type='checkbox'] {
+  width: 14px;
+  height: 14px;
+}
+.editor-form .editor-checks .check-input {
+  gap: 0;
+  min-height: 34px;
+}
+.editor-form .editor-checks .check-add {
+  margin-left: -6px;
+}
+.editor-form .check-input input[type='checkbox']:checked + input.check-title:not(:focus) {
+  text-decoration: line-through;
+  color: var(--muted);
+}
+.editor-form .editor-checks input.check-title {
+  font-size: 13px;
+  text-overflow: ellipsis;
+}
+.editor-form .editor-check .check-arrows {
+  display: flex;
+}
+.editor-form .editor-checks .editor-check .check-grip {
+  width: 20px;
+  margin-left: -10px;
+  touch-action: none;
+  cursor: grab;
+}
+.editor-form .editor-check[data-dragging] .check-grip {
+  cursor: grabbing;
+}
+.editor-form .editor-check[data-dragging] {
+  background: var(--soft);
+}
+.editor-form .editor-check[data-drop='before'] {
+  box-shadow: inset 0 2px var(--ink);
+}
+.editor-form .editor-check[data-drop='after'] {
+  box-shadow: inset 0 -2px var(--ink);
+}
+@media (hover: hover) and (pointer: fine) {
+  .editor-check:not(:hover, :focus-within, :has(.check-tools), [data-dragging])
+    :is(.check-grip, .check-actions, .check-arrows) {
+    opacity: 0;
+  }
+}
+.editor-form .check-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 6px;
+  background: var(--soft);
+  border-radius: 6px;
+  margin: 1px 0 6px;
+}
+.editor-form .check-tools :is(.check-to, label, .text-button) {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.editor-form .check-tools .check-to {
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  font-size: 12px;
+}
+dialog .editor-form .check-tools .check-position {
+  width: 45px;
+  border-color: var(--border);
+}
+.editor-form .check-to button {
+  margin-left: auto;
+}
+@container task-form (width < 410px) {
+  dialog .editor-form .editor-properties .editor-kind .kinds button {
+    padding-inline: 4px;
+    gap: 2px;
+  }
+  .editor-form .editor-more svg:last-child {
+    display: none;
+  }
+}
+@container task-form (width < 373px) {
+  dialog[data-editor-position] .editor-form .dialog-content {
+    padding-inline: 12px;
+  }
+  dialog[data-editor-position] .editor-form .editor-task-head[data-timed] {
+    padding-right: calc(var(--head-end) + 32px);
+  }
+  .editor-form .editor-quick-actions:not(:has(.editor-weekdays)) {
+    display: flex;
+  }
+  dialog .editor-form .editor-quick-actions .editor-option {
+    position: relative;
+    inset: auto;
+    width: auto;
+    padding-inline: 5px;
+  }
+  .editor-quick-actions .editor-option :is(label, span) > span {
+    display: inline;
+  }
+  .editor-form .editor-properties {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    justify-items: start;
+  }
+  .editor-form .editor-properties .editor-more {
+    grid-column: 2;
+    justify-self: end;
+  }
+  .editor-form .editor-properties .editor-add-meeting span {
+    display: inline;
+  }
+  dialog .editor-form .editor-properties .editor-kind .kinds button span {
+    display: inline;
+  }
+  .editor-form .editor-properties .editor-kind .kinds button svg,
+  .editor-form .editor-properties .editor-layers > svg {
+    display: none;
+  }
+  dialog .editor-form footer .editor-utilities .icon {
+    width: 24px;
+  }
+  dialog[data-editor-position] .editor-form footer {
+    padding-inline: 5px;
+    gap: 1px;
+  }
+  dialog[data-editor-position] .editor-form footer :is(.primary, .plain) {
+    padding-inline: 6px;
+    font-size: 12px;
+  }
+  .editor-form .editor-checks .check-arrows .icon {
+    width: 24px;
+  }
+}
+
+.editor-form .editor-subtask .subtask-actions {
+  width: 27px;
+  height: 27px;
+  align-self: center;
+  color: var(--muted);
+}
+.editor-form .editor-subtask .subtask-actions[aria-expanded='true'] {
+  color: var(--ink);
+  background: var(--hover);
+}
+:is(.editor-subtask-menu, .editor-task-actions) {
+  position: fixed;
+  margin: 0;
+  inset: auto;
+  color: var(--ink);
+  z-index: 12;
+  width: min(224px, calc(100vw - 16px));
+  max-height: calc(100dvh - 16px);
+  overflow: auto;
+  padding: 4px;
+  background: var(--menu-surface);
+  border: 1px solid var(--menu-border);
+  border-radius: var(--menu-radius);
+  box-shadow: var(--shadow);
+}
+:is(.editor-subtask-menu, .editor-task-actions) > button {
+  width: 100%;
+  min-height: 31px;
+  text-align: left;
+  justify-content: flex-start;
+  background: transparent;
+  font-size: 13px;
+  font-weight: 400;
+  padding: 6px 9px;
+  gap: 10px;
+}
+:is(.editor-subtask-menu, .editor-task-actions) > button:hover,
+:is(.editor-subtask-menu, .editor-task-actions) > button:focus-visible {
+  background: var(--menu-active);
+  outline-offset: -1px;
+}
+:is(.editor-subtask-menu, .editor-task-actions) > button > svg {
+  color: var(--muted);
+}
+:is(.editor-subtask-menu > button:last-child, .editor-task-actions > button.remove) {
+  border-top: 1px solid var(--line);
+  margin-top: 3px;
+  padding-top: 8px;
+  color: var(--danger);
+}
+:is(.editor-subtask-menu > button:last-child, .editor-task-actions > button.remove) > svg {
+  color: inherit;
+}
+
+.editor-task-actions > button:disabled:hover {
+  background: transparent;
+}
+.editor-duration .control-row input {
+  width: 88px;
+}

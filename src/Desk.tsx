@@ -1,4 +1,4 @@
-import { ArrowLeft, Maximize, Minimize, PanelLeft, Redo2, Search, Undo2 } from 'lucide-react'
+import { ArrowLeft, Maximize, Minimize, Redo2, Search, Undo2 } from 'lucide-react'
 import type { Day } from './model'
 import { windowDragRegion } from './windowChrome'
 import { IconButton, useText } from './ui'
@@ -39,13 +39,6 @@ export function Desk({
   return (
     <main className="calendar-desk">
       <header className="desk-bar" data-tauri-drag-region={windowDragRegion}>
-        <IconButton
-          tabIndex={0}
-          label={t('Toggle sidebar', 'Боковая панель')}
-          onClick={actions.toggleSide}
-        >
-          <PanelLeft />
-        </IconButton>
         <h1>{heading}</h1>
         <span className="spacer" />
         {area !== 'focus' && (

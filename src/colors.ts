@@ -13,8 +13,13 @@ export function listColor(list?: List) {
 // enough contrast for both the title and the secondary time on dark swatches.
 export function calendarFill(color: string) {
   const hex = color.toUpperCase()
-  if (hex === '#70A5EC') return '#AECBEB'
-  if (hex === '#FA8587') return '#F7BFC1'
+  // The five calendar swatches match the workspace and day panel. Keep
+  // their source strokes unchanged, including on an overridden task.
+  if (hex === '#70A5EC') return '#87B1FF'
+  if (hex === '#FA8587') return '#ED8DAF'
+  if (hex === '#A9A1EF') return '#B39FF6'
+  if (hex === '#75BE99') return '#82CCB1'
+  if (hex === '#EDB967') return '#F4BA64'
   const rgb = Number.parseInt(hex.slice(1), 16)
   const r = rgb >> 16,
     g = (rgb >> 8) & 255,

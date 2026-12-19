@@ -1,5 +1,5 @@
 import { test, expect, type Page, type Locator } from '@playwright/test'
-import { arrangeTasks, choose } from './choose'
+import { openSidebar, openSources, arrangeTasks, choose } from './choose'
 import { TIME_BLOCKS_ENABLED } from '../src/features'
 const button = (s: Page | Locator, name: string) => s.getByRole('button', { name, exact: true })
 const field = (s: Page | Locator, name: string) => s.getByLabel(name, { exact: true })
@@ -78,7 +78,7 @@ test('Global search supports grouped results, keyboard selection, notes, tags an
   await field(d, 'Note text').fill('Record the details of the map.')
   await button(d, 'Create').click()
   await button(drawer, 'Close tasks').click()
-  const origin = button(p, 'Search')
+  const origin = button(p, 'Search everywhere')
   await origin.focus()
   await p.keyboard.press('Control+f')
   const q = field(d, 'Search tasks')
@@ -151,13 +151,13 @@ test('Context menu follows keyboard navigation, opens a subtask, moves only afte
   await expect(drawer.locator('.row-body')).toHaveCount(1)
   await button(drawer, 'Expand Parent').click()
   await button(drawer, 'Close tasks').click()
-  await button(p, 'Search').click()
+  await button(p, 'Search everywhere').click()
   await field(d, 'Search tasks').fill(copied)
   await p.keyboard.press('Enter')
   await expect(field(d, 'Title')).toHaveValue('Parent')
 })
 
-test('Group tags, choose a date, undo both appointments and require explicit removal confirmation', async ({
+test('Group tags, choose a date, undo both appointments and cancel deletion with Escape', async ({
   page: p,
 }) => {
   const drawer = panel(p),
@@ -184,14 +184,15 @@ test('Group tags, choose a date, undo both appointments and require explicit rem
   await expect(drawer.locator('.row-body')).toHaveCount(2)
   await drawer.getByRole('button', { name: /Edit selected/ }).click()
   await button(d, 'Delete selected').click()
-  await expect(button(d, 'Delete')).toBeDisabled()
+  await expect(button(d, 'Delete')).toBeEnabled()
+  await expect(d.getByRole('checkbox')).toHaveCount(0)
   await p.keyboard.press('Escape')
   await expect(button(d, 'Delete selected')).toBeFocused()
   await button(d, 'Cancel').click()
   await expect(drawer.locator('.row-body')).toHaveCount(2)
   await button(drawer, 'Cancel').click()
   await button(drawer, 'Close tasks').click()
-  await button(p, 'Search').click()
+  await button(p, 'Search everywhere').click()
   await field(d, 'Search tasks').fill('#drawing')
   await d.getByRole('group', { name: 'Tags' }).getByRole('option').click()
   await expect(p.locator('.list-card')).toHaveCount(2)
@@ -223,7 +224,7 @@ test('Group duration and recurrence persist as one edit across a restart', async
 
 test('Narrow Russian panel and context menu fit a compact screen', async ({ page: p }) => {
   await p.setViewportSize({ width: 360, height: 600 })
-  await button(p, 'Toggle sidebar').click()
+  await button(p, 'More options').click()
   await button(p, 'Settings').click()
   await choose(field(dialog(p), 'Language'), 'ru')
   await button(dialog(p), 'Готово').click()
@@ -286,7 +287,7 @@ test('Import from Obsidian previews locally, cancels, adds once, undoes and redo
     countdown: [{ id: 'milestone', title: 'First concert', kind: 'countdown', date: '2030-04-27' }],
   }
   const load = async () => {
-    await button(p, 'Connect a source').click()
+    await openSources(p)
     await d.locator('input[type=file]').setInputFiles({
       name: 'Desk.JSON',
       mimeType: 'application/json',
@@ -384,7 +385,7 @@ test('Drag Arrange tasks to a timed slot and the all-day row, clear a date and u
 if (!TIME_BLOCKS_ENABLED) {
   test('a legacy frame alone cannot add an empty list or an invisible record', async ({ page: p }) => {
     const d = dialog(p)
-    await button(p, 'Connect a source').click()
+    await openSources(p)
     await d.locator('input[type=file]').setInputFiles({
       name: 'frames.json',
       mimeType: 'application/json',
@@ -409,6 +410,7 @@ if (!TIME_BLOCKS_ENABLED) {
     await button(d.locator('footer'), 'Close').click()
     await p.reload()
     await expect(p.locator('.welcome')).toBeVisible()
+    await openSidebar(p)
     await expect(p.locator('.sidebar')).not.toContainText('Imported list')
   })
 }

@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test'
 
 for (const [key, view, count, previous] of [
   ['1', 'day', 1, '2030-04-14'],
-  ['2', 'week', 7, '2030-04-08'],
+  ['2', 'week', 7, '2030-04-14'],
   ['3', 'multi-day', 3, '2030-04-14'],
 ] as const) {
   test(view + ' follows single pixels through short pauses and a reversal', async ({ page }) => {

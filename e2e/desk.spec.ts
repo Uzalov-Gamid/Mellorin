@@ -1,5 +1,5 @@
 import { test, expect, type Locator, type Page } from '@playwright/test'
-import { choose, linkedCalendar } from './choose'
+import { choose, linkedCalendar, openTool } from './choose'
 
 const day = '2030-04-15'
 const start = new Date(day + 'T10:27:00+03:00')
@@ -31,10 +31,7 @@ async function capture(p: Page, title: string) {
   await saved(p)
 }
 async function visit(p: Page, name: string) {
-  if (!(await p.locator('.sidebar').isVisible())) await button(p, 'Toggle sidebar').click()
-  const tools = button(p.locator('.sidebar'), 'Tools')
-  if ((await tools.getAttribute('aria-expanded')) === 'false') await tools.click()
-  await button(p.locator('.sidebar'), name).click()
+  await openTool(p, name)
   await expect(p.locator('.desk-bar h1')).toHaveText(name)
 }
 
@@ -199,13 +196,13 @@ test('sleep and nutrition stay on the selected day and remain usable in a small 
 }) => {
   await p.setViewportSize({ width: 360, height: 640 })
   await load(p)
-  await button(p, 'Toggle sidebar').click()
+  await button(p, 'More options').click()
   await button(p, 'Settings').click()
   const d = sheet(p)
   await choose(field(d, 'Language'), 'ru')
   await button(d, 'Готово').click()
-  await button(p, 'Боковая панель').click()
-  await button(p, 'План дня').click()
+  await button(p, 'Ещё').click()
+  await button(p, 'Открыть план дня').click()
   await button(p, 'Записать сон').click()
   await field(d, 'Отбой').fill('23:30')
   await field(d, 'Подъём').fill('07:15')
@@ -480,7 +477,7 @@ for (const redo of [false, true])
       await p.keyboard.press(redo ? 'Control+Shift+z' : 'Control+z')
       await saved(p)
       await p.reload()
-      await button(p, 'Search').click()
+      await button(p, 'Search everywhere').click()
       await field(sheet(p), 'Search tasks').fill('Second window entry')
       await expect(sheet(p).locator('.row-body')).toContainText('Second window entry')
     },

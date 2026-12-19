@@ -1,3 +1,4 @@
+import { openSidebar, openSources } from './choose'
 import { test, expect, type Locator, type Page } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
 import type { Snapshot, Task } from '../src/model'
@@ -16,7 +17,8 @@ async function ready(p: Page) {
   await expect(p.getByRole('alert')).toHaveCount(0)
 }
 async function snapshot(p: Page) {
-  await button(sidebar(p), 'Connect a source').click()
+  if (await sidebar(p).isVisible()) await button(sidebar(p), 'Connect a source').click()
+  else await openSources(p)
   const file = p.waitForEvent('download')
   await button(dialog(p), 'Full backup (.json)').click()
   return JSON.parse(await readFile(await (await file).path(), 'utf8')) as {
@@ -319,9 +321,13 @@ test('sidebar resizing clamps, cancels and persists with desktop keyboard or mou
   await p.reload()
   await expect(side).toHaveCSS('width', '280px')
   await grip.dblclick()
-  await expect(side).toHaveCSS('width', '328px')
+  // Automatic width leaves space for the schedule in Lists.
+  await expect(side).toHaveCSS('width', '216px')
+  await expect(grip).toHaveAttribute('aria-valuenow', '216')
+  await button(side, 'Calendar').click()
+  await expect(side).toHaveCount(0)
   await p.setViewportSize({ width: 830, height: 760 })
-  await button(p, 'Toggle sidebar').click()
+  await openSidebar(p)
   await expect(side).toHaveCSS('width', '260px')
   await expect(grip).toBeHidden()
 })

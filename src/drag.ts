@@ -13,6 +13,7 @@ import {
 } from './model'
 import { representative } from './lists'
 import { overlaps, quarter } from './layout'
+import { displayTitle } from './meeting'
 
 // Let a deliberate first pull reach the next grid line even at a large
 // zoom. Returning to the original edge preserves an off-grid minute.
@@ -48,7 +49,7 @@ export function ghostOf(edit: Edit, get: MarkOf): Ribbon | null {
     date: o.date,
     start: o.start ?? 0,
     end: (o.start ?? 0) + o.duration,
-    title: o.title,
+    title: displayTitle(o),
     key: o.key,
     mark: get(o.list),
     allDay: o.start === null,
@@ -69,7 +70,7 @@ export function previewSelection(
         date: sumDays(o.date, o.start === null ? delta.days : Math.floor(raw / 1440)),
         start,
         end: start + o.duration,
-        title: o.title,
+        title: displayTitle(o),
         key: o.key,
         mark: get(o.list),
         allDay: o.start === null,

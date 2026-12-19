@@ -1,4 +1,4 @@
-// Run the actual desktop WebView twice in a disposable build. Keep all test
+// Run the actual desktop WebView three times in a disposable build. Keep all test
 // code out of the shipping app and leave the developer's two profiles alone.
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
@@ -34,8 +34,44 @@ for (const name of ['Cargo.toml', 'Cargo.lock', 'build.rs', 'capabilities', 'ico
 // A separate executable name lets Cargo reuse its dependency cache without
 // replacing the default debug executable next to it.
 cpSync(join(app, 'src/main.rs'), join(app, 'src/bin/mellorin-check.rs'))
+// Only the fixture can resize its window to test narrow and docked editors.
+const capability = join(app, 'capabilities/default.json')
+const checks = JSON.parse(readFileSync(capability, 'utf8'))
+checks.permissions.push(
+  'core:window:allow-set-size',
+  'core:window:allow-set-min-size',
+  'core:window:allow-set-max-size',
+)
+writeFileSync(capability, JSON.stringify(checks))
+// WKWebView console errors do not reach the invoking terminal. Only the
+// temporary crate listens for page failures so the test reports its failing
+// step, rather than hanging until the overall launch timeout.
+const library = join(app, 'src/lib.rs')
+const rust = readFileSync(library, 'utf8')
+const setup = '.setup(|app| {'
+assert(rust.includes(setup))
+writeFileSync(
+  library,
+  rust.replace(
+    setup,
+    setup +
+      `
+            use tauri::Listener;
+            app.listen("desktop-check-step", |event| {
+                eprintln!("Desktop check: {}", event.payload());
+            });
+            app.listen("desktop-check-failure", |event| {
+                eprintln!("Desktop check failed: {}", event.payload());
+                std::process::exit(1);
+            });
+  `,
+  ),
+)
 const config = JSON.parse(readFileSync('src-tauri/tauri.conf.json', 'utf8'))
 config.identifier = id
+// A test window may be behind other applications while running the native
+// check. Keep animation frames and timer-based assertions active in this fixture.
+config.app.windows[0].backgroundThrottling = 'disabled'
 config.productName = 'Mellorin Check'
 config.plugins['deep-link'].desktop.schemes = ['mellorin-check']
 writeFileSync(join(app, 'tauri.conf.json'), JSON.stringify(config))
@@ -73,21 +109,34 @@ execFileSync(
 )
 const executable = join(target, 'debug', host === 'win32' ? 'mellorin-check.exe' : 'mellorin-check')
 let previous
-for (const expected of ['Created in Mellorin', 'Reopened in Mellorin']) {
+for (const expected of ['Created in Mellorin', 'Reopened in Mellorin', 'Linked in Mellorin']) {
   const start = performance.now()
-  execFileSync(executable, [], { stdio: 'inherit', timeout: 50000, cwd: root })
+  execFileSync(executable, [], { stdio: 'inherit', timeout: 90000, cwd: root })
   const db = new DatabaseSync(file, { readOnly: true })
   try {
     assert.equal(db.prepare('PRAGMA integrity_check').get().integrity_check, 'ok')
     const tasks = db.prepare("SELECT id, data FROM calendar WHERE bucket = 'tasks'").all()
-    assert.equal(tasks.length, 1)
-    const { id, data } = tasks[0]
+    assert.equal(tasks.length, 2)
+    const { id, data } = tasks.find((row) => JSON.parse(row.data).date)
     const task = JSON.parse(data)
+    const child = JSON.parse(tasks.find((row) => row.id !== id).data)
+    assert.equal(child.parent, expected === 'Reopened in Mellorin' ? undefined : id)
+    assert.equal(child.title, 'Select cover')
+    assert.equal(child.list, task.list)
+    assert.equal(child.layer, 3)
+    assert.equal(child.notes, 'Choose a cover for the printed copy')
+    assert.equal(child.meetingUrl, undefined)
+    assert.equal(task.meetingUrl, 'https://calls.example.org/room/design')
+    assert.equal(child.date, null)
     assert.equal(task.title, expected)
+    assert.equal(task.layer, previous ? 3 : 2)
+    assert.equal(task.priority, previous ? 1 : 3)
+    assert.equal(task.notes, previous ? '' : 'First line\nSecond line\nThird line')
     assert.equal(task.start, null)
     assert.ok(task.date && task.list)
-    if (previous) assert.deepEqual({ id, date: task.date, list: task.list }, previous)
-    previous = { id, date: task.date, list: task.list }
+    const identity = { id, date: task.date, list: task.list, child: child.id }
+    if (previous) assert.deepEqual(identity, previous)
+    previous = identity
     console.log(
       expected,
       '· launch, edit, exit and database verification',

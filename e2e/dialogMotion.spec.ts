@@ -12,7 +12,9 @@ async function openEvent(page: Page) {
   return page.getByRole('dialog', { name: 'Edit event' })
 }
 
-test('the event editor accepts typing during its opening animation', async ({ page }) => {
+test('opening an event protects the title until explicitly focused, even during animation', async ({
+  page,
+}) => {
   // Hold a real frame before Playwright's click returns, even on a busy runner.
   await page.evaluate(() => {
     document.addEventListener('animationstart', (event) => {
@@ -36,8 +38,12 @@ test('the event editor accepts typing during its opening animation', async ({ pa
   expect(await opacity()).toBeGreaterThan(0)
   expect(await opacity()).toBeLessThan(1)
   const title = dialog.getByLabel('Title', { exact: true })
+  await expect(title).not.toBeFocused()
+  await page.keyboard.press('Backspace')
+  await expect(title).toHaveValue('Design review')
+  await page.keyboard.press('Tab')
   await expect(title).toBeFocused()
-  await page.keyboard.insertText('New title')
+  await title.fill('New title')
   await expect(title).toHaveValue('New title')
   expect(await opacity()).toBeLessThan(1)
   await dialog.evaluate((el) =>
@@ -54,7 +60,10 @@ for (const source of ['system', 'app']) {
     if (source === 'system') {
       await page.emulateMedia({ reducedMotion: 'reduce' })
     } else {
-      await page.locator('.sidebar').getByRole('button', { name: 'Settings', exact: true }).click()
+      await page
+        .locator('.workspace-rail')
+        .getByRole('button', { name: 'Application preferences', exact: true })
+        .click()
       const settings = page.getByRole('dialog')
       await settings.getByRole('button', { name: 'Calendar', exact: true }).click()
       await settings.getByRole('switch', { name: 'Reduce motion', exact: true }).check()
@@ -64,6 +73,6 @@ for (const source of ['system', 'app']) {
     const dialog = await openEvent(page)
     await expect(dialog).toHaveCSS('animation-name', 'none')
     await expect(dialog).toHaveCSS('opacity', '1')
-    await expect(dialog.getByLabel('Title', { exact: true })).toBeFocused()
+    await expect(dialog.getByLabel('Title', { exact: true })).not.toBeFocused()
   })
 }

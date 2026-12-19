@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { choose, linkedCalendar } from './choose'
+import { choose, linkedCalendar, openSidebar } from './choose'
 
 const button = (root: Page | Locator, name: string) => root.getByRole('button', { name, exact: true })
 const side = (page: Page) => page.locator('.sidebar')
@@ -20,7 +20,7 @@ async function done(page: Page) {
 test.beforeEach(async ({ page }) => {
   await page.clock.setFixedTime(new Date('2030-04-15T10:27:00+03:00'))
   await page.goto('/')
-  await expect(side(page)).toBeVisible()
+  await expect(page.locator('.workspace-rail')).toBeVisible()
 })
 
 test('sidebar choices hide shortcuts without changing calendar visibility or task ownership', async ({
@@ -35,6 +35,7 @@ test('sidebar choices hide shortcuts without changing calendar visibility or tas
   await button(d, 'Create').click()
   const card = page.locator('.event-body').filter({ hasText: 'Morning review' })
   await expect(card).toBeVisible()
+  await openSidebar(page)
   await button(pane, 'Hide from calendar · Study').click()
   await settings(page)
   const query = d.getByRole('searchbox')
@@ -46,16 +47,20 @@ test('sidebar choices hide shortcuts without changing calendar visibility or tas
   await toggle(page, 'Mini calendar').uncheck()
   await toggle(page, 'Completed').uncheck()
   await done(page)
+  await button(rail(page), 'Open calendar workspace').click()
+  await expect(page.locator('.sr[aria-live]')).toBeEmpty()
   await page.reload()
   await expect(card).toBeVisible()
+  await card.click()
+  await expect(d.getByLabel('List', { exact: true })).toHaveAttribute('value', 'work')
+  await button(d, 'Cancel').click()
+  await button(rail(page), 'Open lists').click()
+  await expect(pane).toBeVisible()
   await expect(button(pane, 'Work')).toHaveCount(0)
   await expect(button(pane, 'All tasks')).toHaveCount(0)
   await expect(button(rail(page), 'Open all tasks')).toHaveCount(0)
   await expect(pane.locator('.mini-calendar,.list-count')).toHaveCount(0)
   await expect(button(pane, 'Show in calendar · Study')).toBeAttached()
-  await card.click()
-  await expect(d.getByLabel('List', { exact: true })).toHaveAttribute('value', 'work')
-  await button(d, 'Cancel').click()
   await button(pane, 'Inbox').click()
   await expect(button(pane, 'Today')).toBeVisible()
   await expect(button(pane, 'Completed')).toHaveCount(0)
@@ -73,13 +78,15 @@ test('sidebar choices hide shortcuts without changing calendar visibility or tas
 test('linked windows share hidden shortcuts while the current workspace stays open', async ({
   page,
 }) => {
+  const second = await linkedCalendar(page)
+  await openSidebar(page)
   const tools = button(side(page), 'Tools')
   await expect(tools).toHaveAttribute('aria-expanded', 'false')
   await tools.press('Enter')
   await expect(button(side(page), 'Day planner')).toBeVisible()
-  const second = await linkedCalendar(page)
   await button(side(page), 'Work').click()
   await expect(page.locator('.list-workspace h1')).toHaveText('Work')
+  await openSidebar(second)
   await settings(second)
   for (const name of [
     'Day planner',
@@ -99,7 +106,7 @@ test('linked windows share hidden shortcuts while the current workspace stays op
   await expect(button(rail(page), 'Open day planner')).toHaveCount(0)
   await expect(button(rail(page), 'Search everywhere')).toHaveCount(0)
   await expect(button(side(page), 'Settings')).toBeVisible()
-  await button(rail(page), 'Toggle sidebar').click()
+  await button(page, 'Toggle sidebar').click()
   await expect(side(page)).toHaveCount(0)
   await expect(button(rail(page), 'Manage data sources')).toHaveCount(0)
   await button(rail(page), 'Application preferences').press('Enter')
@@ -108,4 +115,41 @@ test('linked windows share hidden shortcuts while the current workspace stays op
   await done(page)
   await expect(button(rail(second), 'Open day planner')).toBeVisible()
   await second.close()
+})
+
+test('sidebar menu works on the divider and in Russian settings without pixel presets', async ({
+  page,
+}) => {
+  await openSidebar(page)
+  const grip = page.getByRole('separator', { name: 'Sidebar width' })
+  await grip.press('Home')
+  await grip.press('Shift+F10')
+  const menu = page.getByRole('menu', { name: 'Sidebar' })
+  await expect(menu.getByRole('menuitem', { name: 'Narrower' })).toBeDisabled()
+  await expect(menu.getByRole('menuitem', { name: 'Wider' })).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(grip).toHaveAttribute('aria-valuenow', '186')
+  await grip.click({ button: 'right' })
+  await expect(menu).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(grip).toBeFocused()
+  await button(side(page), 'Settings').click()
+  const d = dialog(page)
+  await choose(d.getByLabel('Language', { exact: true }), 'ru')
+  const resize = button(d, 'Ширина боковой панели')
+  await expect(resize).toHaveAttribute('aria-description', 'Вручную')
+  await resize.press('Enter')
+  await expect(d.getByRole('menu')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(resize).toBeFocused()
+  await resize.click()
+  await expect(d.getByRole('menu')).not.toContainText('пикс')
+  await d.getByRole('menuitem', { name: 'Сбросить размер' }).click()
+  await expect(resize).toBeFocused()
+  await expect(resize).toHaveAttribute('aria-description', 'Автоматически')
+  await button(d, 'Готово').click()
+  await expect(page.getByRole('separator', { name: 'Ширина боковой панели' })).toHaveAttribute(
+    'aria-valuenow',
+    '216',
+  )
 })

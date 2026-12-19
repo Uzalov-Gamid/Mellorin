@@ -1,5 +1,5 @@
 import { test, expect, type Page, type Locator } from '@playwright/test'
-import { openChoices } from './choose'
+import { openSidebar, openChoices } from './choose'
 
 const combo = (host: Page | Locator, name: string) => host.getByRole('combobox', { name, exact: true })
 const button = (host: Page | Locator, name: string) => host.getByRole('button', { name, exact: true })
@@ -45,6 +45,8 @@ test('list menu separates the selected item from keyboard focus and Escape leave
   await field.press('Enter')
   await field.press('Tab')
   await expect(field).toHaveAttribute('aria-expanded', 'false')
+  await expect(button(d, 'More actions')).toBeFocused()
+  await page.keyboard.press('Tab')
   await expect(button(d, 'Cancel')).toBeFocused()
   await openChoices(field)
   await d.getByLabel('Title', { exact: true }).click()
@@ -94,6 +96,7 @@ test('long menus stay reachable inside a small editor and typeahead skips emoji 
 test('folder suggestions filter, allow free text and close independently of the editor', async ({
   page,
 }) => {
+  await openSidebar(page)
   await button(page, 'Add list').click()
   const d = page.getByRole('dialog')
   await d.getByLabel('Name', { exact: true }).fill('Design')

@@ -1,3 +1,4 @@
+import { openSources } from './choose'
 import { test, expect, type Locator, type Page } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
 import type { Snapshot } from '../src/model'
@@ -7,7 +8,7 @@ async function records(p: Page, count: number, scheduled = 0, review = 0) {
   await p.clock.setFixedTime(new Date('2030-04-15T10:27:00+03:00'))
   await p.goto('/')
   const d = p.getByRole('dialog')
-  await button(p, 'Connect a source').click()
+  await openSources(p)
   const file = p.waitForEvent('download')
   await button(d, 'Full backup (.json)').click()
   const snapshot = JSON.parse(await readFile(await (await file).path(), 'utf8')) as {

@@ -27,6 +27,8 @@ import {
   deviceToZone,
 } from './model'
 import { native } from './storage'
+import { meetingLink, meetingLinks } from './meeting'
+import { validMeetingUrl } from './customMeeting'
 
 const key = z
   .string()
@@ -35,6 +37,7 @@ const key = z
   .refine((k) => !['__proto__', 'constructor', 'prototype'].includes(k) && !/[\r\n\u0000]/.test(k))
 const date = z.string().refine(validDay)
 const color = z.string().regex(/^#[0-9a-fA-F]{6}$/)
+const meetingUrl = z.string().refine(validMeetingUrl)
 const time = z.number().int().min(0).max(1439)
 const layer = z.union([z.literal(1), z.literal(2), z.literal(3)])
 const view = z.object({
@@ -45,6 +48,7 @@ const view = z.object({
   width: z.number().min(160).max(600).optional(),
   folded: z.array(z.string()).optional(),
   timelineStart: date.optional(),
+  timelineDays: z.union([z.literal(7), z.literal(14)]).optional(),
   timelineLeft: z.number().min(0).optional(),
   input: z.boolean().optional(),
   details: z.boolean().optional(),
@@ -65,6 +69,7 @@ const fields = z.object({
   done: z.boolean(),
   priority: z.number().int().min(0).max(3),
   notes: z.string().max(100000),
+  meetingUrl: meetingUrl.optional(),
   kind: z.enum(['task', 'event', 'note']),
   checks: z.array(z.object({ id: key, title: z.string(), done: z.boolean() })).max(500),
   tags: z.array(z.string()).max(250),
@@ -92,6 +97,7 @@ const taskSchema = fields.extend({
         parent: key.or(z.literal('')).optional(),
         section: key.or(z.literal('')).optional(),
         color: color.or(z.literal('')).optional(),
+        meetingUrl: meetingUrl.or(z.literal('')).optional(),
       })
       .nullable(),
   ),
@@ -188,6 +194,8 @@ const schema = z.object({
           swipeNavigation: z.boolean().optional(),
           reduceMotion: z.boolean().optional(),
           dimCompleted: z.boolean().optional(),
+          theme: z.enum(['dark', 'light']).optional(),
+          softCards: z.boolean().optional(),
           mode: z.enum(['day', 'multi', 'month', 'week']),
           count: z.number().int().min(1).max(14),
           compactAllDay: z.boolean().optional(),
@@ -210,6 +218,7 @@ const schema = z.object({
           ]),
           onscreen: z.boolean(),
           sidebar: z.boolean(),
+          listSidebar: z.boolean().optional(),
           drawer: z.boolean(),
           showDone: z.boolean(),
           arrange: z
@@ -229,6 +238,7 @@ const schema = z.object({
             .object({
               day: date,
               recorded: date,
+              rollingWeek: z.boolean().optional(),
               scroll: z.number().min(0),
               left: z.number().min(0),
               selected: z.string().max(640).optional(),
@@ -355,10 +365,50 @@ function localRule(rule: string, zone: string | undefined, minute: number | null
     return 'UNTIL=' + day.replaceAll('-', '')
   })
 }
-function metadata(c: Component, t: Task) {
-  t.notes = [val(c, 'location'), val(c, 'description')].filter(Boolean).join('\n').slice(0, 100000)
+const meetingProperty = 'x-mellorin-meeting-url'
+const invitationProperties = ['conference', 'x-telemost-conference', 'url']
+function invitationNotes(c: Component, task: Task, base?: Task) {
+  const description = val(c, 'description')
+  const location = val(c, 'location')
+  const manual = task.meetingUrl ?? base?.meetingUrl
+  const room = meetingLink(location.trim())
+  let notes =
+    (manual && location.trim() === manual) || (room && meetingLinks(description).has(room.url))
+      ? description
+      : [location, description].filter(Boolean).join('\n')
+  notes = notes.slice(0, 100000)
+  if (task.kind === 'note' || !invitationProperties.some((name) => c.hasProperty(name))) return notes
+  const explicitRoom = manual && meetingLink(manual)?.url
+  const extra = new Set<string>()
+  for (const prop of invitationProperties.flatMap((name) => c.getAllProperties(name))) {
+    const link = meetingLink(String(prop.getFirstValue() ?? '').trim())
+    if (link && link.url !== explicitRoom) extra.add(link.url)
+  }
+  if (!extra.size) return notes
+  // An override can change just the room. Keep inherited prose, replacing
+  // only standalone meeting links, never editing an inline description.
+  if (base && !c.hasProperty('description') && !c.hasProperty('location'))
+    notes = base.notes
+      .split('\n')
+      .filter((s) => !meetingLink(s.trim()))
+      .join('\n')
+  const present = meetingLinks(task.title + '\n' + notes)
+  for (const url of extra) {
+    const suffix = (notes ? '\n' : '') + url
+    if (!present.has(url) && notes.length + suffix.length <= 100000) notes += suffix
+  }
+  return notes
+}
+function metadata(c: Component, t: Task, base?: Task) {
   const kind = val(c, 'x-mellorin-kind').toLowerCase()
   if (kind === 'task' || kind === 'note' || kind === 'event') t.kind = kind
+  // An ordinary URL is often a homepage. Only the dedicated field can
+  // designate a room at a provider not recognized by meetingLink.
+  if (c.hasProperty(meetingProperty)) {
+    const url = val(c, meetingProperty)
+    if ((base && url === '') || validMeetingUrl(url)) t.meetingUrl = url
+  }
+  t.notes = invitationNotes(c, t, base)
   const tint = val(c, 'x-mellorin-color')
   if (/^#[0-9A-Fa-f]{6}$/.test(tint)) t.color = tint
   const state = val(c, 'x-mellorin-status').toUpperCase() || val(c, 'status').toUpperCase()
@@ -415,7 +465,7 @@ function event(c: Component, uid: string, base?: { task: Task; day: Day }) {
   )
   t.uid = uid
   if (start?.zone) t.timeZone = start.zone
-  metadata(c, t)
+  metadata(c, t, base?.task)
   const end = c.getFirstProperty('dtend') || (from && due)
   const dur = c.getFirstPropertyValue('duration')
   const length =
@@ -475,9 +525,13 @@ function exception(c: Component, t: Task) {
   }
   const own = c.hasProperty('x-mellorin-kind')
   if (next.title !== t.title) patch.title = next.title
+  if (next.meetingUrl !== undefined) patch.meetingUrl = next.meetingUrl
   if (own && next.color !== t.color) patch.color = next.color || ''
   if (next.duration !== t.duration) patch.duration = next.duration
-  if (next.notes !== t.notes && (own || c.hasProperty('description') || c.hasProperty('location')))
+  if (
+    next.notes !== t.notes &&
+    (next.notes || own || c.hasProperty('description') || c.hasProperty('location'))
+  )
     patch.notes = next.notes
   if (own && next.kind !== t.kind) patch.kind = next.kind
   if (own || c.hasProperty('status')) {
@@ -741,6 +795,10 @@ export function exportIcs(s: Snapshot) {
       'X-MELLORIN-KIND:' + row.kind.toUpperCase(),
     )
     if (row.color) lines.push('X-MELLORIN-COLOR:' + row.color)
+    // An absent property on a recurrence inherits the series. VALUE=TEXT
+    // lets the iCalendar parser unescape punctuation in this extension.
+    const room = part ? part.fields.meetingUrl : t.meetingUrl
+    if (room !== undefined) lines.push(meetingProperty.toUpperCase() + ';VALUE=TEXT:' + clean(room))
     if (row.notes) lines.push('DESCRIPTION:' + clean(row.notes))
     if (row.tags.length) lines.push('CATEGORIES:' + row.tags.map(clean).join(','))
     if (row.priority) lines.push('PRIORITY:' + [0, 9, 5, 1][row.priority])

@@ -3,16 +3,14 @@ import { expect, test, type Locator } from '@playwright/test'
 
 const button = (parent: Locator, name: string) => parent.getByRole('button', { name, exact: true })
 
-test('calendar uses a round Today control on the right and keeps creation on N', async ({
-  page,
-}, info) => {
+test('calendar keeps Today by the arrows and supports creation on N', async ({ page }, info) => {
   await page.clock.setFixedTime(new Date('2030-04-15T10:27:00+03:00'))
   await page.goto('/')
   await page.getByRole('button', { name: 'Try an example week' }).click()
   const bar = page.locator('.calendar-main > .toolbar')
   const today = button(bar, 'Today')
-  await expect(today.locator('svg circle')).toHaveCount(1)
-  await expect(today).toHaveText('')
+  await expect(today.locator('i[aria-hidden]')).toHaveCount(1)
+  await expect(today).toHaveText('Today')
   await expect(today).toHaveAttribute('aria-keyshortcuts', 'T')
   await expect(button(bar, 'Undo')).toHaveCount(0)
   await expect(button(bar, 'Redo')).toHaveCount(0)
@@ -28,12 +26,32 @@ test('calendar uses a round Today control on the right and keeps creation on N',
     expect(await bar.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
     const nav = await bar.locator('.date-nav').boundingBox()
     const frame = await bar.boundingBox()
-    expect(nav!.x).toBeGreaterThan(frame!.x + frame!.width * 0.4)
+    const next = await button(bar, 'Next period').boundingBox()
+    expect((await today.boundingBox())!.x).toBeGreaterThan(next!.x)
+    expect(nav!.x + nav!.width).toBeLessThanOrEqual(frame!.x + frame!.width)
     if ([1380, 320].includes(width))
       await bar.screenshot({ path: info.outputPath('bar-' + width + '.png') })
   }
   await page.keyboard.press('n')
   await expect(page.getByRole('dialog').getByLabel('Title', { exact: true })).toBeFocused()
+})
+
+test('search stays reachable once across compact and full toolbar widths', async ({ page }) => {
+  await page.goto('/')
+  const bar = page.locator('.calendar-main > .toolbar')
+  const more = button(bar, 'More options')
+  for (const width of [390, 550, 551, 680, 740, 741, 1024]) {
+    await page.setViewportSize({ width, height: 760 })
+    await expect(button(bar, 'Search')).toHaveCount(0)
+    await more.click()
+    const search = button(bar.locator('.more-control .options'), 'Search')
+    await expect(search).toHaveCount(1)
+    await search.click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog.getByLabel('Search tasks', { exact: true })).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(dialog).toHaveCount(0)
+  }
 })
 
 test('More has no duplicated settings or legacy window commands, settings stay reachable', async ({
@@ -59,7 +77,7 @@ test('More has no duplicated settings or legacy window commands, settings stay r
     else {
       await page.keyboard.press('Escape')
       await expect(more).toBeFocused()
-      await button(page.locator('.sidebar'), 'Settings').click()
+      await button(page.locator('.workspace-rail'), 'Application preferences').click()
     }
     const dialog = page.getByRole('dialog')
     await expect(dialog).toContainText('Time zone')

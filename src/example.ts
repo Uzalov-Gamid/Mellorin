@@ -68,6 +68,7 @@ export function example(anchor: Day, ru: boolean): Snapshot {
   const [week, design, brief, standup, slides, demo, draft, ideas] = s.tasks.filter(
     (v) => v.list === work.id,
   )
+  standup.meetingUrl = 'https://my.mts-link.ru/j/MellorinExample/00000000000'
   for (const entry of [design, standup, demo]) entry.section = 'sync'
   for (const entry of [brief, slides, draft]) entry.section = 'prep'
   week.rank = 2
@@ -76,10 +77,9 @@ export function example(anchor: Day, ru: boolean): Snapshot {
     'Подобрать примеры с понятным первым экраном.',
   )
   ideas.tags = [c('ideas', 'идеи')]
-  design.notes = c(
-    'Compare the two layouts on a small screen.',
-    'Сравнить два варианта на небольшом экране.',
-  )
+  design.notes =
+    c('Compare the two layouts on a small screen.', 'Сравнить два варианта на небольшом экране.') +
+    '\nhttps://meet.google.com/aaa-aaaa-aaa'
   brief.notes = c(
     'Who will use the project and which problem does it solve?',
     'Кто будет пользоваться проектом и какую задачу он решает?',

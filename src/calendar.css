@@ -254,7 +254,7 @@
     var(--hour-half) 50%,
     transparent 50%,
     transparent calc(100% - 1px),
-    var(--line) calc(100% - 1px)
+    var(--hour-rule) calc(100% - 1px)
   );
   background-size: 100% var(--hour);
 }
@@ -262,12 +262,12 @@
   background-image: linear-gradient(
     to bottom,
     transparent calc(100% - 1px),
-    var(--line) calc(100% - 1px)
+    var(--hour-rule) calc(100% - 1px)
   );
 }
 .grid-wrap[data-step='15'] .day-cell {
   background-image:
-    linear-gradient(to bottom, transparent calc(100% - 1px), var(--line) calc(100% - 1px)),
+    linear-gradient(to bottom, transparent calc(100% - 1px), var(--hour-rule) calc(100% - 1px)),
     linear-gradient(to bottom, transparent calc(100% - 1px), var(--hour-half) calc(100% - 1px));
   background-size:
     100% var(--hour),
@@ -659,9 +659,6 @@
   }
 }
 @media (max-width: 740px) {
-  .toolbar .search-top {
-    display: none;
-  }
   .toolbar {
     flex-wrap: wrap;
     min-height: 92px;
@@ -692,10 +689,6 @@
   }
   .toolbar > .popup-root:first-of-type {
     order: 5;
-  }
-  .toolbar > .extras + .search-top + .popup-root {
-    order: 6;
-    margin-left: auto;
   }
   .toolbar .view-button {
     min-height: 31px;

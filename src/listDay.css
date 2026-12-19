@@ -1,0 +1,306 @@
+/* Keep the grid mounted while a task temporarily takes its place. The
+   surrounding list has its own responsive layout and keeps its scroll. */
+.active-lists {
+  container: list-space / inline-size;
+}
+.day-dock {
+  display: none;
+}
+@container list-space (min-width: 846px) {
+  .list-workspace {
+    --rail: 48px;
+    --agenda: clamp(294px, 28cqw, 328px);
+    padding-right: var(--rail);
+  }
+  .list-workspace:has(.day-dock[data-open='true']) {
+    padding-right: calc(var(--rail) + var(--agenda));
+  }
+  .list-workspace .ws-toolbar {
+    margin-right: calc(-1 * var(--rail));
+    height: 56px;
+  }
+  .list-workspace:has(.day-dock[data-open='true']) .ws-toolbar {
+    margin-right: calc(-1 * (var(--rail) + var(--agenda)));
+  }
+  .day-dock {
+    display: flex;
+    position: absolute;
+    inset: 56px 0 0 auto;
+    border-left: 1px solid var(--line);
+    background: var(--paper);
+  }
+  .day-switches {
+    order: 2;
+    width: var(--rail);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding-top: 9px;
+    gap: 10px;
+  }
+  .day-switches .icon {
+    width: 34px;
+    height: 34px;
+  }
+  .day-switches .icon[aria-expanded='true'],
+  .day-dock .keep-day[aria-pressed='true'] {
+    color: var(--ink);
+    background: var(--rail-selected);
+  }
+}
+#list-day {
+  --gutter: 54px;
+  width: var(--agenda);
+  display: flex;
+  flex-direction: column;
+  border-right: 1px solid var(--line);
+}
+#list-day > header {
+  display: flex;
+  align-items: center;
+  padding-inline: 12px 6px;
+  height: 48px;
+  flex: none;
+  border-bottom: 1px solid var(--line);
+}
+#list-day .day-caption {
+  font-weight: 600;
+  padding: 4px;
+  display: block;
+  text-align: left;
+  flex: 1;
+}
+#list-day .day-caption:hover {
+  background: var(--hover);
+}
+#list-day small {
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.keep-day {
+  display: none;
+}
+@media (min-width: 1500px) {
+  #list-day .keep-day {
+    display: inline-flex;
+  }
+}
+/* At narrow widths the editor always takes priority. */
+.app-shell:has(> dialog[data-editor-position='panel'][open])
+  .list-workspace:has(.day-dock[data-pinned='false']) {
+  padding-right: 0;
+}
+.app-shell:has(> dialog[data-editor-position='panel'][open]) .day-dock[data-pinned='false'] {
+  display: none;
+}
+.app-shell:has(> dialog[data-editor-position='panel'][open])
+  .list-workspace:has(.day-dock[data-pinned='false'])
+  .ws-toolbar {
+  margin-right: 0;
+}
+.day-all {
+  max-height: 23%;
+  display: grid;
+  grid-template-columns: var(--gutter) minmax(0, 1fr);
+  overflow: auto;
+  flex: none;
+  padding: 6px 4px 5px 0;
+  border-bottom: 1px solid var(--line);
+}
+.day-all > small {
+  align-self: center;
+  color: var(--quiet);
+  text-align: center;
+}
+.day-all .day-entry {
+  height: 25px;
+  margin-bottom: 2px;
+}
+.day-scroll {
+  overflow: auto;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+}
+.day-hours {
+  position: relative;
+  margin: 9px 0 26px;
+}
+.day-hour {
+  display: flex;
+  height: var(--hour);
+}
+.day-hour small,
+.day-now small {
+  text-align: center;
+  width: var(--gutter);
+  color: var(--time-label);
+  transform: translateY(-8px);
+}
+.day-hour > button {
+  flex: 1;
+  border-top: 1px solid var(--line);
+  border-left: 1px solid var(--line);
+  border-radius: 0;
+  justify-content: end;
+  padding-right: 10px;
+}
+.day-hour > button svg {
+  opacity: 0;
+}
+.day-hour > button:is(:hover, :focus-visible) {
+  background: var(--faint);
+}
+.day-hour > button:is(:hover, :focus-visible) svg {
+  opacity: 1;
+}
+.day-items {
+  position: absolute;
+  inset: 0 2px 0 var(--gutter);
+  pointer-events: none;
+}
+.day-entry {
+  color: #14141b;
+  background: var(--card-fill);
+  border-radius: 5px;
+  position: relative;
+  overflow: hidden;
+  container: day-entry / size;
+  pointer-events: auto;
+}
+.day-items .day-entry {
+  position: absolute;
+}
+[data-soft-cards='true'] .day-entry,
+.day-entry[data-background],
+.day-entry[data-meeting] {
+  color: color-mix(in srgb, var(--tone) 32%, var(--ink));
+  background: color-mix(in srgb, var(--tone) 21%, var(--paper));
+}
+.day-entry[data-background] {
+  opacity: 0.72;
+}
+.day-entry[data-meeting] {
+  box-shadow: inset 0 0 0 1px var(--tone);
+}
+.day-entry[data-done] {
+  background-image: repeating-linear-gradient(
+    135deg,
+    transparent 0 5px,
+    currentColor 5px 5.2px,
+    transparent 5.3px 6px
+  );
+}
+.day-entry[data-done] strong {
+  text-decoration: line-through;
+}
+.day-entry-open {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  padding: 4px 7px;
+  flex-flow: column;
+  align-items: start;
+  justify-content: start;
+  gap: 1px;
+  font-size: 12px;
+}
+.day-entry-open:hover {
+  background: color-mix(in srgb, currentColor 6%, transparent);
+}
+.day-entry:focus-within {
+  outline: 2px solid var(--action-focus);
+  z-index: 1;
+}
+.day-entry-open > span {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+}
+.day-entry-open :is(strong, small) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
+#list-day .day-entry small {
+  color: inherit;
+  font-weight: 450;
+}
+.day-entry-open strong {
+  font-weight: 550;
+}
+.day-entry-open svg {
+  width: 15px;
+  height: 15px;
+}
+.day-join {
+  display: none;
+  position: absolute;
+  bottom: 6px;
+  left: 8px;
+  right: 7px;
+  justify-content: space-between;
+  align-items: center;
+  pointer-events: none;
+}
+.day-join button.meeting-join {
+  pointer-events: auto;
+  display: flex;
+  padding: 2px 6px;
+  color: inherit;
+  font-size: 11px;
+  border: 1px solid color-mix(in srgb, currentColor 42%, transparent);
+  flex: none;
+  gap: 3px;
+  height: 24px;
+}
+.day-join .join-brief {
+  display: none;
+}
+.day-join button.meeting-join:hover {
+  background: var(--hover);
+}
+@container day-entry (min-height:74px) and (min-width:167px) {
+  .day-join {
+    display: flex;
+  }
+}
+.day-now {
+  position: absolute;
+  left: 0;
+  right: 0;
+  pointer-events: none;
+  display: flex;
+  color: var(--current);
+}
+.day-now small {
+  color: inherit;
+  background: var(--paper);
+}
+.day-now::before {
+  content: '';
+  position: absolute;
+  left: calc(var(--gutter) - 4px);
+  top: -3px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.day-now::after {
+  content: '';
+  flex: 1;
+  background: currentColor;
+  height: 1.5px;
+}
+
+/* Give a pinned day priority over the list tree while the editor is open.
+   The tree returns with its scroll position when the editor closes. */
+@media (min-width: 1500px) {
+  .app-shell:has(> dialog[data-editor-position='panel'][open])
+    .workspace:has(.day-dock[data-pinned='true'][data-open='true'])
+    > .task-sidebar {
+    display: none;
+  }
+}

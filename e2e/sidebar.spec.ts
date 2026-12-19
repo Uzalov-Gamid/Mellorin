@@ -1,4 +1,5 @@
 import { test, expect, type Locator, type Page } from '@playwright/test'
+import { openLists, openSidebar } from './choose'
 const button = (root: Page | Locator, name: string) => root.getByRole('button', { name, exact: true })
 const field = (root: Page | Locator, name: string) => root.getByLabel(name, { exact: true })
 const sidebar = (p: Page) => p.locator('.sidebar')
@@ -15,19 +16,21 @@ async function add(p: Page, name: string) {
 test.beforeEach(async ({ page }) => {
   await page.clock.setFixedTime(new Date('2030-04-15T10:27:00+03:00'))
   await page.goto('/')
-  await expect(sidebar(page)).toBeVisible()
+  await expect(page.locator('.calendar-main')).toBeVisible()
 })
 test('desktop rail stays available while the task pane is hidden', async ({ page: p }) => {
+  await openSidebar(p)
   const bar = rail(p)
-  const toggle = button(bar, 'Toggle sidebar')
-  await expect(bar).toHaveCSS('width', '82px')
-  await expect(sidebar(p)).toHaveCSS('width', '328px')
+  const toggle = button(p, 'Toggle sidebar')
+  await expect(bar).toHaveCSS('width', '64px')
+  await expect(sidebar(p)).toHaveCSS('width', '216px')
   await expect(sidebar(p).locator('.brand')).toHaveCSS('height', '50px')
   const groups = (await sidebar(p).locator('.sidebar-lists').boundingBox())!
   const mini = (await sidebar(p).locator('.mini-calendar').boundingBox())!
   expect(groups.y).toBeLessThan(mini.y)
-  const box = (await toggle.boundingBox())!
-  expect(box.y + box.height / 2).toBe(68)
+  const first = button(bar, 'Open calendar workspace')
+  const box = (await first.boundingBox())!
+  expect(box.y).toBeGreaterThanOrEqual(50)
   await toggle.press('Enter')
   await expect(sidebar(p)).toHaveCount(0)
   await expect(toggle).toHaveAttribute('aria-expanded', 'false')
@@ -35,14 +38,18 @@ test('desktop rail stays available while the task pane is hidden', async ({ page
   await expect(p.locator('.list-workspace h1')).toHaveText('All tasks')
   await button(bar, 'Open calendar workspace').press('Enter')
   await expect(p.locator('.calendar-main')).toBeVisible()
+  await expect(toggle).toHaveCount(0)
+  await openLists(p)
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false')
   await toggle.press('Enter')
   await expect(sidebar(p)).toBeVisible()
   await expect(toggle).toHaveAttribute('aria-expanded', 'true')
 })
 
-test('list disclosure leaves calendar in place and preserves open tasks and drafts', async ({
+test('list disclosure leaves the selected list in place and preserves open tasks and drafts', async ({
   page: p,
 }) => {
+  await openSidebar(p)
   const side = sidebar(p)
   await add(p, 'First draft')
   await title(p).fill('Unfinished')
@@ -52,7 +59,7 @@ test('list disclosure leaves calendar in place and preserves open tasks and draf
   await expect(title(p)).toHaveValue('Unfinished')
   await title(p).press('Escape')
   await expect(title(p)).toHaveCount(0)
-  await expect(p.locator('.calendar-main')).toBeVisible()
+  await expect(p.locator('.list-workspace')).toBeVisible()
   await preview(p, 'First draft').press('Enter')
   const dialog = p.getByRole('dialog').last()
   await expect(field(dialog, 'List')).toHaveAttribute('value', 'work')
@@ -66,19 +73,47 @@ test('list disclosure leaves calendar in place and preserves open tasks and draf
   await expect(p.locator('.list-workspace h1')).toHaveText('Work')
 })
 
+test('Lists retains pending sidebar titles across calendar visits without displaying the tree there', async ({
+  page,
+}) => {
+  await openSidebar(page)
+  const side = sidebar(page)
+  await add(page, 'Plan a rehearsal')
+  await title(page).fill('Ask for the room')
+  await button(side, 'Work').click()
+  await expect(page.locator('.list-workspace h1')).toHaveText('Work')
+  await expect(page.locator('.list-workspace .card-line')).toContainText('Plan a rehearsal')
+  await button(side, 'Collapse tasks in Work').click()
+  await expect(preview(page, 'Plan a rehearsal')).toHaveCount(0)
+  await button(side, 'Expand tasks in Work').click()
+  await expect(title(page)).toHaveValue('Ask for the room')
+  await button(rail(page), 'Open calendar workspace').click()
+  await expect(side).toHaveCount(0)
+  await openSidebar(page)
+  await expect(preview(page, 'Plan a rehearsal')).toBeVisible()
+  await expect(title(page)).toHaveValue('Ask for the room')
+})
+
 test('preview drag updates a single task and sidebar filters use all open lists', async ({
   page: p,
 }) => {
+  await openSidebar(p)
   await add(p, 'Morning appointment')
   await add(p, 'Read a report')
   await title(p).press('Escape')
   const side = sidebar(p)
+  const source = (await preview(p, 'Morning appointment').boundingBox())!
+  const calendar = (await button(rail(p), 'Open calendar workspace').boundingBox())!
+  await p.mouse.move(source.x + 12, source.y + 8)
+  await p.mouse.down()
+  await p.mouse.move(calendar.x + 12, calendar.y + 12, { steps: 10 })
+  await expect(p.locator('.calendar-main')).toBeVisible()
   const lane = p.locator('.day-cell[data-day="2030-04-16"]')
   const box = (await lane.boundingBox())!
-  await preview(p, 'Morning appointment').dragTo(lane, {
-    targetPosition: { x: box.width / 2, y: (box.height * 11) / 24 },
-  })
+  await p.mouse.move(box.x + box.width / 2, box.y + (box.height * 11) / 24, { steps: 5 })
+  await p.mouse.up()
   await expect(lane.locator('.event-body').filter({ hasText: 'Morning appointment' })).toHaveCount(1)
+  await openSidebar(p)
   await expect(preview(p, 'Morning appointment')).toContainText('11:00')
   await button(side, 'Collapse tasks in Work').click()
   const trigger = button(side, 'Filter sidebar tasks')
@@ -101,6 +136,7 @@ test('preview drag updates a single task and sidebar filters use all open lists'
 test('the mobile overlay keeps navigation reachable without the desktop rail', async ({ page: p }) => {
   await p.setViewportSize({ width: 320, height: 590 })
   await expect(sidebar(p)).toHaveCount(0)
+  await openLists(p)
   const toggle = button(p, 'Toggle sidebar')
   await toggle.press('Enter')
   await expect(rail(p)).toBeHidden()
@@ -117,6 +153,7 @@ test('the mobile overlay keeps navigation reachable without the desktop rail', a
 test('filter searches past the preview limit and keeps keyboard focus and the pending title', async ({
   page: p,
 }) => {
+  await openSidebar(p)
   const side = sidebar(p)
   await button(side, 'Add task to Work').click()
   for (let i = 1; i <= 16; i++) {
@@ -150,7 +187,7 @@ test.describe('Russian window controls', () => {
     ]) {
       await p.setViewportSize(viewport)
       await p.reload()
-      await button(p, 'Боковая панель').click()
+      await openSidebar(p)
       const side = sidebar(p)
       await expect(button(side, 'Скрыть панель')).toBeFocused()
       const cap = p.locator('.mac-drag-cap')
@@ -161,7 +198,7 @@ test.describe('Russian window controls', () => {
       await cap.click({ trial: true, position: { x: 82, y: 25 } })
 
       const heading = side.locator('.brand .ellipsis')
-      await expect(heading).toHaveText('Задачи')
+      await expect(heading).toHaveText('Списки')
       const bounds = (await heading.boundingBox())!
       const first = (await button(side, 'Фильтр задач на панели').boundingBox())!
       expect(bounds.y).toBeGreaterThanOrEqual(top.y + top.height)
@@ -174,6 +211,9 @@ test.describe('Russian window controls', () => {
         await expect(action).toBeInViewport({ ratio: 1 })
         await action.click({ trial: true })
       }
+      await button(side, 'Календарь').click()
+      await expect(p.locator('.calendar-main')).toBeVisible()
+      await expect(p.locator('.sr[aria-live]')).toBeEmpty()
     }
   })
 })

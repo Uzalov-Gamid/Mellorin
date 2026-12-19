@@ -1,4 +1,8 @@
+import { copyText } from './clipboard'
+import { displayTitle } from './meeting'
 import { TaskTags } from './TaskTags'
+import { EditorSelection } from './editorSelection'
+import './editorBulk.css'
 import { DateField } from './DateField'
 import { SuggestInput, AppSelect, choiceOpen } from './AppSelect'
 import { TimeInput } from './TimeInput'
@@ -15,6 +19,7 @@ import {
   Eraser,
   Flag,
   Hash,
+  Layers,
   ListTree,
   List as ListIcon,
   RotateCcw,
@@ -24,6 +29,7 @@ import {
 import {
   type Snapshot,
   type Day,
+  type Layer,
   type Scope,
   type Occurrence,
   sumDays,
@@ -51,31 +57,6 @@ import {
 } from './toolsBulk'
 import type { TaskActions } from './taskActions'
 
-export async function copyText(value: string) {
-  try {
-    await navigator.clipboard.writeText(value)
-    return true
-  } catch {
-    // Some webviews only offer the document-level clipboard for trusted gestures.
-    const host = document.querySelector('dialog[open]') || document.body
-    const box = document.createElement('textarea')
-    const focused = document.activeElement
-    try {
-      box.value = value
-      box.className = 'tools-clipboard'
-      box.readOnly = true
-      host.appendChild(box)
-      box.select()
-      return document.execCommand('copy')
-    } catch {
-      return false
-    } finally {
-      box.remove()
-      if (focused instanceof HTMLElement) focused.focus({ preventScroll: true })
-    }
-  }
-}
-
 type DateAction = Extract<BulkAction, { kind: 'date' }>
 type EditProps = {
   data: Snapshot
@@ -84,6 +65,7 @@ type EditProps = {
   close: () => void
   initial?: BulkAction
   drag?: BulkDrag
+  onSelectionChange?: (items: Occurrence[]) => void
 }
 const todayDate = (date: Day): DateAction => ({ kind: 'date', date })
 function DateGrid({
@@ -571,7 +553,7 @@ function ParentPicker({
             aria-pressed={selected === p.id}
             onClick={() => change({ kind: 'parent', parent: p.id })}
           >
-            {p.title}
+            {displayTitle(p)}
             {selected === p.id && <Check />}
           </button>
         ))}
@@ -585,16 +567,37 @@ function ParentPicker({
   )
 }
 
-export function BulkEditor({ data, items, actions: a, close, initial, drag }: EditProps) {
-  const { t, ru, when, time } = useText()
+export function BulkEditor({
+  data,
+  items,
+  actions: a,
+  close,
+  initial,
+  drag,
+  onSelectionChange,
+}: EditProps) {
+  const { t, ru, when } = useText()
+  const [omitted, omit] = useState<Set<string>>(() => new Set())
+  const [multiple] = useState(() => items.length > 1)
+  const [media] = useState(() => matchMedia('(min-width: 820px)'))
+  const [wide, setWide] = useState(media.matches)
+  useEffect(() => {
+    const resize = () => setWide(media.matches)
+    media.addEventListener('change', resize)
+    return () => media.removeEventListener('change', resize)
+  }, [media])
   const [op, setOp] = useState<BulkAction | null>(() =>
     drag ? { kind: 'drag', ...drag } : initial || null,
   )
+  const timingDraft = useRef<{ date?: DateAction; schedule?: BulkSchedule }>({})
   const [scopes, setScopes] = useState<SeriesScopes>({})
   const [failure, setFailure] = useState('')
   const [copied, setCopied] = useState(false)
   const [confirmed, setConfirmed] = useState(false)
-  const groups = useMemo(() => selectionGroups(items), [items])
+  const groups = useMemo(
+    () => selectionGroups(items.filter((o) => !omitted.has(o.key))),
+    [items, omitted],
+  )
   const rows = useMemo(() => groups.flat(), [groups])
   const dates = rows.flatMap((o) => (o.date ? [o.date] : [])).sort()
   const start = dates[0] || today()
@@ -636,6 +639,7 @@ export function BulkEditor({ data, items, actions: a, close, initial, drag }: Ed
     drag: t('Move selection', 'Перенести выбранные'),
     shift: t('Postpone', 'Сдвинуть'),
     priority: t('Priority', 'Приоритет'),
+    layer: t('Change layer', 'Сменить слой'),
     list: t('Move to list', 'Перенести в список'),
     tags: t('Tags', 'Теги'),
     parent: t('Link to parent task', 'Связать с родителем'),
@@ -671,9 +675,13 @@ export function BulkEditor({ data, items, actions: a, close, initial, drag }: Ed
   const broadClear = op?.kind === 'clear' && series.some((g) => scope(g[0]) !== 'one')
   const broadStatus = op?.kind === 'status' && series.some(([o]) => scope(o) === 'all')
   const stopSeries = broadStatus && op.value === 'abandoned'
-  const prompted = series.filter(([o]) => choices(o).length > 1 || op?.kind === 'parent')
+  const changingRule = op?.kind === 'schedule' && op.changes.repeat !== undefined
+  const prompted = series.filter(([o]) => choices(o).length > 1 || op?.kind === 'parent' || changingRule)
   const showSeries = op && prompted.length > 0
-  const needsConfirmation = op?.kind === 'remove' || broadClear || stopSeries
+  const replacingRule =
+    changingRule &&
+    series.some(([row]) => data.tasks.find((task) => task.id === row.id)?.rule !== op.changes.repeat)
+  const needsConfirmation = broadClear || stopSeries || replacingRule
   const blocked =
     !op ||
     stale ||
@@ -684,14 +692,48 @@ export function BulkEditor({ data, items, actions: a, close, initial, drag }: Ed
     (op.kind === 'parent' && !rows.every((o) => o.list === first.list)) ||
     (op.kind === 'schedule' && Object.values(op.changes).every((v) => v === undefined)) ||
     (op.kind === 'shift' && !op.minutes)
+  function deselect(key: string) {
+    const remaining = rows.filter((o) => o.key !== key)
+    onSelectionChange?.(remaining)
+    if (!remaining.length) return close()
+    omit(new Set([...omitted, key]))
+    setConfirmed(false)
+    setFailure('')
+    setCopied(false)
+    // The first remaining occurrence may differ, so a wider scope or a
+    // recursive delete must be chosen afresh for this new selection.
+    setScopes({})
+    if (op?.kind === 'remove' && op.children) setOp({ kind: 'remove' })
+    if (op?.kind === 'date' && op.keepGaps && remaining.length === 1) setOp({ ...op, keepGaps: false })
+  }
   function change(action: BulkAction) {
     setFailure('')
     setConfirmed(false)
     if (!op) active.current = actionKey(action)
-    if (op?.kind !== action.kind) setScopes({})
+    if (
+      op?.kind !== action.kind ||
+      (op.kind === 'schedule' &&
+        action.kind === 'schedule' &&
+        op.changes.repeat !== action.changes.repeat)
+    )
+      setScopes({})
     setOp(action)
   }
+  // Date, duration and clearing are alternatives. Retain the inputs when
+  // comparing them, but never carry approval or a series scope across tabs.
+  function timingTab(tab: 'date' | 'schedule' | 'clear') {
+    if (tab === op?.kind) return
+    const saved = timingDraft.current
+    if (op?.kind === 'date') saved.date = op
+    if (op?.kind === 'schedule') saved.schedule = op.changes
+    if (tab === 'date') {
+      const date = saved.date ?? todayDate(start)
+      change(rows.length === 1 && date.keepGaps ? { ...date, keepGaps: false } : date)
+    } else if (tab === 'schedule') change({ kind: 'schedule', changes: saved.schedule ?? {} })
+    else change({ kind: 'clear' })
+  }
   function back() {
+    timingDraft.current = {}
     if (drag || initial || !op) {
       close()
       return
@@ -709,7 +751,9 @@ export function BulkEditor({ data, items, actions: a, close, initial, drag }: Ed
     if (op) {
       const target =
         current?.querySelector<HTMLElement>('.priority-picker [aria-checked="true"]') ??
-        current?.querySelector<HTMLElement>('[data-focus],button:not(:disabled),input')
+        current?.querySelector<HTMLElement>(
+          '[data-focus],button:not(:disabled):not(.tools-summary button),input',
+        )
       target?.focus({ preventScroll: true })
     }
   }, [op?.kind])
@@ -776,7 +820,7 @@ export function BulkEditor({ data, items, actions: a, close, initial, drag }: Ed
       </Sheet>
     )
   return (
-    <Sheet title={title} close={close}>
+    <Sheet title={title} close={close} editorPosition={multiple && wide ? 'panel' : undefined}>
       <form
         className="tools-bulk"
         onSubmit={(e) => {
@@ -785,22 +829,19 @@ export function BulkEditor({ data, items, actions: a, close, initial, drag }: Ed
         }}
       >
         <div className="dialog-content" ref={body}>
-          <details className="tools-summary">
-            <summary>
-              {rows.length === 1 ? first.title : t('Selected', 'Выбрано') + ' · ' + rows.length}
-            </summary>
-            {rows.map((o) => (
-              <div key={o.key}>
-                {o.title} · {when(o.date)} {o.start !== null ? time(o.start) : ''}
-              </div>
-            ))}
-          </details>
+          <EditorSelection
+            rows={rows}
+            start={start}
+            action={op}
+            deselect={multiple ? deselect : undefined}
+          />
           {!op && (
             <div className="tools-actions">
               {button(todayDate(start), CalendarDays)}
               {button({ kind: 'shift', minutes: 15 }, Clock3, dates.length !== rows.length)}
               {button({ kind: 'priority', value: first.priority }, Flag)}
               {button({ kind: 'list', list: '' }, ListIcon)}
+              {button({ kind: 'layer', value: first.layer }, Layers)}
               {button({ kind: 'tags', add: [], remove: [] }, Hash)}
               {button({ kind: 'parent', parent: first.parent }, ListTree)}
               {allTasks &&
@@ -832,21 +873,21 @@ export function BulkEditor({ data, items, actions: a, close, initial, drag }: Ed
                 <button
                   type="button"
                   className={op.kind === 'date' ? 'on' : ''}
-                  onClick={() => change(todayDate(start))}
+                  onClick={() => timingTab('date')}
                 >
                   {t('Date', 'Дата')}
                 </button>
                 <button
                   type="button"
                   className={op.kind === 'schedule' ? 'on' : ''}
-                  onClick={() => change({ kind: 'schedule', changes: {} })}
+                  onClick={() => timingTab('schedule')}
                 >
                   {t('Duration', 'Длительность')}
                 </button>
                 <button
                   type="button"
                   className={op.kind === 'clear' ? 'on' : ''}
-                  onClick={() => change({ kind: 'clear' })}
+                  onClick={() => timingTab('clear')}
                 >
                   {t('Clear date', 'Убрать дату')}
                 </button>
@@ -884,6 +925,30 @@ export function BulkEditor({ data, items, actions: a, close, initial, drag }: Ed
               value={op.value}
               onChange={(value) => change({ kind: 'priority', value })}
             />
+          )}
+          {op?.kind === 'layer' && (
+            <label className="field-pair">
+              <span>{t('Layer', 'Слой')}</span>
+              <AppSelect
+                aria-label={t('Layer', 'Слой')}
+                value={op.value}
+                onValueChange={(next) => change({ kind: 'layer', value: Number(next) as Layer })}
+              >
+                {data.settings[0].names.map((name, i) => (
+                  <option key={i} value={i + 1}>
+                    {name}
+                  </option>
+                ))}
+              </AppSelect>
+            </label>
+          )}
+          {op?.kind === 'list' && children > 0 && (
+            <p className="hint">
+              {t(
+                'Subtasks follow their parent to another list, even when not selected.',
+                'При переносе в другой список подзадачи последуют за родителем, даже если с них снято выделение.',
+              )}
+            </p>
           )}
           {op?.kind === 'list' && <ListPicker data={data} action={op} change={change} />}
           {op?.kind === 'tags' && <TaskTags data={data} action={op} items={rows} change={change} />}
@@ -935,11 +1000,11 @@ export function BulkEditor({ data, items, actions: a, close, initial, drag }: Ed
               {prompted.map(([o, ...rest]) => (
                 <label key={o.id}>
                   <span>
-                    {o.title} · {when(o.original)}
+                    {displayTitle(o)} · {when(o.original)}
                     {rest.length ? ' +' + rest.length : ''}
                   </span>
                   <AppSelect
-                    aria-label={t('Scope for ', 'Повторы · ') + o.title}
+                    aria-label={t('Scope for ', 'Повторы · ') + displayTitle(o)}
                     value={scope(o)}
                     onValueChange={(next) => {
                       setConfirmed(false)
@@ -990,19 +1055,24 @@ export function BulkEditor({ data, items, actions: a, close, initial, drag }: Ed
                 checked={confirmed}
                 onChange={(e) => setConfirmed(e.target.checked)}
               />
-              {stopSeries
-                ? t(
-                    'Stop all future occurrences of the chosen series.',
-                    'Остановить все будущие повторы выбранных серий.',
-                  )
-                : broadClear
+              {replacingRule
+                ? op.changes.repeat
                   ? t(
-                      'Clear the date, reminders and repeat rule for the chosen series.',
-                      'Убрать дату, напоминания и правило повтора для выбранных серий.',
+                      'Replace the repeat rule for the chosen series.',
+                      'Заменить правило повтора для выбранных серий.',
                     )
                   : t(
-                      'I confirm removal of the selected entries.',
-                      'Подтверждаю удаление выбранных записей.',
+                      'Remove the repeat rule for the chosen series.',
+                      'Снять правило повтора для выбранных серий.',
+                    )
+                : stopSeries
+                  ? t(
+                      'Stop all future occurrences of the chosen series.',
+                      'Остановить все будущие повторы выбранных серий.',
+                    )
+                  : t(
+                      'Clear the date, reminders and repeat rule for the chosen series.',
+                      'Убрать дату, напоминания и правило повтора для выбранных серий.',
                     )}
             </label>
           )}

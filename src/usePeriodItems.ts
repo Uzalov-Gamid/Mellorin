@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef } from 'react'
 import {
   expand,
+  distance,
   overlapsPeriod,
   sumDays,
   type Day,
@@ -71,7 +72,7 @@ export function periodCache(data: Snapshot) {
 
   function prefetch(first: Day, last: Day, mode: Mode, previous?: Day) {
     if (mode === 'month' || !data.tasks.length) return
-    const stride = mode === 'week' ? 7 : 1
+    const stride = mode === 'week' && previous && Math.abs(distance(previous, first)) >= 7 ? 7 : 1
     const step = previous && previous !== first ? (previous < first ? stride : -stride) : 0
     return afterPaint(warm(first, last, step ? [step, 2 * step, -step] : [-stride, stride]))
   }
@@ -100,12 +101,14 @@ export function usePeriodItems(data: Snapshot, days: Day[], mode: Mode, active: 
     if (active) return cache.prefetch(first, last, mode, prior?.mode === mode ? prior.first : undefined)
   }, [active, first, last, mode, cache])
   const trackItems = cache.read(first, last)
-  const shown = useMemo(
-    () =>
-      buffered
-        ? trackItems.filter((item) => overlapsPeriod(item, days[0], days[days.length - 1]))
-        : trackItems,
-    [days, trackItems, buffered],
-  )
+  const shown = useMemo(() => {
+    // A shifted work week can straddle a hidden weekend. Batch selection
+    // must only include entries that intersect an actual visible column.
+    if (mode === 'week' && days.length === 5 && distance(days[0], days[4]) > 4)
+      return trackItems.filter((item) => days.some((d) => overlapsPeriod(item, d, d)))
+    return buffered
+      ? trackItems.filter((item) => overlapsPeriod(item, days[0], days[days.length - 1]))
+      : trackItems
+  }, [days, trackItems, buffered, mode])
   return { shown, trackItems, trackDays }
 }

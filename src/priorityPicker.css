@@ -27,18 +27,6 @@
   outline: 1px solid var(--accent);
   outline-offset: 0;
 }
-.priority-picker svg[data-priority='3'] {
-  color: var(--danger);
-}
-.priority-picker svg[data-priority='2'] {
-  color: #ffbe5c;
-}
-.priority-picker svg[data-priority='1'] {
-  color: #7dbbff;
-}
-.priority-picker svg[data-priority='0'] {
-  color: var(--muted);
-}
 .priority-picker > button > .priority-check {
   position: absolute;
   right: 4px;

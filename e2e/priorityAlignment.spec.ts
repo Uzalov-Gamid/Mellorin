@@ -10,7 +10,7 @@ test('first-level priority flags stay centered while the selected check moves in
   const menu = page.getByRole('menu', { name: 'Task actions' })
   const choices = menu.getByRole('menuitemradio')
   const labels = ['High', 'Medium', 'Low', 'No priority']
-  const colors = ['rgb(255, 133, 133)', 'rgb(255, 190, 92)', 'rgb(125, 187, 255)', 'rgb(182, 182, 186)']
+  const colors = ['rgb(255, 133, 133)', 'rgb(255, 190, 92)', 'rgb(125, 187, 255)', 'rgb(179, 179, 183)']
 
   for (const [index, label] of labels.entries()) {
     await card.click({ button: 'right' })
