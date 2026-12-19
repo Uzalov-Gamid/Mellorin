@@ -257,6 +257,7 @@ function BrowserSignIn({
   const { t } = useText()
   const google = provider === 'google'
   const [client, setClient] = useState('')
+  const [appPassword, usePassword] = useState(false)
   const supported = native && !mail.demo && (mail.ready.imap || mail.ready[provider])
   const available = supported && !mail.busy
   const configured = mail.ready[provider]
@@ -265,9 +266,29 @@ function BrowserSignIn({
     : t('Continue with Microsoft', 'Продолжить с Microsoft')
   async function signIn(e: FormEvent) {
     e.preventDefault()
-    if (!available || (!configured && !client.trim())) return
+    if (!available || (!configured && !client.trim() && !(google && account))) return
     if (await mail.signIn(provider, client.trim() || undefined, account?.id)) connected()
   }
+  if (google && appPassword && !account)
+    return (
+      <GmailPassword
+        mail={mail}
+        connected={connected}
+        back={
+          <button
+            type="button"
+            disabled={mail.busy}
+            onClick={() => {
+              mail.clearError()
+              usePassword(false)
+            }}
+          >
+            <ChevronLeft size={15} />
+            {t('Back', 'Назад')}
+          </button>
+        }
+      />
+    )
   return (
     <form onSubmit={signIn}>
       <p>
@@ -286,6 +307,56 @@ function BrowserSignIn({
           <bdi>{account.address}</bdi>
         </p>
       )}
+      {google && supported && (!configured || mail.googleImported) && (
+        <div className="gmail-client">
+          <div>
+            <span>
+              {mail.googleImported
+                ? t('Desktop client saved in Keychain', 'Клиент сохранён в Связке ключей')
+                : t('Desktop client JSON', 'JSON настольного клиента')}
+            </span>
+            <button
+              type="button"
+              className="primary"
+              disabled={!available}
+              onClick={async () => {
+                if (await mail.importGoogleClient()) setClient('')
+              }}
+            >
+              <FileUp size={14} />
+              {mail.googleImported
+                ? t('Replace file…', 'Заменить файл…')
+                : t('Choose file…', 'Выбрать файл…')}
+            </button>
+          </div>
+          {!configured && (
+            <>
+              <p className="mail-hint">
+                {t(
+                  'Enable the Gmail API, add your address as a test user and download an OAuth client for Desktop app.',
+                  'Включите Gmail API, добавьте адрес в тестовые пользователи и скачайте OAuth-клиент типа Desktop app.',
+                )}
+              </p>
+              <div>
+                <button
+                  type="button"
+                  disabled={!available}
+                  onClick={() => void mail.openGoogleSetup('api')}
+                >
+                  Gmail API <ExternalLink size={13} />
+                </button>
+                <button
+                  type="button"
+                  disabled={!available}
+                  onClick={() => void mail.openGoogleSetup('oauth')}
+                >
+                  Google Cloud · OAuth <ExternalLink size={13} />
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+      )}
       <h3>{t('Access requested by Mellorin', 'Для чего Mellorin нужен доступ')}</h3>
       <ul className="mail-permissions">
         {!google && (
@@ -303,17 +374,19 @@ function BrowserSignIn({
           {t('Send replies you confirm', 'Отправлять подтверждённые вами ответы')}
         </li>
       </ul>
-      <div className="mail-auth-note">
-        <ExternalLink size={15} />
-        <span>
-          {google
-            ? t('Sign-in takes place on Google’s website.', 'Вход выполняется на сайте Google.')
-            : t(
-                'Work accounts may use Microsoft Entra ID (Azure AD).',
-                'Для рабочего аккаунта может потребоваться Microsoft Entra ID (Azure AD).',
-              )}
-        </span>
-      </div>
+      {(!google || !supported) && (
+        <div className="mail-auth-note">
+          <ExternalLink size={15} />
+          <span>
+            {google
+              ? t('Sign-in takes place on Google’s website.', 'Вход выполняется на сайте Google.')
+              : t(
+                  'Work accounts may use Microsoft Entra ID (Azure AD).',
+                  'Для рабочего аккаунта может потребоваться Microsoft Entra ID (Azure AD).',
+                )}
+          </span>
+        </div>
+      )}
       {supported && !configured && (
         <details className="mail-help">
           <summary>
@@ -337,12 +410,33 @@ function BrowserSignIn({
           </label>
         </details>
       )}
+      {google && supported && mail.ready.imap && !account && (
+        <div className="gmail-fallback">
+          <button
+            type="button"
+            disabled={!available}
+            onClick={() => {
+              mail.clearError()
+              usePassword(true)
+            }}
+          >
+            {t('Use an app password instead', 'Использовать пароль приложения')}{' '}
+            <ChevronRight size={15} />
+          </button>
+          <small>
+            {t(
+              'For eligible accounts with 2-Step Verification. No Google Cloud setup needed.',
+              'Для доступных аккаунтов с двухэтапной проверкой. Настройка Google Cloud не требуется.',
+            )}
+          </small>
+        </div>
+      )}
       <div className="mail-setup-actions">
         {back}
         <button
           type="submit"
           className="primary"
-          disabled={!available || (!configured && !client.trim())}
+          disabled={!available || (!configured && !client.trim() && !(google && account))}
         >
           <Mark provider={provider} size={14} />
           {label}
@@ -360,8 +454,9 @@ function ImapForm({ mail, account, connected, back }: FormProps) {
   const [smtp, setSmtp] = useState<string>()
   const [smtpPort, setSmtpPort] = useState(465)
   const mailRu = /@(mail|inbox|list|bk|internet)\.ru$/i.test(address.trim())
-  const incoming = imap ?? (mailRu ? 'imap.mail.ru' : '')
-  const outgoing = smtp ?? (mailRu ? 'smtp.mail.ru' : '')
+  const gmail = /@(gmail|googlemail)\.com$/i.test(address.trim())
+  const incoming = imap ?? (mailRu ? 'imap.mail.ru' : gmail ? 'imap.gmail.com' : '')
+  const outgoing = smtp ?? (mailRu ? 'smtp.mail.ru' : gmail ? 'smtp.gmail.com' : '')
   const available = native && mail.ready.imap && !mail.demo && !mail.busy
   const security = t('Security', 'Защита')
   const imapLabel = t('Incoming mail · IMAP', 'Входящая почта · IMAP')
@@ -371,7 +466,10 @@ function ImapForm({ mail, account, connected, back }: FormProps) {
     if (!available || !secret.current?.value) return
     const credentials: ImapCredentials = {
       address: address.trim(),
-      password: secret.current.value,
+      password:
+        gmail && incoming === 'imap.gmail.com'
+          ? secret.current.value.replace(/\s/g, '')
+          : secret.current.value,
       imapHost: incoming.trim(),
       imapPort: 993,
       smtpHost: outgoing.trim(),
@@ -513,6 +611,103 @@ function ImapForm({ mail, account, connected, back }: FormProps) {
         {back}
         <button type="submit" className="primary" disabled={!available}>
           {t('Connect account', 'Подключить ящик')}
+        </button>
+      </div>
+    </form>
+  )
+}
+
+function GmailPassword({ mail, connected, back }: FormProps) {
+  const { t } = useText()
+  const secret = useRef<HTMLInputElement>(null)
+  const [address, setAddress] = useState('')
+  const [invalid, flag] = useState(false)
+  const enabled = native && mail.ready.imap && !mail.demo && !mail.busy
+  async function submit(e: FormEvent) {
+    e.preventDefault()
+    if (!enabled || !secret.current) return
+    const password = secret.current.value.replace(/\s/g, '')
+    secret.current.value = ''
+    if (!/^[a-zA-Z0-9]{16}$/.test(password)) {
+      flag(true)
+      secret.current.focus()
+      return
+    }
+    flag(false)
+    if (
+      await mail.connectImap({
+        address: address.trim(),
+        password,
+        imapHost: 'imap.gmail.com',
+        imapPort: 993,
+        smtpHost: 'smtp.gmail.com',
+        smtpPort: 465,
+      })
+    )
+      connected()
+  }
+  return (
+    <form onSubmit={submit} autoComplete="off">
+      <p>
+        {t(
+          'Generate a 16-character app password for Mellorin in your Google account. Never enter your normal Google password here.',
+          'Создайте пароль приложения из 16 символов для Mellorin в аккаунте Google. Не вводите обычный пароль от Google.',
+        )}
+      </p>
+      <div className="gmail-client">
+        <button
+          type="button"
+          disabled={!enabled}
+          onClick={() => void mail.openGoogleSetup('appPassword')}
+        >
+          {t('Open Google app passwords', 'Открыть пароли приложений Google')} <ExternalLink size={14} />
+        </button>
+      </div>
+      <div className="mail-fields">
+        <label className="mail-field">
+          <span>{t('Email address', 'Адрес почты')}</span>
+          <input
+            value={address}
+            onChange={(e) => {
+              setAddress(e.target.value)
+              if (secret.current) secret.current.value = ''
+            }}
+            type="email"
+            placeholder="name@gmail.com"
+            autoCapitalize="off"
+            spellCheck={false}
+            required
+            disabled={!enabled}
+          />
+        </label>
+        <label className="mail-field">
+          <span>{t('App password', 'Пароль приложения')}</span>
+          <input
+            type="password"
+            autoComplete="off"
+            ref={secret}
+            onChange={() => flag(false)}
+            maxLength={64}
+            required
+            disabled={!enabled}
+          />
+        </label>
+      </div>
+      {invalid && (
+        <p role="alert">
+          {t('Enter the 16-character app password.', 'Введите пароль приложения из 16 символов.')}
+        </p>
+      )}
+      <p className="mail-hint">
+        {t(
+          'Saved in Keychain on this Mac. Mellorin reads messages over IMAP and sends confirmed replies over SMTP.',
+          'Пароль сохранится в Связке ключей на этом Mac. Mellorin читает письма по IMAP и отправляет подтверждённые ответы по SMTP.',
+        )}
+      </p>
+      <div className="mail-setup-actions">
+        {back}
+        <button type="submit" className="primary" disabled={!enabled}>
+          {t('Connect Gmail', 'Подключить Gmail')}
         </button>
       </div>
     </form>

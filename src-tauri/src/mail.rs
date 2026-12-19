@@ -9,6 +9,9 @@ const LIMIT: usize = 25;
 #[path = "mail_api.rs"]
 mod api;
 #[cfg(target_os = "macos")]
+#[path = "mail_google.rs"]
+mod google;
+#[cfg(target_os = "macos")]
 #[path = "mail_imap.rs"]
 mod imap_transport;
 #[cfg(target_os = "macos")]
@@ -40,11 +43,31 @@ pub(crate) struct Account {
 }
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub(crate) struct Status {
     supported: bool,
     google: bool,
+    google_imported: bool,
     microsoft: bool,
     accounts: Vec<Account>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum GoogleSetup {
+    AppPassword,
+    Oauth,
+    Api,
+}
+
+impl GoogleSetup {
+    fn url(&self) -> &'static str {
+        match self {
+            Self::AppPassword => "https://myaccount.google.com/apppasswords",
+            Self::Oauth => "https://console.cloud.google.com/auth/clients",
+            Self::Api => "https://console.cloud.google.com/apis/library/gmail.googleapis.com",
+        }
+    }
 }
 
 #[derive(Deserialize, Serialize)]
@@ -179,9 +202,11 @@ use native::{run, Connection, Operation};
 pub(crate) async fn mail_status(app: AppHandle, load_accounts: Option<bool>) -> Result<Status> {
     #[cfg(target_os = "macos")]
     return run(app, move |service| {
+        let google_imported = keychain::google_imported(service)?;
         Ok(Status {
             supported: true,
-            google: oauth::configured(Provider::Google),
+            google: google_imported || oauth::configured(Provider::Google),
+            google_imported,
             microsoft: oauth::configured(Provider::Microsoft),
             accounts: if load_accounts == Some(true) {
                 keychain::accounts(service)?
@@ -197,9 +222,40 @@ pub(crate) async fn mail_status(app: AppHandle, load_accounts: Option<bool>) -> 
         Ok(Status {
             supported: false,
             google: false,
+            google_imported: false,
             microsoft: false,
             accounts: vec![],
         })
+    }
+}
+
+#[tauri::command]
+pub(crate) async fn mail_open_google_setup(app: AppHandle, target: GoogleSetup) -> Result<()> {
+    #[cfg(target_os = "macos")]
+    return run(app, move |_| {
+        let url = tauri::Url::parse(target.url()).map_err(|_| "mail-unavailable")?;
+        oauth::launch(&url)
+    })
+    .await;
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (app, target);
+        Err("mail-unavailable")
+    }
+}
+
+#[tauri::command]
+pub(crate) async fn mail_import_google_client(app: AppHandle) -> Result<bool> {
+    #[cfg(target_os = "macos")]
+    return run(app.clone(), move |service| {
+        let _session = Operation::acquire("oauth")?;
+        google::import(&app, service)
+    })
+    .await;
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = app;
+        Err("mail-unavailable")
     }
 }
 
@@ -238,16 +294,15 @@ pub(crate) async fn mail_connect_oauth(
         let _session = Operation::acquire("oauth")?;
         // A reconnect is scoped to the existing item. Reserve it while the
         // browser is open and verify the actual provider identity before writing.
-        let reconnect = account_id
-            .as_deref()
-            .map(|id| {
-                if Account::parse(id)?.provider != provider {
-                    return Err("mail-account");
-                }
-                Operation::acquire(id)
-            })
+        let previous = account_id.as_deref().map(Account::parse).transpose()?;
+        if previous.as_ref().is_some_and(|a| a.provider != provider) {
+            return Err("mail-account");
+        }
+        let reconnect = previous
+            .as_ref()
+            .map(|a| Operation::acquire(&a.id))
             .transpose()?;
-        let (account, login) = oauth::sign_in(provider, client_id)?;
+        let (account, login) = oauth::sign_in(service, provider, client_id, previous.as_ref())?;
         account.require_id(account_id.as_deref())?;
         let _guard = match reconnect {
             Some(guard) => guard,

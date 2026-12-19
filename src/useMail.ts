@@ -29,6 +29,10 @@ import { readCache, writeCache } from './mailCache'
 const unavailable = { google: false, microsoft: false, imap: false }
 const failures: Record<string, [string, string]> = {
   'mail-network': ['Check the network and server names.', 'Проверьте сеть и адреса серверов.'],
+  'mail-google-file': [
+    'Choose a Google OAuth JSON file for a Desktop app.',
+    'Выберите JSON-файл Google OAuth для приложения типа Desktop app.',
+  ],
   'mail-auth': [
     'Sign-in failed. Check your credentials or app password.',
     'Не удалось войти. Проверьте данные входа или пароль приложения.',
@@ -72,6 +76,7 @@ export function useMail(demo: boolean, active: boolean): MailStore {
   const [error, setError] = useState('')
   const [storageFailed, setStorageFailed] = useState(false)
   const [focus, setFocus] = useState<MailFocus>({})
+  const [googleImported, setGoogleImported] = useState(false)
   const [ready, setReady] = useState<Record<MailProvider, boolean>>(unavailable)
   const [loaded, setLoaded] = useState(demo)
   const [busy, setBusy] = useState(false)
@@ -128,6 +133,7 @@ export function useMail(demo: boolean, active: boolean): MailStore {
       .then((status) => {
         if (!valid) return
         checked.current = true
+        setGoogleImported(!!status.googleImported)
         setReady({ imap: status.supported, google: status.google, microsoft: status.microsoft })
         let next = current.current
         for (const acct of status.accounts)
@@ -238,6 +244,20 @@ export function useMail(demo: boolean, active: boolean): MailStore {
             : [...now.accounts, local],
           threads: ordered([...threads.values()]),
         })
+      }),
+    googleImported,
+    importGoogleClient: () =>
+      perform(async () => {
+        if (!native || demo) throw Error('mail-unavailable')
+        if (await invoke<boolean>('mail_import_google_client')) {
+          setGoogleImported(true)
+          setReady((prev) => ({ ...prev, google: true }))
+        }
+      }),
+    openGoogleSetup: (target) =>
+      perform(async () => {
+        if (!native || demo) throw Error('mail-unavailable')
+        await invoke('mail_open_google_setup', { target })
       }),
     connectImap: ({ address, ...rest }, accountId) =>
       perform(() =>

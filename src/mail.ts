@@ -52,6 +52,9 @@ export type MailStore = MailData & {
   error: string
   clearError: () => void
   ready: Record<MailProvider, boolean>
+  googleImported: boolean
+  importGoogleClient: () => Promise<boolean>
+  openGoogleSetup: (target: 'appPassword' | 'oauth' | 'api') => Promise<boolean>
   demo: boolean
   focus: MailFocus
   setFocus: (next: MailFocus) => void

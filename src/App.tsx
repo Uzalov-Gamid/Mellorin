@@ -2170,6 +2170,8 @@ function Calendar({
         )}
         {sheet === 'settings' && (
           <Preferences
+            demo={demo}
+            saving={!!pending || mail.busy}
             profile={profile}
             accounts={mail.accounts}
             manageMail={() => visit('mail', { mode: 'accounts' })}

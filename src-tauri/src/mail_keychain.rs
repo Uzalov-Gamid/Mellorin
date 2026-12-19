@@ -1,4 +1,4 @@
-//! One non-synchronizing macOS Keychain service per bundle and build profile.
+//! Separate local Keychain services for mailboxes and Google Desktop registrations.
 //! Enumeration loads only attributes. An explicit operation reads just its account.
 use super::{Account, Config, Provider, Result};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
@@ -29,6 +29,60 @@ pub(super) fn service(identifier: &str) -> String {
         "release"
     };
     format!("{identifier}.mail.{profile}.v1")
+}
+
+// Keep registrations by client ID. Importing another JSON changes the default
+// for new accounts, without replacing the credentials for existing mailboxes.
+const CURRENT: &str = "current";
+
+fn google_service(service: &str) -> String {
+    format!("{service}.google-desktop")
+}
+
+pub(super) fn save_google_client(service: &str, id: &str, secret: &str) -> Result<()> {
+    let service = google_service(service);
+    set_generic_password(&service, id, secret.as_bytes()).map_err(|_| "mail-keychain")?;
+    set_generic_password(&service, CURRENT, id.as_bytes()).map_err(|_| "mail-keychain")
+}
+
+pub(super) fn google_imported(service: &str) -> Result<bool> {
+    // A status check must never request the secret or even read the default ID.
+    match ItemSearchOptions::new()
+        .class(ItemClass::generic_password())
+        .service(&google_service(service))
+        .account(CURRENT)
+        .cloud_sync(CloudSync::MatchSyncNo)
+        .load_attributes(true)
+        .load_data(false)
+        .limit(Limit::All)
+        .search()
+    {
+        Ok(items) => Ok(!items.is_empty()),
+        Err(e) if e.code() == NOT_FOUND => Ok(false),
+        Err(_) => Err("mail-keychain"),
+    }
+}
+
+fn google_value(service: &str, key: &str) -> Result<Option<Zeroizing<String>>> {
+    let query = PasswordOptions::new_generic_password(&google_service(service), key);
+    let bytes = match generic_password(query) {
+        Ok(data) => Zeroizing::new(data),
+        Err(e) if e.code() == NOT_FOUND => return Ok(None),
+        Err(_) => return Err("mail-keychain"),
+    };
+    let value = std::str::from_utf8(&bytes).map_err(|_| "mail-keychain")?;
+    if value.is_empty() {
+        return Err("mail-keychain");
+    }
+    Ok(Some(Zeroizing::new(value.to_owned())))
+}
+
+pub(super) fn google_default_id(service: &str) -> Result<Option<String>> {
+    Ok(google_value(service, CURRENT)?.map(|id| id.to_string()))
+}
+
+pub(super) fn google_secret(service: &str, client_id: &str) -> Result<Option<Zeroizing<String>>> {
+    google_value(service, client_id)
 }
 
 impl Account {
@@ -153,6 +207,12 @@ mod tests {
         let id = service("dev.mellorin.calendar");
         assert!(id.contains(".test."));
         assert_ne!(id, service("dev.mellorin.preview"));
+        assert_ne!(id, google_service(&id));
+        assert_ne!(
+            google_service(&id),
+            google_service(&service("dev.mellorin.preview"))
+        );
+        assert!(Account::parse(CURRENT).is_err());
         let a = Account::new(Provider::Google, "A+alias@example.test").unwrap();
         let b = Account::new(Provider::Imap, "a+alias@example.test").unwrap();
         assert_ne!(a.id, b.id);

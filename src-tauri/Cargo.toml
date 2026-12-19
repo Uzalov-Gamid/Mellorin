@@ -1,6 +1,6 @@
 [package]
 name = "mellorin-calendar"
-version = "0.5.5"
+version = "0.5.6"
 description = "Mellorin local calendar"
 edition = "2021"
 license-file = "../LICENSE"
@@ -10,12 +10,16 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 [dependencies]
+argon2 = { version = "0.5.3", features = ["zeroize"] }
+getrandom = "0.3"
+tempfile = "3"
+zeroize = { version = "1", features = ["serde"] }
 tauri = { version = "2", features = [] }
 rusqlite = { version = "0.44", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tauri-plugin-dialog = "2"
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "blocking", "json"] }
 tauri-plugin-notification = "2"
 [target.'cfg(any(windows, target_os = "linux", target_os = "macos"))'.dependencies]
 tauri-plugin-deep-link = "2"
@@ -30,14 +34,12 @@ native-tls = "0.2"
 oauth2 = { version = "5", default-features = false, features = ["reqwest-blocking", "timing-resistant-secret-traits"] }
 security-framework = "3"
 tokio = { version = "1", features = ["net", "time"] }
-zeroize = { version = "1", features = ["serde"] }
+libc = "0.2"
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSButton", "NSControl", "NSResponder", "NSView", "NSWindow", "objc2-core-foundation"] }
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSGeometry", "objc2-core-foundation"] }
 [target.'cfg(any(windows, target_os = "linux"))'.dependencies]
 tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }
-[dev-dependencies]
-tempfile = "3"
 [profile.release]
 opt-level = 2
 strip = true

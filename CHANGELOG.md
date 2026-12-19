@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### 0.5.6 local build
+
+- Resize the day schedule in Lists by dragging its edge or using the keyboard. Keep the chosen width across restarts and sidebar changes. Use the right rail or inline entry to add a task.
+- Register one local account on first desktop launch. Existing profiles keep access and can opt into sign-in in Settings. Signing out locks native workspace commands until sign-in.
+- Import Google desktop OAuth credentials directly into the macOS Keychain. Gmail also supports an app password through fixed IMAP and SMTP endpoints.
+- Connect Codex CLI, Claude Code, local Ollama, OpenAI or Anthropic in Settings on macOS. Choose an agent in chat and explicitly include a day or thread for a single question.
+
 ## 0.5.5
 
 The first packaged standalone Mellorin calendar for Apple silicon includes the workspace, meeting cards and editor changes from the development builds below.

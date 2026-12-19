@@ -315,6 +315,22 @@ async function run() {
     throw new Error('Missing isolated test profile')
   }
   await emit('desktop-check-step', 'WebView ready')
+  const session = await invoke('account_status')
+  if (session.phase === 'signup') {
+    await invoke('read_calendar').then(
+      () => {
+        throw new Error('Unlocked before signup')
+      },
+      (error) => {
+        if (error !== 'account-locked') throw error
+      },
+    )
+    input(await select('#account-email'), 'test@example.org')
+    input(await select('#account-password'), 'test-profile-only')
+    input(await select('#account-confirm'), 'test-profile-only')
+    ;(await select('.account-form button[type=submit]')).click()
+    await select('.welcome')
+  } else if (session.phase !== 'active') throw new Error('Missing local session')
   const task = await storedTask()
   if (!task) await checkWorkspace()
   const relinking = task?.title === 'Reopened in Mellorin'

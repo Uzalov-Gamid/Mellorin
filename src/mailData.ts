@@ -8,6 +8,7 @@ export type NativeAccount = { id: string; email: string; provider: MailProvider 
 export type NativeStatus = {
   supported: boolean
   google: boolean
+  googleImported?: boolean
   microsoft: boolean
   accounts: NativeAccount[]
 }

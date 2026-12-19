@@ -1,9 +1,11 @@
+mod account;
 mod assistant;
 mod custom_meeting;
 mod files;
 mod links;
 mod mail;
 mod meeting;
+mod providers;
 #[cfg(test)]
 mod volume;
 #[cfg(target_os = "macos")]
@@ -245,31 +247,63 @@ pub fn run() {
             #[cfg(debug_assertions)]
             let folder = folder.join("development");
             std::fs::create_dir_all(&folder)?;
-            let conn = Connection::open(folder.join("calendar.sqlite3"))?;
+            let db = folder.join("calendar.sqlite3");
+            app.manage(account::Account::open(&folder, &db)?);
+            let conn = Connection::open(db)?;
             init(&conn)?;
             app.manage(CalendarDb(Mutex::new(conn)));
             #[cfg(desktop)]
             links::install(app)?;
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![
-            read_calendar,
-            commit_calendar,
-            links::take_task_links,
-            assistant::local_models,
-            assistant::local_answer,
-            mail::mail_status,
-            mail::mail_connect_imap,
-            mail::mail_connect_oauth,
-            mail::mail_inbox,
-            mail::mail_send,
-            mail::mail_disconnect,
-            meeting::open_meeting,
-            custom_meeting::confirm_meeting,
-            windows::open_workspace_window,
-            files::export_file,
-            files::read_feed
-        ])
+        .invoke_handler(|invoke: tauri::ipc::Invoke<tauri::Wry>| {
+            // Validate native access before reading a calendar, opening a second
+            // window or touching a mail / agent credential.
+            let view = invoke.message.webview();
+            let command = invoke.message.command();
+            if command == "account_logout" && view.app_handle().webview_windows().len() > 1 {
+                invoke.resolver.reject("account-windows");
+                return true;
+            }
+            if !matches!(
+                command,
+                "account_status" | "account_register" | "account_login"
+            ) && !account::allowed(&view.state::<account::Account>())
+            {
+                invoke.resolver.reject("account-locked");
+                return true;
+            }
+            let handler: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_handler![
+                account::account_status,
+                account::account_register,
+                account::account_login,
+                account::account_logout,
+                providers::agents_status,
+                providers::agent_check_cli,
+                providers::agent_connect,
+                providers::agent_disconnect,
+                providers::agent_ask,
+                mail::mail_import_google_client,
+                mail::mail_open_google_setup,
+                read_calendar,
+                commit_calendar,
+                links::take_task_links,
+                assistant::local_models,
+                assistant::local_answer,
+                mail::mail_status,
+                mail::mail_connect_imap,
+                mail::mail_connect_oauth,
+                mail::mail_inbox,
+                mail::mail_send,
+                mail::mail_disconnect,
+                meeting::open_meeting,
+                custom_meeting::confirm_meeting,
+                windows::open_workspace_window,
+                files::export_file,
+                files::read_feed
+            ];
+            handler(invoke)
+        })
         .run(context)
         .expect("Mellorin failed to start");
 }

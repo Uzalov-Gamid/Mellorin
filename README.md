@@ -45,7 +45,7 @@ For interface work, `npm run dev` runs an isolated browser preview. See [develop
 
 Mellorin stores the calendar in a local SQLite database. Keep a separate JSON backup before trying recovery. A one-time import creates local copies. A selected Obsidian calendar snapshot can be previewed and added once. There is no TickTick connection. Reminders require an open main window. Choose a dark or light theme in **Settings → General**. Calendar sync across devices and AI lessons are future work.
 
-The example week includes a mail conversation, a meeting and a related task. Open **Daily brief** or **Mail** in the left rail. Connecting a Google or Microsoft mailbox requires a configured OAuth client. See [mail setup and limits](docs/mail.md). Calendar JSON backups exclude mail, drafts and local profile settings.
+The example week includes a mail conversation, a meeting and a related task. Open **Daily brief** or **Mail** in the left rail. For Gmail, import a desktop OAuth client in Mail or use an eligible Google app password. Microsoft uses OAuth. See [mail setup and limits](docs/mail.md). Calendar JSON backups exclude mail, drafts and local profile settings.
 
 ## What we are building
 
@@ -55,7 +55,7 @@ The example week includes a mail conversation, a meeting and a related task. Ope
 | 2 · Connections | Bring in selected calendars and tasks. Preview every import and keep working offline. | [Integrations](https://github.com/Uzalov-Gamid/Mellorin/milestone/2) |
 | 3 · Learning | Start with one goal, [draw a learning path](docs/learning.md) and adapt each exercise to observed progress. | [Learning](https://github.com/Uzalov-Gamid/Mellorin/milestone/3) |
 
-The v0.5.5 package is for Apple Silicon Macs. Windows and Linux builds are development targets. The interface uses React and TypeScript in Tauri 2. Rust owns persistence and the SQLite database. The calendar has no account requirement, mandatory server or task synchronization dependency. Mobile interaction needs its own usability checks.
+The v0.5.5 package is for Apple Silicon Macs. Windows and Linux builds are development targets. The interface uses React and TypeScript in Tauri 2. Rust owns persistence and the SQLite database. New desktop profiles in the 0.5.6 development build use a local account. Existing calendars open as before. Set up sign-in in **Settings → Profile**. The account does not encrypt the calendar or sync it to a server. Select **Settings → Agents** to connect a supported CLI or API, or use the built-in overview offline. Mobile interaction needs its own usability checks.
 
 ## Project history
 

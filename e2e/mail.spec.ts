@@ -355,6 +355,7 @@ test('desktop reconnect keeps the original account ID and clears the password on
           if (command === 'read_calendar') return { revision: 0, rows: [] }
           if (command === 'commit_calendar') return ++revision
           if (command === 'take_task_links') return []
+          if (command === 'account_status') return { phase: 'legacy' }
           if (command === 'plugin:event|listen') return args.handler
           if (command === 'mail_status')
             return {
@@ -382,7 +383,7 @@ test('desktop reconnect keeps the original account ID and clears the password on
     await page.getByRole('menuitem', { name: 'Reconnect' }).click()
   }
   await reconnect('work@example.org')
-  await expect(button(page, 'Continue with Google')).toBeDisabled()
+  await expect(button(page, 'Continue with Google')).toBeEnabled()
   await page.locator('.mail-help summary').click()
   await field(page, 'Client ID').fill('qa.apps.googleusercontent.com')
   await button(page, 'Continue with Google').click()

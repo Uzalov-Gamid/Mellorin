@@ -1,7 +1,7 @@
 {
   "name": "mellorin-calendar",
   "private": true,
-  "version": "0.5.5",
+  "version": "0.5.6",
   "description": "Independent, local calendar for Mellorin",
   "type": "module",
   "scripts": {

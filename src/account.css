@@ -1,0 +1,121 @@
+.account-start {
+  height: 100dvh;
+  overflow: auto;
+  background: var(--paper);
+  color: var(--ink);
+  display: flex;
+  flex-direction: column;
+  padding: 0 24px 48px;
+}
+.account-start > div {
+  flex: none;
+  height: 48px;
+}
+.account-start section {
+  width: min(100%, 390px);
+  margin: auto;
+}
+.account-start h1 {
+  font-size: 21px;
+  font-weight: 580;
+  line-height: 1.25;
+  letter-spacing: -0.7px;
+  margin: 0 0 8px;
+}
+.account-start p,
+.local-access p,
+.account-start footer {
+  font-size: 13px;
+  color: var(--muted);
+  line-height: 1.55;
+}
+.account-start footer {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-top: 24px;
+  font-size: 12px;
+}
+.account-form {
+  display: grid;
+  gap: 16px;
+  margin-top: 24px;
+}
+.account-form label {
+  font-size: 13px;
+  display: grid;
+  gap: 7px;
+  color: var(--ink);
+}
+.account-form input {
+  width: 100%;
+  min-width: 0;
+  height: 32px;
+  padding: 0 10px;
+  background: transparent;
+  color: var(--ink);
+  border: 1px solid var(--action-border);
+  border-radius: var(--control-radius);
+}
+.account-form input:focus {
+  border-color: var(--action-border);
+}
+.account-form > div,
+.local-access > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.account-form > div {
+  justify-content: flex-end;
+  margin-top: 4px;
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+}
+.account-form button[type='submit'],
+.local-access button.pref-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 6px 12px;
+  color: var(--ink);
+  border-radius: var(--control-radius);
+  background: transparent;
+  border: 1px solid var(--action-border);
+  font-size: 13px;
+  min-height: 32px;
+}
+.account-form button:hover,
+.local-access button:hover {
+  background: var(--hover);
+}
+.account-start [role='alert'],
+.local-access [role='alert'] {
+  color: var(--danger);
+}
+.local-access {
+  margin-bottom: 26px;
+  font-size: 13px;
+}
+.local-access h4 {
+  font-size: 14px;
+  padding-block: 10px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 12px;
+}
+.local-access span {
+  flex: 1;
+  min-width: 125px;
+  overflow-wrap: anywhere;
+  line-height: 1.55;
+}
+.local-access p {
+  margin-top: 10px;
+}
+.local-access .account-form {
+  max-width: 350px;
+  margin-top: 16px;
+}

@@ -271,3 +271,44 @@ details.mail-help[open] > ol {
     padding-top: 12px;
   }
 }
+.gmail-client,
+.gmail-fallback {
+  margin-top: 20px;
+  font-size: 13px;
+}
+.gmail-client > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.gmail-client p + div {
+  margin-top: 6px;
+}
+.gmail-client button,
+.gmail-fallback button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  text-align: left;
+  white-space: normal;
+}
+.gmail-client button:not(.primary),
+.gmail-fallback button {
+  color: var(--ink);
+  font-size: 13px;
+  padding: 3px 0;
+}
+.gmail-fallback {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+.gmail-fallback small {
+  margin-top: 4px;
+}
+.gmail-client button:hover,
+.gmail-fallback button:hover {
+  background: var(--hover);
+}

@@ -286,6 +286,7 @@ test('compact Russian settings fit without horizontal scrolling and preserve val
     'reminders',
     'sidebar',
     'lists',
+    'agents',
     'data',
     'shortcuts',
   ]) {
