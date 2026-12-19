@@ -4,6 +4,7 @@ import { native } from './storage'
 
 export type Position = {
   day: Day
+  rollingWeek?: boolean
   scroll: number
   left: number
   task?: string | null
@@ -28,6 +29,7 @@ function startPosition(): Position | undefined {
       raw.left < 0
     )
       return
+    if (raw.rollingWeek != null && typeof raw.rollingWeek !== 'boolean') return
     if (raw.task != null && typeof raw.task !== 'string') return
     if (raw.original != null && !validDay(raw.original)) return
     return raw
@@ -37,10 +39,16 @@ function startPosition(): Position | undefined {
 }
 export const position = startPosition()
 
-export const viewport = (day: Day, task?: Occurrence, selected?: string): Position => {
+export const viewport = (
+  day: Day,
+  task?: Occurrence,
+  selected?: string,
+  rollingWeek = false,
+): Position => {
   const grid = document.querySelector<HTMLElement>('.grid-wrap')
   return {
     day,
+    ...(rollingWeek && { rollingWeek }),
     scroll: Math.max(0, grid?.scrollTop ?? 0),
     left: Math.max(0, grid?.scrollLeft ?? 0),
     task: task?.id,

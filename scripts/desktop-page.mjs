@@ -144,25 +144,33 @@ async function swipeCalendar(title) {
   const grid = await select('.grid-wrap')
   const date = () => grid.querySelector('.period-strip > .day-cell')?.dataset.day
   const start = date()
-  const step = grid.querySelectorAll('.period-strip > .day-cell').length
   const target = new Date(start + 'T00:00:00Z')
-  target.setUTCDate(target.getUTCDate() + 3 * step)
-  let stamp = 0
-  function flick(deltaX) {
-    for (let i = 0; i < 3; i++) {
-      const timeStamp = stamp
-      stamp += 95
-      const wheel = new WheelEvent('wheel', { deltaX, bubbles: true, cancelable: true })
-      Object.defineProperty(wheel, 'timeStamp', { value: timeStamp })
+  async function flick(days) {
+    const cells = [...grid.querySelectorAll('.period-strip > .day-cell')]
+    if (cells.length !== 7) throw new Error('Expected a seven-day week')
+    const crossed = days > 0 ? cells.slice(0, days) : cells.slice(days)
+    const total = crossed.reduce((sum, cell) => sum + cell.getBoundingClientRect().width, 0)
+    for (const fraction of [0.2, 0.5, 0.3]) {
+      const wheel = new WheelEvent('wheel', {
+        deltaX: Math.sign(days) * total * fraction,
+        bubbles: true,
+        cancelable: true,
+      })
       grid.dispatchEvent(wheel)
       if (!wheel.defaultPrevented) throw new Error('Unconsumed calendar gesture')
     }
+    target.setUTCDate(target.getUTCDate() + days)
+    await waitFor(
+      () => date() === target.toISOString().slice(0, 10),
+      'move week by ' + days + ' columns',
+    )
   }
-  flick(90)
-  await waitFor(() => date() === target.toISOString().slice(0, 10), 'three forward swipes')
-  flick(-90)
   try {
-    await waitFor(() => date() === start, 'three backward swipes')
+    await flick(1)
+    await flick(2)
+    await flick(-3)
+    document.querySelector('.calendar-main .today-btn').click()
+    await waitFor(() => date() === start, 'Today restores the calendar week')
   } catch (error) {
     throw new Error(
       String(error) +

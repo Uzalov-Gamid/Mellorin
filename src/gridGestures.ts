@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, type RefObject } from 'react'
 import { clamp, HOUR_LEVELS, type Day, type Mode, type Prefs } from './model'
-import { periodMotion, type PeriodEdges } from './periodMotion'
+import { panStep, periodMotion, type PeriodEdges } from './periodMotion'
 import './gridInteraction.css'
 
 export function nearestZoom(value: number) {
@@ -56,6 +56,7 @@ export function swipeTracker(preview?: (x: number) => void) {
 
 type Actions = {
   days: Day[]
+  goNow: number
   mode: Mode
   zoom: number
   changeZoom: (value: number) => void
@@ -182,7 +183,12 @@ export function useGridGestures(
       skipTap = true
       const distance = x - e.clientX
       if (swipeNavigation && axis === 'x' && Math.abs(distance) >= 42 && !busy())
-        slide.turn(Math.sign(distance), current.current.navigate)
+        slide.turn(
+          current.current.mode === 'week'
+            ? panStep(lastPeriod.current.widths, distance)
+            : Math.sign(distance),
+          current.current.navigate,
+        )
       else slide.settle()
     }
     function preventTap(e: MouseEvent) {
@@ -244,10 +250,17 @@ export function useGridGestures(
       const { mode, navigate } = current.current
       if (gap >= (precise ? precisePause : 85)) precise = Math.abs(dx) < 8
       horizontal = event.timeStamp
-      if (mode === 'multi' || (mode !== 'month' && precise)) {
-        const { widths } = lastPeriod.current
-        const stops = mode === 'multi' ? widths : [widths.reduce((sum, w) => sum + w, 0)]
-        if (slide.pan(dx, stops, navigate, precise ? precisePause : 85)) return
+      if (mode === 'week' || mode === 'multi' || (mode === 'day' && precise)) {
+        if (
+          slide.pan(
+            dx,
+            lastPeriod.current.widths,
+            navigate,
+            precise ? precisePause : 85,
+            mode === 'week',
+          )
+        )
+          return
       }
       const direction = swipe(dx, event.timeStamp)
       if (direction) slide.turn(direction, navigate)
@@ -297,5 +310,5 @@ export function useGridGestures(
       el.removeEventListener('gesturechange', change)
       el.removeEventListener('gestureend', end)
     }
-  }, [wrap, month, swipeNavigation, reduceMotion, edges, options.mode])
+  }, [wrap, month, swipeNavigation, reduceMotion, edges, options.mode, options.goNow])
 }

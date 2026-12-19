@@ -238,6 +238,7 @@ const schema = z.object({
             .object({
               day: date,
               recorded: date,
+              rollingWeek: z.boolean().optional(),
               scroll: z.number().min(0),
               left: z.number().min(0),
               selected: z.string().max(640).optional(),

@@ -85,26 +85,31 @@ test('a WebKit pinch and control-wheel zoom keep the time under the pointer fixe
   expect(Math.abs((await instant(p)) - start)).toBeLessThan(1.2)
   await ready(p)
 })
-test('changes one week per horizontal gesture and fits the week after narrowing the window', async ({
-  page: p,
-}) => {
-  const move = () =>
-    grid(p).evaluate((el) =>
-      [31, 33, 26, 19, 13, 9, 5, 3].map((deltaX) => {
-        const e = new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaX })
+test('a horizontal gesture shifts by visible days and still fits a narrow week', async ({ page: p }) => {
+  const move = async (count: number, first: string) => {
+    const consumed = await grid(p).evaluate((el, count) => {
+      const width = el.querySelector('.period-strip > .day-cell')!.getBoundingClientRect().width
+      const deltas = [31, 33, 26, 19, 13, 9, 5, 3]
+      const scale = (width * count) / deltas.reduce((a, b) => a + b)
+      return deltas.map((d) => {
+        const e = new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaX: d * scale })
         el.dispatchEvent(e)
         return e.defaultPrevented
-      }),
-    )
-  expect((await move()).every(Boolean)).toBeTruthy()
-  await expect(day(p, 22)).toHaveCount(1)
+      })
+    }, count)
+    expect(consumed.every(Boolean)).toBeTruthy()
+    await expect(grid(p).locator('.period-strip > .day-cell').first()).toHaveAttribute('data-day', first)
+    await expect(grid(p).locator('.period-edge')).toHaveCount(0)
+    await expect(grid(p).locator('.day-cell')).toHaveCount(7)
+  }
+  await move(1, '2030-04-16')
   await p.setViewportSize({ width: 413, height: 770 })
   await expect
     .poll(() => grid(p).evaluate((el) => el.scrollWidth - el.clientWidth))
     .toBeLessThanOrEqual(1)
-  await expect(day(p, 28)).toBeInViewport()
-  expect((await move()).every(Boolean)).toBeTruthy()
-  await expect(day(p, 29)).toHaveCount(1)
+  await expect(day(p, 22)).toBeInViewport()
+  await move(3, '2030-04-19')
+  await expect(day(p, 25)).toBeInViewport()
 })
 test('remaining time starts at eight or now, excludes expired days and counts overlapping time once', async ({
   page: p,
@@ -165,6 +170,7 @@ test('a partial swipe previews the direction, cancels cleanly and respects reduc
   await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())))
   expect((await pan(24)).offset).toBe('')
   await pan(60)
+  await expect(wrap.locator('.day-cell').first()).toHaveAttribute('data-day', '2030-04-16')
   await expect(day(page, 22)).toHaveCount(1)
   expect(await day(page, 22).evaluate((el) => el.closest('.period-strip')!.getAnimations().length)).toBe(
     0,
@@ -225,26 +231,41 @@ test('trackpad keeps the ruler fixed and accepts a new flick during the previous
 }) => {
   await btn(page, 'Hide hint').click()
   await page.emulateMedia({ reducedMotion: 'no-preference' })
-  const result = await grid(page).evaluate((el) => {
+  const result = await grid(page).evaluate(async (el) => {
     const rects = () =>
       ['.day-label', '.all-cell', '.day-cell', '.hour-labels'].map(
         (selector) => el.querySelector(selector)!.getBoundingClientRect().left,
       )
-    const send = (deltaX: number, stamp: number) => {
+    const send = (deltaX: number) => {
       const event = new WheelEvent('wheel', { deltaX, cancelable: true, bubbles: true })
-      Object.defineProperty(event, 'timeStamp', { value: stamp })
       el.dispatchEvent(event)
       return event.defaultPrevented
     }
     const before = rects()
-    send(8, 0)
+    send(8)
     const movement = rects().map((x, i) => Math.round(x - before[i]))
-    const consumed = [send(24, 10), send(90, 105), send(90, 200)]
-    for (const [i, dx] of [65, 40, 25, 12, 8, 2].entries()) send(dx, 210 + i * 10)
-    return { movement, consumed }
+    send(24)
+    // Wait for the first column to commit, then interrupt the animation
+    // with a two-day flick, including the decaying tail from the trackpad.
+    const strip = el.querySelector('.timed-days .period-strip')!
+    const deadline = performance.now() + 2000
+    while (!strip.getAnimations().length && performance.now() < deadline)
+      await new Promise(requestAnimationFrame)
+    const animating = strip.getAnimations().length > 0
+    const first = strip.querySelector('.day-cell')!.getAttribute('data-day')
+    const consumed = [90, 90, 65, 40, 25, 12, 8, 2].map(send).every(Boolean)
+    return { movement, animating, first, consumed }
   })
-  expect(result).toEqual({ movement: [-8, -8, -8, 0], consumed: [true, true, true] })
-  await expect(grid(page).locator('.day-cell').first()).toHaveAttribute('data-day', '2030-05-06')
+  expect(result).toEqual({
+    movement: [-8, -8, -8, 0],
+    animating: true,
+    first: '2030-04-16',
+    consumed: true,
+  })
+  await expect(grid(page).locator('.period-strip > .day-cell').first()).toHaveAttribute(
+    'data-day',
+    '2030-04-18',
+  )
   await expect
     .poll(() =>
       grid(page).evaluate((el) =>
@@ -269,7 +290,7 @@ test('hiding the window during a swipe drops noninteractive neighbours and keeps
       return event.defaultPrevented
     }, amount)
   expect(await flick(90)).toBe(true)
-  await expect(first).toHaveAttribute('data-day', '2030-04-22')
+  await expect(first).toHaveAttribute('data-day', '2030-04-16')
   await page.evaluate(() => {
     Object.defineProperty(document, 'hidden', { value: true, configurable: true })
     document.dispatchEvent(new Event('visibilitychange'))

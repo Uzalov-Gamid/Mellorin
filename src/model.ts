@@ -144,6 +144,7 @@ export type Source = {
 }
 export type CalendarPosition = {
   day: Day
+  rollingWeek?: boolean
   recorded: Day
   scroll: number
   left: number
@@ -285,15 +286,22 @@ export function weekNumber(day: Day) {
   const thursday = sumDays(monday(day), 3)
   return 1 + Math.floor(distance(monday(thursday.slice(0, 4) + '-01-04'), thursday) / 7)
 }
+// A scrolled week starts at the leftmost visible column. With weekends
+// hidden, moving one column from Friday lands on Monday and vice versa.
+export function shiftWeekColumn(first: Day, columns: number, showWeekends = true) {
+  const skipped = showWeekends ? 0 : 2 * Math.floor((weekday(first) + columns) / 5)
+  return sumDays(first, columns + skipped)
+}
 export function frame(
   anchor: Day,
   mode: Mode,
   n: number,
   prefs?: Pick<Prefs, 'weekStartsOn' | 'showWeekends'>,
+  rollingWeek = false,
 ) {
   if (mode === 'month') return range(weekStart(monthAt(anchor, 0), prefs?.weekStartsOn), 42)
   if (mode === 'week') {
-    const dates = range(weekStart(anchor, prefs?.weekStartsOn), 7)
+    const dates = range(rollingWeek ? anchor : weekStart(anchor, prefs?.weekStartsOn), 7)
     return prefs?.showWeekends === false ? dates.filter((d) => weekday(d) < 5) : dates
   }
   return range(anchor, mode === 'multi' ? clamp(n, 1, 14) : 1)

@@ -92,6 +92,11 @@ test('the first weekday is shared by the week, mini calendar, month and task dat
   await button(page, 'Open calendar workspace').click()
   await page.keyboard.press('2')
   await week(page, [14, 15, 16, 17, 18, 19, 20])
+  await page.locator('.grid-wrap').hover()
+  await page.mouse.wheel(90, 0)
+  await week(page, [15, 16, 17, 18, 19, 20, 21])
+  await button(page, 'Today').click()
+  await week(page, [14, 15, 16, 17, 18, 19, 20])
 })
 
 test('hiding weekends affects only the week and preserves Saturday entries across navigation', async ({
@@ -109,6 +114,11 @@ test('hiding weekends affects only the week and preserves Saturday entries acros
   await done(page)
   await week(page, [15, 16, 17, 18, 19])
   await expect(item).toHaveCount(0)
+  await page.locator('.grid-wrap').hover()
+  await page.mouse.wheel(-90, 0)
+  await week(page, [12, 15, 16, 17, 18])
+  await page.mouse.wheel(90, 0)
+  await week(page, [15, 16, 17, 18, 19])
   await button(page, 'Next period').click()
   await week(page, [22, 23, 24, 25, 26])
   await button(page, 'Previous period').click()
@@ -354,7 +364,7 @@ test('swiping and reduced motion are independent calendar preferences and surviv
   await done(page)
   expect(await swipe(-23)).toEqual({ consumed: true, preview: '' })
   await swipe(-72)
-  await week(page, [15, 16, 17, 18, 19, 20, 21])
+  await week(page, [21, 22, 23, 24, 25, 26, 27])
   expect(
     await grid
       .locator('.day-cell')

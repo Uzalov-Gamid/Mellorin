@@ -9,6 +9,8 @@ use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct Position {
     day: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    rolling_week: Option<bool>,
     scroll: f64,
     left: f64,
     task: Option<String>,
@@ -91,6 +93,7 @@ mod tests {
     fn position() -> Position {
         Position {
             day: "2030-04-15".into(),
+            rolling_week: None,
             scroll: 405.0,
             left: 0.,
             task: None,

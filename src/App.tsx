@@ -58,6 +58,7 @@ import {
   type Scope,
   type Mode,
   frame,
+  shiftWeekColumn,
   firstOpen,
   isSingle,
   UnsupportedShift,
@@ -428,15 +429,23 @@ function Calendar({
 }) {
   const { t, format } = useText()
   const prefs = data.settings[0]
-  const [{ day: anchor, swiped }, moveAnchor] = useState(() => ({
-    day: restorePosition(data)?.day || today(),
-    swiped: false,
-  }))
-  function setAnchor(next: React.SetStateAction<Day>, swiped = false) {
-    moveAnchor((previous) => {
-      const day = typeof next === 'function' ? next(previous.day) : next
-      return day === previous.day ? previous : { day, swiped }
-    })
+  const [calendarPosition, moveAnchor] = useState(() => {
+    const saved = restorePosition(data)
+    return {
+      day: saved?.day || today(),
+      rollingWeek: prefs.mode === 'week' && !!saved?.rollingWeek,
+      swiped: false,
+    }
+  })
+  const { day: anchor, rollingWeek, swiped } = calendarPosition
+  // Direct date choices (including Today) reset even when the chosen date
+  // happens to be the first column of a manually scrolled week.
+  function setAnchor(day: Day) {
+    moveAnchor((previous) =>
+      day === previous.day && !previous.rollingWeek
+        ? previous
+        : { day, rollingWeek: false, swiped: false },
+    )
   }
   const [expanded, setExpanded] = useState(false)
   const openedTask = useRef(false)
@@ -548,7 +557,7 @@ function Calendar({
   }
   const [carrying, carry] = useState(false)
   const focused = useRef<string | undefined>(restorePosition(data)?.selected || undefined)
-  useViewState(data, write, anchor, demo, focused, flushView, native && swiped)
+  useViewState(data, write, calendarPosition, demo, focused, flushView, native && swiped)
   useEffect(() => {
     const finish = () => carry(false)
     const track = (e: Event) => {
@@ -611,8 +620,8 @@ function Calendar({
   )
   const mode = plan ? 'multi' : prefs.mode
   const days = useMemo(
-    () => frame(anchor, mode, plannerOpen ? 4 : prefs.count, prefs),
-    [anchor, mode, prefs.count, prefs.weekStartsOn, prefs.showWeekends, plannerOpen],
+    () => frame(anchor, mode, plannerOpen ? 4 : prefs.count, prefs, rollingWeek),
+    [anchor, mode, prefs.count, prefs.weekStartsOn, prefs.showWeekends, plannerOpen, rollingWeek],
   )
   function openSettings(section: PreferenceSection) {
     setSettingsSection(section)
@@ -703,6 +712,16 @@ function Calendar({
     setMessage({ text: s })
   }
   function setPrefs(p: Partial<Prefs>) {
+    if (
+      rollingWeek &&
+      ((p.mode && p.mode !== prefs.mode) ||
+        ('weekStartsOn' in p && p.weekStartsOn !== prefs.weekStartsOn) ||
+        ('showWeekends' in p && p.showWeekends !== prefs.showWeekends))
+    ) {
+      moveAnchor((previous) =>
+        previous.rollingWeek ? { ...previous, rollingWeek: false, swiped: false } : previous,
+      )
+    }
     if (p.area) setExtra(undefined)
     if ('mode' in p || 'count' in p || p.drawer) setPlannerOpen(false)
     if ('defaultDuration' in p) setSuggestions((d) => ({ ...d, defaultMinutes: undefined }))
@@ -784,7 +803,7 @@ function Calendar({
       return
     }
     try {
-      await openWorkspace(viewport(anchor, o, focused.current))
+      await openWorkspace(viewport(anchor, o, focused.current, rollingWeek))
       setMenu('')
     } catch {
       notify(t('Could not open a window', 'Не удалось открыть окно'))
@@ -816,11 +835,20 @@ function Calendar({
     setAnchor(d)
     setSideOpen(false)
   }
-  function step(n: number, swipe = false) {
-    setAnchor(
-      (old) => (mode === 'month' ? monthAt(old, n) : sumDays(old, mode === 'week' ? 7 * n : n)),
-      swipe,
-    )
+  function step(n: number, source: 'period' | 'column' | 'swipe' = 'period') {
+    moveAnchor((previous) => {
+      const swiped = source === 'swipe'
+      const old = previous.day
+      if (mode === 'week' && source !== 'period') {
+        const first = frame(old, 'week', 7, prefs, previous.rollingWeek)[0]
+        return { day: shiftWeekColumn(first, n, prefs.showWeekends), rollingWeek: true, swiped }
+      }
+      return {
+        day: mode === 'month' ? monthAt(old, n) : sumDays(old, mode === 'week' ? 7 * n : n),
+        rollingWeek: mode === 'week' && previous.rollingWeek,
+        swiped,
+      }
+    })
   }
   function scale(dir: number) {
     const index = HOUR_LEVELS.indexOf(prefs.zoom)
@@ -1281,7 +1309,8 @@ function Calendar({
           break
         case 'ArrowLeft':
         case 'ArrowRight':
-          setAnchor((a) => sumDays(a, e.key === 'ArrowRight' ? 1 : -1))
+          if (mode === 'week') step(e.key === 'ArrowRight' ? 1 : -1, 'column')
+          else setAnchor(sumDays(anchor, e.key === 'ArrowRight' ? 1 : -1))
           break
         case 'Digit1':
         case 'Digit2':
@@ -2017,7 +2046,7 @@ function Calendar({
               edit={edit}
               editBlock={block}
               moveBlock={moveBlock}
-              navigate={(n) => step(n, true)}
+              navigate={(n) => step(n, 'swipe')}
               changeZoom={(zoom) => setPrefs({ zoom })}
               resizeAllDay={(allDayHeight) => setPrefs({ allDayHeight })}
               collapseAllDay={(compactAllDay) => setPrefs({ compactAllDay })}
