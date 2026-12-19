@@ -1,0 +1,89 @@
+/* Keep the same native dialog and form in both positions. */
+dialog[data-editor-position] > .dialog-head {
+  gap: 2px;
+}
+
+dialog[data-editor-position='popover']:has(> .dialog-head .editor-position) .editor-task-head {
+  padding-right: 70px;
+}
+
+.app-shell > dialog[data-editor-position='panel'][open] {
+  position: fixed;
+  inset: var(--editor-top, 0px) 0 auto auto;
+  margin: 0;
+  width: var(--task-panel-width, 376px);
+  height: calc(100dvh - var(--editor-top, 0px));
+  max-height: none;
+  border: 0;
+  border-left: 1px solid var(--border);
+  border-radius: 0;
+  box-shadow: none;
+  --sheet-from: 6px 0;
+}
+
+.app-shell > dialog[data-editor-position='panel'] > .dialog-head {
+  position: static;
+  min-height: 45px;
+  padding: 6px 9px 6px 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+.app-shell > dialog[data-editor-position='panel'] > .dialog-head h2 {
+  position: static;
+  width: auto;
+  height: auto;
+  clip-path: none;
+  margin-right: auto;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+dialog[data-editor-position='panel'] > .editor-form {
+  flex: 1;
+}
+
+dialog[data-editor-position='panel'] > .editor-form .editor-task-head {
+  padding-inline: 12px;
+}
+
+dialog[data-editor-position='panel'] > .editor-form .dialog-content {
+  flex: 1;
+  padding: 10px 14px 14px;
+  gap: 9px;
+}
+
+dialog[data-editor-position='panel'] > .editor-form .dialog-content input.title-input {
+  font-size: 18px;
+}
+
+dialog[data-editor-position='panel'] > .editor-form .dialog-content .editor-description {
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+dialog[data-editor-position='panel'] > .editor-form .editor-properties {
+  padding-top: 9px;
+  border-top: 1px solid var(--line);
+}
+
+dialog[data-editor-position='panel'] > .editor-form .editor-kind {
+  margin-top: 5px;
+}
+
+dialog[data-editor-position='panel'] > .editor-form footer {
+  padding-block: 10px;
+}
+
+@media (min-width: 820px) and (max-width: 979px) {
+  dialog[data-editor-position='panel'] .editor-kind .kinds button {
+    padding-inline: 4px;
+    gap: 3px;
+  }
+  dialog[data-editor-position='panel'] .editor-kind .icon {
+    width: 26px;
+  }
+  dialog[data-editor-position='panel'] footer :is(.plain, .primary) {
+    padding-inline: 7px;
+  }
+}

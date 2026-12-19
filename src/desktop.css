@@ -25,11 +25,11 @@ button:not(:disabled):active {
   box-shadow: none;
 }
 .secondary {
-  background: #353537;
+  background: var(--secondary);
   border-color: transparent;
 }
 .secondary:hover:not(:disabled) {
-  background: #414144;
+  background: var(--secondary-hover);
 }
 .icon {
   height: 29px;
@@ -90,8 +90,8 @@ dialog footer {
 .toast,
 .demo-strip {
   color: var(--ink);
-  background: #303033;
-  border: 1px solid #444446;
+  background: var(--surface-raised);
+  border: 1px solid var(--surface-border);
 }
 .toast button,
 .demo-strip button {
@@ -260,7 +260,7 @@ dialog footer {
   background: transparent;
   border: 0;
   border-radius: 5px;
-  color: #b1b1b5;
+  color: var(--surface-ink);
 }
 .calendar-main > .toolbar .date-nav svg,
 .calendar-main > .toolbar > .icon svg,
@@ -315,7 +315,7 @@ dialog footer {
 .calendar-main > .toolbar button[aria-pressed='true'],
 .calendar-main > .toolbar > .icon.accent {
   background: var(--hover);
-  color: #fff;
+  color: var(--menu-current);
 }
 .calendar-main > .toolbar > .planner-trigger[aria-pressed='true'] {
   background: var(--menu-active);
@@ -476,7 +476,7 @@ dialog footer {
   font-size: 10px;
   color: var(--muted);
   padding: 1px 6px;
-  background: #28282a;
+  background: var(--time-offset);
   border-radius: 5px;
   margin-left: 12px;
 }
@@ -497,7 +497,7 @@ dialog footer {
 .calendar-main .date-head .day-label:hover b {
   min-width: 25px;
   border-radius: 50%;
-  background: #434346;
+  background: var(--date-hover);
   color: var(--ink);
 }
 .calendar-main .date-head .day-label.today b {
@@ -533,12 +533,12 @@ dialog footer {
 }
 .hour-labels > span {
   font-size: 12px;
-  color: #b8b8bd;
+  color: var(--time-label);
   font-weight: 400;
 }
 .hour-labels > span.minor-tick {
   font-size: 10px;
-  color: #a8a8ae;
+  color: var(--time-minor);
   opacity: 0;
 }
 .hour-labels:hover > span.minor-tick {
@@ -550,7 +550,7 @@ dialog footer {
   font-size: 12px;
 }
 .grid-wrap .day-cell {
-  border-left: 1px dashed #343436;
+  border-left: 1px dashed var(--day-divider);
 }
 .grid-wrap .day-cell:first-child {
   border-left-style: solid;
@@ -617,6 +617,10 @@ dialog footer {
 }
 .event:not(.faded).brief .event-body {
   padding-block: 0;
+}
+/* The card fill switches instantly. Keep the title in sync with its background. */
+.event .event-body {
+  transition-property: background, box-shadow;
 }
 .event .event-time {
   order: 1;
@@ -721,7 +725,7 @@ dialog footer {
 .block,
 .band {
   border-radius: 4px;
-  background-color: color-mix(in srgb, var(--tone) 7%, #222);
+  background-color: color-mix(in srgb, var(--tone) 7%, var(--block-base));
   background-image: repeating-linear-gradient(45deg, transparent 0 3px, #ffffff05 3px 4px);
   border: 0;
 }

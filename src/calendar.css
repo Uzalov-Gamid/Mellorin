@@ -659,9 +659,6 @@
   }
 }
 @media (max-width: 740px) {
-  .toolbar .search-top {
-    display: none;
-  }
   .toolbar {
     flex-wrap: wrap;
     min-height: 92px;

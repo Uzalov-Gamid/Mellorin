@@ -1,0 +1,207 @@
+.meeting-icon {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  vertical-align: middle;
+}
+
+/* Preserve the title's text flow and the independent completion control. */
+.list-workspace :is(.card-line, .time-name, .time-unscheduled) .meeting-icon {
+  width: 15px;
+  height: 15px;
+  pointer-events: none;
+}
+.list-card .card-line > .meeting-icon {
+  display: inline-block;
+  vertical-align: -3px;
+  margin-inline-end: 5px;
+}
+.timeline :is(.time-name, .time-unscheduled .side-btn) > .meeting-icon {
+  margin-inline-end: -3px;
+}
+
+.meeting-entry {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  max-height: min(250px, 33vh);
+  overflow: auto;
+  font-size: 13px;
+  color: var(--muted);
+}
+.meeting-option,
+.meeting-provider,
+.meeting-join {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.meeting-option {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+.meeting-provider {
+  min-width: 0;
+  color: var(--ink);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.meeting-join {
+  padding: 3px 4px;
+  min-height: 26px;
+  border-radius: 4px;
+  color: var(--action);
+  font-weight: 550;
+  font-size: 13px;
+}
+.meeting-join:hover {
+  text-decoration: underline;
+}
+.meeting-message {
+  width: 100%;
+}
+
+/* Preserve the task's tone, including a manual override. A ring instead of
+   the left stripe distinguishes a call from other entries in the same list. */
+:is(.grid-wrap, .month) :is(.event, .all-item)[data-meeting] {
+  --card: color-mix(in srgb, var(--card-fill) 46%, white);
+  --card-hover: color-mix(in srgb, var(--card-fill) 62%, white);
+  --card-border: color-mix(in srgb, var(--tone) 76%, #17181d);
+  box-shadow: inset 0 0 0 1.5px var(--card-border);
+  border-radius: 4px;
+}
+:is(.grid-wrap, .month) :is(.event, .all-item)[data-meeting]::before {
+  content: none;
+}
+:is(.grid-wrap, .month) .all-item[data-meeting] {
+  padding-left: 4px;
+}
+.all-item .meeting-icon,
+.event.faded .meeting-icon {
+  width: 16px;
+  height: 16px;
+}
+.event.faded .meeting-icon {
+  margin-right: 4px;
+}
+/* Timed cards have a fixed frame. Reserve room for the bottom action
+   only when two lines of title and the time would collide with it. */
+.day-cell .event[data-meeting]:not(.faded) {
+  container-type: size;
+}
+.event[data-meeting]:not(.faded) .event-body {
+  padding-inline: 28px 5px;
+}
+.event[data-meeting] .event-body > .meeting-icon {
+  position: absolute;
+  left: 5px;
+  top: 4px;
+}
+.event.brief[data-meeting] .event-body > .meeting-icon {
+  top: 50%;
+  transform: translateY(-50%);
+  width: 16px;
+  height: 16px;
+}
+.event[data-meeting][data-kind='task'] .event-body {
+  padding-right: 26px;
+}
+.event[data-meeting] > .tick {
+  left: auto;
+  right: 2px;
+}
+.event[data-meeting] > .meeting-join {
+  position: absolute;
+  right: 5px;
+  bottom: 7px;
+  display: none;
+  min-height: 21px;
+  gap: 2px;
+  padding: 2px 3px;
+  color: inherit;
+  font-size: 11.5px;
+}
+.event[data-meeting]:not([data-nesting='host']) .event-time {
+  margin-left: -19px;
+  width: calc(100% + 19px);
+}
+.event[data-meeting][data-kind='task']:not([data-nesting='host']) .event-time {
+  width: calc(100% + 40px);
+}
+@container (min-width: 105px) {
+  .event[data-meeting]:not([data-inline-join]) > .meeting-join {
+    display: flex;
+  }
+}
+@container (min-width: 105px) and (height < 84px) {
+  .event[data-meeting]:not([data-inline-join]):has(.meeting-join) .event-title {
+    display: block;
+    white-space: nowrap;
+  }
+}
+@container (min-width: 105px) and (height < 66px) {
+  .event[data-meeting]:not([data-inline-join]):has(.meeting-join) .event-body {
+    padding-top: 3px;
+    gap: 0;
+  }
+  .event[data-meeting]:not([data-inline-join]):has(.meeting-join) .event-time {
+    line-height: 13px;
+  }
+  .event[data-meeting]:not([data-inline-join]):has(.meeting-join) .meeting-icon {
+    top: 3px;
+    width: 15px;
+    height: 15px;
+  }
+}
+/* A wide day column can put the action beside a short title. Keep its
+   target separate from the task checkbox and the top/bottom resize edges. */
+@container (min-width: 290px) {
+  .event[data-meeting][data-inline-join] > .meeting-join {
+    display: flex;
+    top: 50%;
+    bottom: auto;
+    transform: translateY(-50%);
+  }
+  .event[data-meeting][data-inline-join][data-kind='task'] > .meeting-join {
+    right: 30px;
+  }
+  .event[data-meeting][data-inline-join] .event-body {
+    padding-right: 150px;
+  }
+  .event[data-meeting][data-inline-join] .event-body .event-time {
+    width: calc(100% + 19px);
+  }
+  .event[data-meeting][data-inline-join] .event-title {
+    display: block;
+    white-space: nowrap;
+  }
+}
+@container (max-width: 119px) {
+  .event[data-meeting] > .meeting-join svg {
+    display: none;
+  }
+}
+@container (min-width: 61px) {
+  .day-cell .event[data-meeting][data-kind='task']:not([data-nesting='host']) > .handle.upper,
+  .day-cell .event.brief[data-meeting][data-kind='task']:not([data-nesting='host']) > .handle.lower {
+    left: 0;
+    right: 27px;
+  }
+}
+@container (max-width: 60px) {
+  .event[data-meeting]:not(.faded) .event-body {
+    padding-inline: 20px 2px;
+  }
+  .event[data-meeting] .event-body > .meeting-icon {
+    left: 3px;
+    width: 14px;
+    height: 14px;
+  }
+  .event[data-meeting]:not([data-nesting='host']) .event-body .event-time {
+    width: calc(100% + 17px);
+    margin-left: -17px;
+  }
+}

@@ -27,6 +27,7 @@ import {
   deviceToZone,
 } from './model'
 import { native } from './storage'
+import { meetingLink, meetingLinks } from './meeting'
 
 const key = z
   .string()
@@ -188,6 +189,8 @@ const schema = z.object({
           swipeNavigation: z.boolean().optional(),
           reduceMotion: z.boolean().optional(),
           dimCompleted: z.boolean().optional(),
+          theme: z.enum(['dark', 'light']).optional(),
+          softCards: z.boolean().optional(),
           mode: z.enum(['day', 'multi', 'month', 'week']),
           count: z.number().int().min(1).max(14),
           compactAllDay: z.boolean().optional(),
@@ -355,10 +358,40 @@ function localRule(rule: string, zone: string | undefined, minute: number | null
     return 'UNTIL=' + day.replaceAll('-', '')
   })
 }
-function metadata(c: Component, t: Task) {
-  t.notes = [val(c, 'location'), val(c, 'description')].filter(Boolean).join('\n').slice(0, 100000)
+function invitationNotes(c: Component, task: Task, base?: Task) {
+  const description = val(c, 'description')
+  const location = val(c, 'location')
+  const room = meetingLink(location.trim())
+  let notes =
+    room && meetingLinks(description).has(room.url)
+      ? description
+      : [location, description].filter(Boolean).join('\n')
+  notes = notes.slice(0, 100000)
+  if (task.kind === 'note' || (!c.hasProperty('url') && !c.hasProperty('conference'))) return notes
+  const extra = new Set<string>()
+  for (const prop of [...c.getAllProperties('conference'), ...c.getAllProperties('url')]) {
+    const link = meetingLink(String(prop.getFirstValue() ?? '').trim())
+    if (link) extra.add(link.url)
+  }
+  if (!extra.size) return notes
+  // An override can change just the room. Keep inherited prose, replacing
+  // only standalone meeting links, never editing an inline description.
+  if (base && !c.hasProperty('description') && !c.hasProperty('location'))
+    notes = base.notes
+      .split('\n')
+      .filter((s) => !meetingLink(s.trim()))
+      .join('\n')
+  const present = meetingLinks(task.title + '\n' + notes)
+  for (const url of extra) {
+    const suffix = (notes ? '\n' : '') + url
+    if (!present.has(url) && notes.length + suffix.length <= 100000) notes += suffix
+  }
+  return notes
+}
+function metadata(c: Component, t: Task, base?: Task) {
   const kind = val(c, 'x-mellorin-kind').toLowerCase()
   if (kind === 'task' || kind === 'note' || kind === 'event') t.kind = kind
+  t.notes = invitationNotes(c, t, base)
   const tint = val(c, 'x-mellorin-color')
   if (/^#[0-9A-Fa-f]{6}$/.test(tint)) t.color = tint
   const state = val(c, 'x-mellorin-status').toUpperCase() || val(c, 'status').toUpperCase()
@@ -415,7 +448,7 @@ function event(c: Component, uid: string, base?: { task: Task; day: Day }) {
   )
   t.uid = uid
   if (start?.zone) t.timeZone = start.zone
-  metadata(c, t)
+  metadata(c, t, base?.task)
   const end = c.getFirstProperty('dtend') || (from && due)
   const dur = c.getFirstPropertyValue('duration')
   const length =
@@ -477,7 +510,10 @@ function exception(c: Component, t: Task) {
   if (next.title !== t.title) patch.title = next.title
   if (own && next.color !== t.color) patch.color = next.color || ''
   if (next.duration !== t.duration) patch.duration = next.duration
-  if (next.notes !== t.notes && (own || c.hasProperty('description') || c.hasProperty('location')))
+  if (
+    next.notes !== t.notes &&
+    (next.notes || own || c.hasProperty('description') || c.hasProperty('location'))
+  )
     patch.notes = next.notes
   if (own && next.kind !== t.kind) patch.kind = next.kind
   if (own || c.hasProperty('status')) {

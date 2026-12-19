@@ -17,8 +17,10 @@ describe('desktop appearance', () => {
       readFileSync('src-tauri/icons/icon-source.svg', 'utf8'),
     )
   })
-  it('keeps action labels, selected items and focus accents legible', () => {
-    const css = readFileSync('src/theme.css', 'utf8') + readFileSync('src/preferences.css', 'utf8')
+  it.each(['dark', 'light'])('keeps labels, selections and focus accents legible in %s', (theme) => {
+    const palette = readFileSync('src/theme.css', 'utf8')
+    const selector = theme === 'dark' ? ':root {' : ":root[data-theme='light'] {"
+    const css = palette.split(selector)[1].split('}')[0] + readFileSync('src/preferences.css', 'utf8')
     const colors = new Map(
       Array.from(css.matchAll(/--([\w-]+): #([\da-f]{3,6});/g), (m) => [m[1], m[2]]),
     )
@@ -31,12 +33,18 @@ describe('desktop appearance', () => {
       })
       return 0.2126 * r + 0.7152 * g + 0.0722 * b
     }
-    const ratio = (light: string, dark: string) => (luminance(light) + 0.05) / (luminance(dark) + 0.05)
+    const ratio = (ink: string, surface: string) => {
+      const [a, b] = [luminance(ink), luminance(surface)]
+      return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)
+    }
     for (const bg of ['action', 'accent-hover'])
       expect(ratio(bg, 'accent-label')).toBeGreaterThanOrEqual(4.5)
     expect(ratio('accent', 'panel')).toBeGreaterThanOrEqual(4.5)
     expect(ratio('menu-selected', 'menu-active')).toBeGreaterThanOrEqual(4.5)
-    expect(ratio('action', 'pref-bg')).toBeGreaterThanOrEqual(3)
+    expect(ratio('action', theme === 'dark' ? 'pref-bg' : 'paper')).toBeGreaterThanOrEqual(3)
+    for (const ink of ['ink', 'muted', 'quiet'])
+      for (const surface of ['paper', 'soft', 'panel', 'menu-surface'])
+        expect(ratio(ink, surface), ink + ' on ' + surface).toBeGreaterThanOrEqual(4.5)
   })
   it('keeps identity and fallback colors for lists without a custom accent', () => {
     const s = example('2030-04-15', true)

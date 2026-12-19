@@ -480,7 +480,7 @@
 }
 .desk-time-strip {
   height: 8px;
-  background: #5c5f65;
+  background: var(--time-track);
   position: relative;
   border-radius: 3px;
   overflow: hidden;

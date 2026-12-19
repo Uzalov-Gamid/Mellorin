@@ -252,7 +252,7 @@ test('narrow Russian editor keeps the action row visible through long forms and 
   await saved(page)
 })
 
-test('completed cards soften without losing their list stripe or task color', async ({ page }) => {
+test('classic fills keep exact colors and list stripes on completed cards', async ({ page }) => {
   await page.evaluate(
     async ({ model, storage }) => {
       const { load, save, native } = await import(storage)
@@ -271,6 +271,11 @@ test('completed cards soften without losing their list stripe or task color', as
     { model: '/src/model.ts', storage: '/src/storage.ts' },
   )
   await page.reload()
+  await button(page, 'More options').click()
+  const subtle = button(page, 'Subtle card colors')
+  await expect(subtle).toHaveAttribute('aria-pressed', 'true')
+  await subtle.click()
+  await page.keyboard.press('Escape')
   const blue = 'rgb(174, 203, 235)',
     pink = 'rgb(247, 191, 193)'
   const inbox = 'rgb(112, 165, 236)',

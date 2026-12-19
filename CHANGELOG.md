@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### 1.0.0-alpha.22
+
+- Open Tasks next to Planner to place work on the current calendar. Switch back from the four-day preview without losing an unfinished title, search or expanded groups.
+- Open a calendar entry near its time slot or a list entry in a right-hand panel. Move the same editor between both positions at window widths of 820 pixels and up. Keep the draft, subtasks, keyboard focus and the previous workspace.
+- Use a denser date header and subtle card fills with a list color stripe by default. Restore solid fills in More options or switch between dark and light in Settings → General.
+- Paste a supported Google Meet, Zoom or Microsoft Teams link into a task or event. Join from the editor or a roomy calendar card. Multiple links require an explicit choice. The example week uses a disabled meeting.
+- Show the meeting provider and a short caption in lists, boards and timelines. Keep the original text for search and editing. Recognize compatible URL and CONFERENCE fields when importing new iCalendar events.
+- Keep each workspace’s expanded lists independent so a full list does not repeat the same tasks in the sidebar. Preserve quick-add drafts across switches.
+
 ### 1.0.0-alpha.21
 
 - Open saved entries without selecting their titles. A blank new task still accepts the first keystroke. Descriptions grow and shrink with the text, with scrolling for long notes.

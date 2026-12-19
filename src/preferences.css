@@ -1,7 +1,6 @@
 /* Keep the standard Sheet focus/close behaviour. The preferences surface
    has two independently scrollable panes and one persistent action bar. */
 dialog.wide:has(> .pref-shell) {
-  color-scheme: dark;
   --pref-bg: #1c1c1e;
   --pref-pane: #262628;
   --pref-line: #38383c;
@@ -10,6 +9,11 @@ dialog.wide:has(> .pref-shell) {
   --pref-accent: var(--action);
   --pref-focus: var(--accent);
   --pref-border: #535358;
+  --pref-hover: #ffffff0d;
+  --pref-selected: #39393e;
+  --pref-scrollbar: #55555d;
+  --pref-button-hover: #333338;
+  --pref-error: #ffc9b8;
   --pref-pad: clamp(24px, 3.6vw, 46px);
   --pref-rail: clamp(210px, 24vw, 232px);
   --pref-header: 70px;
@@ -28,6 +32,24 @@ dialog.wide:has(> .pref-shell) {
 dialog.wide:has(> .pref-shell)::backdrop {
   background: #07070b87;
   backdrop-filter: blur(1.5px);
+}
+:root[data-theme='light'] dialog.wide:has(> .pref-shell) {
+  --pref-bg: var(--paper);
+  --pref-pane: var(--soft);
+  --pref-line: var(--line);
+  --pref-ink: var(--ink);
+  --pref-muted: var(--muted);
+  --pref-border: var(--border);
+  --pref-hover: var(--hover);
+  --pref-selected: var(--menu-active);
+  --pref-scrollbar: #acb5c3;
+  --pref-button-hover: var(--hover);
+  --pref-error: var(--danger);
+  border-color: var(--menu-border);
+  box-shadow: var(--shadow);
+}
+:root[data-theme='light'] dialog.wide:has(> .pref-shell)::backdrop {
+  background: #1a253738;
 }
 dialog:has(> .pref-shell) > .dialog-head {
   position: absolute;
@@ -148,11 +170,11 @@ dialog:has(> .pref-shell) > .dialog-head .icon {
 .pref-sections button:hover,
 .pref-search .icon:hover,
 dialog:has(> .pref-shell) > .dialog-head .icon:hover {
-  background: #ffffff0d;
+  background: var(--pref-hover);
   color: var(--pref-ink);
 }
 .pref-sections button[aria-current='page'] {
-  background: #39393e;
+  background: var(--pref-selected);
   font-weight: 560;
 }
 .pref-sections button[aria-current='page'] svg {
@@ -177,7 +199,7 @@ dialog:has(> .pref-shell) > .dialog-head .icon:hover {
   flex: 1;
   min-height: 0;
   padding: 9px var(--pref-pad) 24px;
-  scrollbar-color: #55555d transparent;
+  scrollbar-color: var(--pref-scrollbar) transparent;
   scrollbar-width: thin;
 }
 .pref-scroll:focus-visible {
@@ -235,7 +257,7 @@ dialog:has(> .pref-shell) > .dialog-head .icon:hover {
   height: 9px;
   border-radius: 50%;
   margin-right: 8px;
-  box-shadow: 0 0 0 1px #ffffff38;
+  box-shadow: 0 0 0 1px var(--swatch-outline);
 }
 .pref-sidebar-section .pref-group > p {
   margin-bottom: 6px;
@@ -399,7 +421,7 @@ dialog:has(> .pref-shell) > .dialog-head .icon:hover {
   background: var(--pref-muted);
 }
 .pref-secondary:hover {
-  background: #333338;
+  background: var(--pref-button-hover);
 }
 .pref-primary {
   min-width: 94px;
@@ -441,13 +463,13 @@ dialog:has(> .pref-shell) > .dialog-head .icon:hover {
   font-size: 12px;
 }
 .pref-error {
-  color: #ffc9b8;
+  color: var(--pref-error);
   flex: 1;
   min-width: 0;
 }
 .pref-control > input[aria-invalid='true'],
 .pref-duration:has([aria-invalid='true']) {
-  border-color: #ffc9b8;
+  border-color: var(--pref-error);
 }
 .pref-empty {
   padding: 54px 0;

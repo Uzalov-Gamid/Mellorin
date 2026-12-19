@@ -4,7 +4,7 @@ import {
   useEffect,
   useRef,
   type ReactNode,
-  type ButtonHTMLAttributes,
+  type ComponentPropsWithRef,
 } from 'react'
 import { X, Check, CalendarDays, Clock3, FileText } from 'lucide-react'
 import { macWindow } from './windowChrome'
@@ -52,7 +52,7 @@ export function IconButton({
   children,
   className,
   ...props
-}: ButtonHTMLAttributes<HTMLButtonElement> & { label: string }) {
+}: ComponentPropsWithRef<'button'> & { label: string }) {
   return (
     <button
       type="button"
@@ -70,6 +70,8 @@ export function Sheet({
   close,
   children,
   onOutside,
+  editorPosition,
+  headerAction,
   wide = false,
   small = false,
 }: {
@@ -77,6 +79,8 @@ export function Sheet({
   close: () => void
   children: ReactNode
   onOutside?: () => void
+  editorPosition?: 'popover' | 'panel'
+  headerAction?: ReactNode
   wide?: boolean
   small?: boolean
 }) {
@@ -101,6 +105,21 @@ export function Sheet({
   }, [])
   useEffect(() => {
     const dialog = r.current!
+    if (editorPosition === 'panel') {
+      // The demo and error banners stay above both halves of the workspace.
+      const workspace = dialog.parentElement?.querySelector<HTMLElement>(':scope > .workspace')
+      if (!workspace) return
+      const place = () => {
+        dialog.style.setProperty('--editor-top', workspace.getBoundingClientRect().top + 'px')
+      }
+      place()
+      const observer = new ResizeObserver(place)
+      observer.observe(workspace)
+      return () => {
+        observer.disconnect()
+        dialog.style.removeProperty('--editor-top')
+      }
+    }
     if (!origin || !dialog.querySelector(':scope > .editor-sheet')) return
     const resize = () => {
       if (innerWidth < 740) {
@@ -135,11 +154,14 @@ export function Sheet({
     return () => {
       observer.disconnect()
       window.removeEventListener('resize', resize)
+      dialog.style.cssText = ''
+      delete dialog.dataset.from
     }
-  }, [origin])
+  }, [origin, editorPosition])
   return (
     <dialog
       ref={r}
+      data-editor-position={editorPosition}
       className={wide ? 'wide' : small ? 'small' : ''}
       aria-label={title}
       onCancel={(e) => {
@@ -163,6 +185,7 @@ export function Sheet({
     >
       <div className="dialog-head">
         <h2>{title}</h2>
+        {headerAction}
         <IconButton label={t('Close', 'Закрыть')} onClick={close}>
           <X size={18} />
         </IconButton>

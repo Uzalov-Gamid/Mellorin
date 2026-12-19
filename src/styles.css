@@ -446,7 +446,7 @@ main {
   align-items: center;
   flex: none;
   background: transparent;
-  color: color-mix(in srgb, var(--list-color, var(--tone)) 44%, #f9f8ff);
+  color: color-mix(in srgb, var(--list-color, var(--tone)) 44%, var(--tick-base));
 }
 .tick {
   position: relative;

@@ -1,5 +1,6 @@
 mod files;
 mod links;
+mod meeting;
 #[cfg(test)]
 mod volume;
 #[cfg(target_os = "macos")]
@@ -252,6 +253,7 @@ pub fn run() {
             read_calendar,
             commit_calendar,
             links::take_task_links,
+            meeting::open_meeting,
             windows::open_workspace_window,
             files::export_file,
             files::read_feed

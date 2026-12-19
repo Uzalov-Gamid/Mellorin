@@ -66,6 +66,24 @@ test('list disclosure leaves calendar in place and preserves open tasks and draf
   await expect(p.locator('.list-workspace h1')).toHaveText('Work')
 })
 
+test('calendar previews do not repeat beside full lists and keep pending input on return', async ({
+  page,
+}) => {
+  const side = sidebar(page)
+  await add(page, 'Plan a rehearsal')
+  await title(page).fill('Ask for the room')
+  await button(side, 'Work').click()
+  await expect(page.locator('.list-workspace h1')).toHaveText('Work')
+  await expect(page.locator('.list-workspace .card-line')).toContainText('Plan a rehearsal')
+  await expect(preview(page, 'Plan a rehearsal')).toHaveCount(0)
+  await button(side, 'Expand tasks in Work').click()
+  await expect(title(page)).toHaveValue('Ask for the room')
+  await button(side, 'Collapse tasks in Work').click()
+  await button(rail(page), 'Open calendar workspace').click()
+  await expect(preview(page, 'Plan a rehearsal')).toBeVisible()
+  await expect(title(page)).toHaveValue('Ask for the room')
+})
+
 test('preview drag updates a single task and sidebar filters use all open lists', async ({
   page: p,
 }) => {

@@ -75,6 +75,8 @@ import {
 } from './lists'
 import { Sheet, IconButton, useText } from './ui'
 import { listColor } from './colors'
+import { meetingFor } from './meeting'
+import { MeetingIcon } from './meetingUI'
 
 function listTone(list?: List, task?: Occurrence) {
   const color = task?.color || listColor(list)
@@ -436,41 +438,53 @@ function Timeline({
             </button>
           ))}
         </div>
-        {scheduled.slice(0, scheduledLimit).map(({ o, from, to, first, last }) => (
-          <div
-            key={o.key}
-            style={listTone(owners.get(o.list), o)}
-            className={
-              'time-row' + (selected.has(o.key) ? ' marked' : '') + (closed(o) ? ' finished' : '')
-            }
-          >
-            <button className="time-name" aria-pressed={selected.has(o.key)} onClick={() => open(o)}>
-              <ListDot list={owners.get(o.list)} />
-              <span className="ellipsis">{o.title}</span>
-            </button>
-            {days.map((d, i) => (
-              <i
-                key={d}
-                style={{ gridColumn: i + 2 }}
-                className={d === now ? 'now' : weekends.has(d) ? 'rest-day' : ''}
-              />
-            ))}
-            <button
-              className="time-bar"
-              aria-description={
-                short(first) +
-                (last === first ? '' : ' – ' + short(last)) +
-                (o.start !== null ? ' · ' + time(o.start) : '')
+        {scheduled.slice(0, scheduledLimit).map(({ o, from, to, first, last }) => {
+          const meeting = meetingFor(o)
+          const title = meeting?.title ?? o.title
+          const provider = meeting?.links[0].provider
+          return (
+            <div
+              key={o.key}
+              data-meeting={provider}
+              style={listTone(owners.get(o.list), o)}
+              className={
+                'time-row' + (selected.has(o.key) ? ' marked' : '') + (closed(o) ? ' finished' : '')
               }
-              aria-label={o.title}
-              aria-pressed={selected.has(o.key)}
-              style={{ gridColumn: from + 2 + ' / ' + (to + 2) }}
-              onClick={() => open(o)}
             >
-              <span className="ellipsis">{o.start == null ? o.title : time(o.start)}</span>
-            </button>
-          </div>
-        ))}
+              <button
+                className="time-name"
+                aria-description={provider}
+                aria-pressed={selected.has(o.key)}
+                onClick={() => open(o)}
+              >
+                <ListDot list={owners.get(o.list)} />
+                {provider && <MeetingIcon provider={provider} />}
+                <span className="ellipsis">{title}</span>
+              </button>
+              {days.map((d, i) => (
+                <i
+                  key={d}
+                  style={{ gridColumn: i + 2 }}
+                  className={d === now ? 'now' : weekends.has(d) ? 'rest-day' : ''}
+                />
+              ))}
+              <button
+                className="time-bar"
+                aria-description={
+                  short(first) +
+                  (last === first ? '' : ' – ' + short(last)) +
+                  (o.start !== null ? ' · ' + time(o.start) : '')
+                }
+                aria-label={title}
+                aria-pressed={selected.has(o.key)}
+                style={{ gridColumn: from + 2 + ' / ' + (to + 2) }}
+                onClick={() => open(o)}
+              >
+                <span className="ellipsis">{o.start == null ? title : time(o.start)}</span>
+              </button>
+            </div>
+          )
+        })}
         <ShowMore count={scheduledLimit} total={scheduled.length} onClick={() => more('scheduled')} />
         {!scheduled.length && (
           <p className="hint">
@@ -484,17 +498,24 @@ function Timeline({
             {t('No date', 'Без даты')}
             <small>{unscheduled.length}</small>
           </strong>
-          {unscheduled.slice(0, undatedLimit).map((o) => (
-            <button
-              key={o.key}
-              className={'side-btn' + (closed(o) ? ' finished' : '')}
-              aria-pressed={selected.has(o.key)}
-              onClick={() => open(o)}
-            >
-              <ListDot list={owners.get(o.list)} />
-              <span>{o.title}</span>
-            </button>
-          ))}
+          {unscheduled.slice(0, undatedLimit).map((o) => {
+            const meeting = meetingFor(o)
+            const provider = meeting?.links[0].provider
+            return (
+              <button
+                key={o.key}
+                className={'side-btn' + (closed(o) ? ' finished' : '')}
+                data-meeting={provider}
+                aria-description={provider}
+                aria-pressed={selected.has(o.key)}
+                onClick={() => open(o)}
+              >
+                <ListDot list={owners.get(o.list)} />
+                {provider && <MeetingIcon provider={provider} />}
+                <span>{meeting?.title ?? o.title}</span>
+              </button>
+            )
+          })}
           <ShowMore count={undatedLimit} total={unscheduled.length} onClick={() => more('undated')} />
         </div>
       )}
@@ -1085,7 +1106,11 @@ export default function Lists({ data, actions: a, initialQuery, reset }: Props) 
     const l = titleIndex.get(o.list)
     const details = view.details !== false
     const checked = picked.has(o.key)
-    const title = o.title
+    // Resolve only the mounted batch. Search and sorting use the original fields.
+    const meeting = meetingFor(o, details)
+    const title = meeting?.title ?? o.title
+    const notes = meeting?.preview ?? o.notes
+    const provider = meeting?.links[0].provider
     const listMeta = !list && l && owner !== o.list
     const hasMeta =
       listMeta || o.date || o.recurring || o.checks.length || o.tags.length || o.priority || o.reminder
@@ -1094,6 +1119,7 @@ export default function Lists({ data, actions: a, initialQuery, reset }: Props) 
         key={o.key}
         data-key={o.key}
         data-id={o.id}
+        data-meeting={provider}
         data-depth={depth}
         className={
           'list-card' +
@@ -1160,6 +1186,7 @@ export default function Lists({ data, actions: a, initialQuery, reset }: Props) 
         <button
           className="card-title"
           aria-label={title}
+          aria-description={provider}
           onKeyDown={(e) => {
             if (e.key !== 'ContextMenu' && !(e.shiftKey && e.key === 'F10')) return
             e.preventDefault()
@@ -1181,8 +1208,11 @@ export default function Lists({ data, actions: a, initialQuery, reset }: Props) 
             if (!editing) a.inspect(o)
           }}
         >
-          <span className="card-line">{title}</span>
-          {details && o.notes && <span className="card-notes">{o.notes}</span>}
+          <span className="card-line">
+            {provider && <MeetingIcon provider={provider} />}
+            {title}
+          </span>
+          {details && notes && <span className="card-notes">{notes}</span>}
           {details && !!hasMeta && (
             <span className="card-meta">
               {listMeta && (

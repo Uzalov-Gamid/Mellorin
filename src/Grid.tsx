@@ -5,6 +5,8 @@ import type { DraftSlot } from './Editors'
 import './selectionDraft.css'
 import type { PlannerSlot } from './plannerPreview'
 import { eventColors } from './colors'
+import { meetingFor } from './meeting'
+import { JoinMeeting, MeetingIcon } from './meetingUI'
 import {
   Fragment,
   useEffect,
@@ -150,6 +152,14 @@ export default function Grid(props: Props) {
   const scale = zoom / 60
   const { trackDays, trackItems } = props
   const byDay = useMemo(() => splitDays(trackItems, trackDays), [trackItems, trackDays])
+  const meetings = useMemo(() => {
+    const result = new Map<string, NonNullable<ReturnType<typeof meetingFor>>>()
+    for (const occ of trackItems) {
+      const meeting = meetingFor(occ)
+      if (meeting) result.set(occ.key, meeting)
+    }
+    return result
+  }, [trackItems])
   const dayIds = useMemo(
     () =>
       new Map(
@@ -587,17 +597,21 @@ export default function Grid(props: Props) {
     document.addEventListener('keydown', escape, true)
   }
   function draggable(occ: Occurrence) {
+    const meeting = meetings.get(occ.key)
+    const provider = meeting?.links[0].provider
     if (layer && layer !== occ.layer)
       return (
         <span
           key={occ.key}
           className="all-item faded"
+          data-meeting={provider}
           aria-hidden="true"
           data-mark={mark(occ.list)}
           data-kind={occ.kind}
           style={colors(occ)}
         >
-          {occ.title}
+          {provider && <MeetingIcon provider={provider} />}
+          <span>{meeting?.title ?? occ.title}</span>
         </span>
       )
     return (
@@ -608,6 +622,8 @@ export default function Grid(props: Props) {
           (movingKeys.has(occ.key) ? ' moving' : '')
         }
         data-key={occ.key}
+        data-meeting={provider}
+        aria-description={provider}
         aria-pressed={props.selection.has(occ.key)}
         onContextMenu={(e) => {
           e.preventDefault()
@@ -634,9 +650,10 @@ export default function Grid(props: Props) {
           } else open(occ)
         }}
       >
+        {provider && <MeetingIcon provider={provider} />}
         {occ.kind === 'task' && <span className={'marker' + (occ.done ? ' filled' : '')} />}
         {occ.start !== null && mode === 'month' && <small>{time(occ.start)}</small>}
-        <span>{occ.title}</span>
+        <span>{meeting?.title ?? occ.title}</span>
       </button>
     )
   }
@@ -1003,16 +1020,19 @@ export default function Grid(props: Props) {
                 ))}
                 {back.map((s) => {
                   const frame = { top: s.start * scale, height: (s.end - s.start) * scale }
+                  const meeting = meetings.get(s.occ.key)
                   return (
                     <Fragment key={s.occ.key}>
                       <span className="card-surface" aria-hidden="true" style={frame} />
                       <div
                         aria-hidden="true"
                         className="event faded"
+                        data-meeting={meeting?.links[0].provider}
                         data-mark={mark(s.occ.list)}
                         style={{ ...colors(s.occ), ...frame }}
                       >
-                        {s.occ.title}
+                        {meeting && <MeetingIcon provider={meeting.links[0].provider} />}
+                        {meeting?.title ?? s.occ.title}
                       </div>
                     </Fragment>
                   )
@@ -1080,12 +1100,15 @@ export default function Grid(props: Props) {
                 })}
                 {cards.map(({ item: s, left, width, group, nesting }) => {
                   const o = s.occ
+                  const meeting = meetings.get(o.key)
+                  const provider = meeting?.links[0].provider
+                  const title = meeting?.title ?? o.title
                   const header = group ? Math.max(0, cardPitch - (s.start - group.start) * scale) : 0
                   const full = (s.end - s.start) * scale
                   const inset = group && !compactHeads.has(group.id) ? header : 0
                   const short = full - inset < 40
                   const label =
-                    o.title +
+                    title +
                     ' · ' +
                     time(o.start!) +
                     (o.duration ? '–' + time(o.start! + o.duration) : '')
@@ -1096,6 +1119,13 @@ export default function Grid(props: Props) {
                     left: 'calc(' + left * 100 + '% + ' + indent + 'px)',
                     width: 'calc(' + width * 100 + '% - ' + (indent + (group ? 5 : 3)) + 'px)',
                   }
+                  const join =
+                    meeting?.links.length === 1 &&
+                    !props.editMode &&
+                    nesting?.type !== 'host' &&
+                    frame.height >= 28
+                      ? meeting.links[0]
+                      : undefined
                   const card = (
                     <div
                       data-key={o.key}
@@ -1114,6 +1144,8 @@ export default function Grid(props: Props) {
                       }
                       data-mark={mark(o.list)}
                       data-kind={o.kind}
+                      data-meeting={provider}
+                      data-inline-join={join && frame.height < 61 ? '' : undefined}
                       data-nesting={nesting?.type}
                       style={{
                         ...colors(o),
@@ -1125,6 +1157,7 @@ export default function Grid(props: Props) {
                         className="event-body"
                         aria-pressed={props.selection.has(o.key)}
                         aria-label={label}
+                        aria-description={provider}
                         onPointerDown={(e) => {
                           e.stopPropagation()
                           startDrag(e, { s, date })
@@ -1140,9 +1173,10 @@ export default function Grid(props: Props) {
                           }
                         }}
                       >
+                        {provider && <MeetingIcon provider={provider} />}
                         <span className="event-title">
-                          {o.kind === 'task' && <i />}
-                          {o.title}
+                          {!meeting && o.kind === 'task' && <i />}
+                          {title}
                         </span>
                         {!short && (
                           <span className="event-time">
@@ -1152,11 +1186,12 @@ export default function Grid(props: Props) {
                           </span>
                         )}
                       </button>
+                      {join && <JoinMeeting link={join} grid />}
                       {o.kind === 'task' && (
                         <button
                           type="button"
                           className={'tick' + (o.done ? ' done' : '')}
-                          aria-label={t('Complete', 'Завершить') + ' ' + o.title}
+                          aria-label={t('Complete', 'Завершить') + ' ' + title}
                           aria-pressed={o.done}
                           onClick={() => complete(o)}
                         >

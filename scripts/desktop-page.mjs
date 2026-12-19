@@ -2,6 +2,8 @@
 // index.html and production build never import it.
 import { getIdentifier } from '@tauri-apps/api/app'
 import { invoke } from '@tauri-apps/api/core'
+import { LogicalSize } from '@tauri-apps/api/dpi'
+import { emit } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 
 async function waitFor(get, name) {
@@ -11,7 +13,7 @@ async function waitFor(get, name) {
     if (value) return value
     await new Promise((resolve) => setTimeout(resolve, 50))
   }
-  throw new Error('Desktop check timed out at ' + name)
+  throw new Error('Desktop check timed out at ' + name + ' (' + innerWidth + '×' + innerHeight + ')')
 }
 const select = (query) => waitFor(() => document.querySelector(query), query)
 // Verify the visible card itself. A title attribute would also bring back
@@ -131,12 +133,101 @@ async function swipeCalendar(title) {
   )
 }
 
+// Inspect the same UI as the shipping WebView without leaving the synthetic
+// week. The demo meeting is blocked by both the UI and the native command.
+async function checkWorkspace() {
+  const sample = await select('.welcome .text-button')
+  const resize = async (width) => {
+    const win = getCurrentWindow()
+    // macOS may tile a new window back to a compact width after opening it.
+    await win.setMinSize(new LogicalSize(width >= 980 ? 1024 : 360, 500))
+    await win.setSize(new LogicalSize(width, 720))
+    await waitFor(
+      () =>
+        width >= 980
+          ? innerWidth >= 980
+          : width >= 820
+            ? innerWidth >= 820 && innerWidth < 980
+            : innerWidth < 820,
+      'desktop width ' + width,
+    )
+  }
+  await resize(1180)
+  sample.click()
+  await select('.app-shell[data-demo="true"][data-soft-cards="true"]')
+  const calendarDays = () =>
+    Array.from(document.querySelectorAll('.grid-wrap .day-cell'), (el) => el.dataset.day).join(',')
+  await select('.event[data-meeting="Google Meet"] .meeting-icon')
+  const days = calendarDays()
+  const arrange = await select('.arrange-trigger')
+  arrange.click()
+  const pending = await select('.drawer .capture input')
+  if (!days || calendarDays() !== days) throw new Error('Manual panel changed calendar range')
+  input(pending, 'Example draft')
+  const planner = await select('.planner-trigger')
+  planner.click()
+  await select('.planner-panel')
+  arrange.click()
+  await select('.drawer:not([hidden])')
+  if (pending.value !== 'Example draft' || !pending.isConnected || days !== calendarDays())
+    throw new Error('Switching planners lost the draft or week')
+  arrange.click()
+  await waitFor(() => !document.querySelector('.drawer'), 'original calendar size')
+  const meeting = await select('.event[data-meeting="Google Meet"] .event-body')
+  meeting.click()
+  const form = await select('dialog[open] .meeting-entry .meeting-join')
+  form.click()
+  await select('dialog[open] .meeting-message')
+  const position = await waitFor(
+    () => document.querySelector('dialog[open] .editor-position'),
+    'dock button',
+  )
+  const title = await select('dialog[open] .title-input')
+  const original = title.value
+  position.click()
+  await select('dialog[data-editor-position="panel"][open]')
+  await resize(840)
+  await select('dialog[data-editor-position="panel"][open]')
+  await resize(760)
+  await select('dialog[data-editor-position="popover"][open]')
+  if (document.querySelector('dialog[open] .editor-position'))
+    throw new Error('Narrow editor offered a docked position')
+  await resize(1180)
+  await select('dialog[data-editor-position="panel"][open]')
+  if (!title.isConnected || !original || title.value !== original || !form.isConnected)
+    throw new Error('Docked meeting editor lost the form')
+  const undock = await waitFor(
+    () => document.querySelector('dialog[open] .editor-position'),
+    'undock button',
+  )
+  undock.click()
+  await select('dialog[data-editor-position="popover"][open]')
+  const close = await select('dialog[open] .dialog-head button:last-child')
+  close.click()
+  await waitFor(() => !document.querySelector('dialog[open]'), 'closed editor')
+  const settings = await select('.side-footer .side-btn')
+  settings.click()
+  const theme = await select('#setting-theme')
+  theme.click()
+  const light = await select('.choice-popup [role=option][data-value="light"]')
+  light.click()
+  await select('html[data-theme="light"]')
+  const done = await select('.pref-primary')
+  done.click()
+  await waitFor(() => !document.querySelector('dialog[open]'), 'closed settings')
+  const exit = await select('.demo-strip button')
+  exit.click()
+  await select('html[data-theme="dark"] .welcome')
+  if (await storedTask()) throw new Error('Example tasks reached the SQLite profile')
+}
+
 async function run() {
   // Refuse to touch a normal profile, even if this script were copied to one.
   if ((await getIdentifier()) !== __CHECK_ID__ || !__CHECK_ID__.startsWith('dev.mellorin.check-')) {
     throw new Error('Missing isolated test profile')
   }
   const task = await storedTask()
+  if (!task) await checkWorkspace()
   const relinking = task?.title === 'Reopened in Mellorin'
   const title = relinking ? 'Linked in Mellorin' : task ? 'Reopened in Mellorin' : 'Created in Mellorin'
   const first = await select(task ? '.all-item' : '.all-cell')
@@ -156,4 +247,4 @@ async function run() {
   await swipeCalendar(title)
   await getCurrentWindow().destroy()
 }
-run().catch((error) => console.error(error))
+run().catch((error) => emit('desktop-check-failure', String(error)))

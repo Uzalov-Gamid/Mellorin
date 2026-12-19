@@ -150,6 +150,8 @@ export type CalendarPosition = {
 export type Prefs = {
   id: 'ui'
   language: 'ru' | 'en'
+  theme?: 'dark' | 'light'
+  softCards?: boolean
   workStart?: number
   workEnd?: number
   defaultDuration?: number

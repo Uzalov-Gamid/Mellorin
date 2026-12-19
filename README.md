@@ -19,7 +19,9 @@ npm ci
 npm run desktop
 ```
 
-Press **N** to capture an unscheduled task. Click a time on the grid to plan one directly. Open **Arrange tasks** to drag an item onto the calendar. Try an example week without affecting your own data.
+Press **N** to capture an unscheduled task. Click a time on the grid to plan one directly. Open **Tasks** beside **Planner** to drag an item onto the calendar. Try an example week without affecting your own data.
+
+Click an entry to edit it near its time slot or in the side panel. Paste a Google Meet, Zoom or Microsoft Teams meeting link into a task or event to reveal **Join**. The example meeting stays offline.
 
 Click a list name to open its list, board or timeline. The eye controls visibility on the shared calendar. Each view shows the same records.
 

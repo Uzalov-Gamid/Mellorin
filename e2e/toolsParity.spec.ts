@@ -398,6 +398,10 @@ test('imports empty directory names and makes an unused tag available in search,
   await saved(p)
   await choose(field(drawer, 'Choose tag'), { label: '#unused' })
   await expect(drawer.locator('.row-body')).toContainText('Write notes')
+  // The manual drawer temporarily folds the left list at this width.
+  const rail = p.locator('.workspace-rail')
+  await expect(button(rail, 'Manage data sources')).toBeVisible()
+  await button(rail, 'Toggle sidebar').click()
   await preview(p, file)
   await expect(button(d, 'Import new records')).toBeDisabled()
 })

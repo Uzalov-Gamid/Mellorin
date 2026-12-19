@@ -6,7 +6,7 @@
   width: 82px;
   min-height: 0;
   flex: none;
-  background: #1e1e1e;
+  background: var(--paper);
   color: var(--ink);
   box-shadow: inset -1px 0 var(--line);
 }
@@ -44,7 +44,7 @@
   background: var(--hover);
 }
 .workspace-rail .rail-buttons .icon[aria-current='page'] {
-  background: #39393c;
+  background: var(--rail-selected);
   color: var(--ink);
 }
 .workspace-rail .rail-buttons .icon:first-child[aria-expanded='true'] {
@@ -63,7 +63,7 @@
 }
 .workspace > .task-sidebar.sidebar {
   container: tasks / inline-size;
-  background: #1a1a1a;
+  background: var(--soft);
   color: var(--ink);
   width: var(--sidebar-width, 328px);
   flex: none;
@@ -269,7 +269,7 @@
   height: 10px;
   border-radius: 50%;
   border: 2px solid currentColor;
-  outline: 1px solid #ffffff36;
+  outline: 1px solid var(--swatch-outline);
   background: transparent;
   margin: 0 2px 0 1px;
   opacity: 1;

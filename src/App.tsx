@@ -2,7 +2,7 @@ import { restoreTrashed } from './trashModel'
 import { DateField } from './DateField'
 import { AppSelect, choiceOpen } from './AppSelect'
 import { TIME_BLOCKS_ENABLED } from './features'
-import { useEffect, useMemo, useRef, useState, lazy, Suspense } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, lazy, Suspense } from 'react'
 import {
   Circle,
   CalendarPlus,
@@ -15,6 +15,7 @@ import {
   Layers3,
   Link2,
   Minus,
+  Palette,
   PanelLeft,
   PanelRight,
   Plus,
@@ -271,12 +272,13 @@ export default function App({ initial }: { initial: Store }) {
       void listening.then((stop) => stop())
     }
   }, [])
-  const { language: lang, reduceMotion, dimCompleted } = (demo || data).settings[0]
-  useEffect(() => {
+  const { language: lang, reduceMotion, dimCompleted, theme } = (demo || data).settings[0]
+  useLayoutEffect(() => {
     document.documentElement.lang = lang
+    document.documentElement.dataset.theme = theme === 'light' ? 'light' : 'dark'
     document.documentElement.dataset.reduceMotion = String(!!reduceMotion)
     document.documentElement.dataset.dimCompleted = String(dimCompleted !== false)
-  }, [lang, reduceMotion, dimCompleted])
+  }, [lang, reduceMotion, dimCompleted, theme])
   function persist(next: Snapshot) {
     if (demo) {
       setDemo(next)
@@ -353,7 +355,13 @@ export default function App({ initial }: { initial: Store }) {
           write={persist}
           flushView={flushView}
           demo={!!demo}
-          exampleMode={() => setDemo(demo ? null : example(today(), lang === 'ru'))}
+          exampleMode={() => {
+            if (demo) return setDemo(null)
+            const sample = example(today(), lang === 'ru')
+            sample.settings[0].theme = theme
+            sample.settings[0].softCards = data.settings[0].softCards
+            setDemo(sample)
+          }}
           refresh={refresh}
           pending={pending}
           error={error}
@@ -477,11 +485,18 @@ function Calendar({
   }, [])
   const [message, setMessage] = useState<{ text: string } | null>(null)
   const [exportMessage, setExportMessage] = useState('')
-  const [small, setSmall] = useState(window.innerWidth < 980)
+  const [windowWidth, setWindowWidth] = useState(window.innerWidth)
+  const small = windowWidth < 980
+  const [arrangeSidebar, setArrangeSidebar] = useState<boolean | 'auto'>()
+  const focusTaskPanel = useRef(false)
+  useEffect(() => {
+    if (!prefs.drawer) setArrangeSidebar(undefined)
+  }, [prefs.drawer])
   const [sideOpen, setSideOpen] = useState(false)
   const sidebarTrigger = useRef<HTMLButtonElement | null>(null)
   const focusFirstTask = useRef(false)
   const toolbar = useRef<HTMLDivElement>(null)
+  const taskPanelButton = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     if (small && sideOpen)
       document.querySelector<HTMLElement>('.sidebar .mobile-close')?.focus({ preventScroll: true })
@@ -764,16 +779,32 @@ function Calendar({
   function arrange(list?: List) {
     close()
     setSideOpen(false)
+    const opening = !!list || area !== 'calendar' || plannerOpen || !prefs.drawer
+    focusTaskPanel.current = opening
+    if (opening && !prefs.drawer) setArrangeSidebar('auto')
     setPrefs({
       area: 'calendar',
-      drawer: list || area !== 'calendar' ? true : !prefs.drawer,
+      drawer: opening,
       ...(list ? { arrange: { ...prefs.arrange, by: 'list' as const, list: list.id } } : {}),
     })
   }
   function showTasks() {
+    const opening = plannerOpen || !prefs.drawer
+    focusTaskPanel.current = opening
+    if (opening && !prefs.drawer) setArrangeSidebar('auto')
+    if (
+      !opening &&
+      (document.activeElement?.closest('.drawer') || document.activeElement === document.body)
+    ) {
+      requestAnimationFrame(() => {
+        const trigger = taskPanelButton.current
+        const fallback = toolbar.current?.querySelector<HTMLButtonElement>('.more-control > button')
+        ;(trigger?.offsetWidth ? trigger : fallback)?.focus({ preventScroll: true })
+      })
+    }
     setSideOpen(false)
     setMenu('')
-    setPrefs({ drawer: !prefs.drawer })
+    setPrefs({ drawer: opening })
   }
   function compose(patch: Partial<Task> = {}) {
     const task = {
@@ -1021,7 +1052,7 @@ function Calendar({
     return () => clearInterval(n)
   }, [data.tasks, data.lists, demo, prefs.remindersEnabled, prefs.hourFormat])
   useEffect(() => {
-    const resize = () => setSmall(window.innerWidth < 980)
+    const resize = () => setWindowWidth(window.innerWidth)
     const clicked = (e: PointerEvent) => {
       if (!(e.target as Element).closest('.popup-root,.choice-popup')) setMenu('')
     }
@@ -1166,6 +1197,19 @@ function Calendar({
     window.addEventListener('keydown', keys)
     return () => window.removeEventListener('keydown', keys)
   })
+  // Leave room for a full week when the 300px task panel opens. Toggling
+  // the other side during planning must not overwrite the usual layout.
+  const arranging = area === 'calendar' && !!prefs.drawer && !plan
+  const roomForLists = windowWidth - 82 - (prefs.sidebarWidth ?? 328) - 300 >= 810
+  const showSide = small
+    ? sideOpen
+    : plan
+      ? plannerSidebar
+      : arranging && arrangeSidebar !== undefined
+        ? arrangeSidebar === 'auto'
+          ? prefs.sidebar && roomForLists
+          : arrangeSidebar
+        : prefs.sidebar
   const taskActions: TaskActions = {
     open,
     complete,
@@ -1180,6 +1224,7 @@ function Calendar({
     redo,
     toggleSide: (e?: React.MouseEvent<HTMLButtonElement>) => {
       if (!small && plan) return setPlannerSidebar((v) => !v)
+      if (!small && arranging) return setArrangeSidebar(!showSide)
       if (!small) return setPrefs({ sidebar: !prefs.sidebar })
       if (sideOpen) return dismissPanels()
       sidebarTrigger.current = e?.currentTarget ?? null
@@ -1220,13 +1265,14 @@ function Calendar({
     !position && prefs.timer?.active ? (
       <TimerStatus data={data} actions={taskActions} show={() => navigate('focus')} />
     ) : null
-  const showSide = small ? sideOpen : plan ? plannerSidebar : prefs.sidebar
   const isEmpty = !data.tasks.length && (!TIME_BLOCKS_ENABLED || !data.blocks.length)
   const focusMode = prefs.layer !== 0
+  const softCards = prefs.softCards !== false
   return (
     <div
       className={'app-shell' + (macWindow ? ' mac-window' : '') + (plan ? ' planning' : '')}
       data-demo={demo}
+      data-soft-cards={softCards}
       onPointerDownCapture={(e) => {
         const target = e.target as Element
         if (!target.closest('dialog'))
@@ -1573,10 +1619,19 @@ function Calendar({
                     {t('Show countdowns in calendar', 'Отсчёты в календаре')}
                     {prefs.showCountdowns && <Check />}
                   </button>
-                  <button tabIndex={0} aria-pressed={!!prefs.drawer} onClick={() => arrange()}>
+                  <button tabIndex={0} aria-pressed={!plan && !!prefs.drawer} onClick={() => arrange()}>
                     <PanelRight />
                     {t('Arrange tasks', 'Разобрать задачи')}
-                    {prefs.drawer && <Check />}
+                    {!plan && prefs.drawer && <Check />}
+                  </button>
+                  <button
+                    tabIndex={0}
+                    aria-pressed={softCards}
+                    onClick={() => setPrefs({ softCards: !softCards })}
+                  >
+                    <Palette />
+                    {t('Subtle card colors', 'Приглушить цвета карточек')}
+                    {softCards && <Check />}
                   </button>
                   {TIME_BLOCKS_ENABLED && (
                     <button tabIndex={0} onClick={() => block()}>
@@ -1659,6 +1714,23 @@ function Calendar({
                 </div>
               )}
             </div>
+            <button
+              ref={taskPanelButton}
+              type="button"
+              className="arrange-trigger"
+              title={t('Arrange tasks on the calendar', 'Разобрать задачи в календаре')}
+              aria-label={t('Task panel', 'Панель задач')}
+              aria-expanded={arranging}
+              aria-controls={arranging ? 'arrange-tasks' : undefined}
+              onClick={(event) => {
+                event.currentTarget.focus()
+                dismissPanels()
+                showTasks()
+              }}
+            >
+              <PanelRight aria-hidden />
+              <span>{t('Tasks', 'Задачи')}</span>
+            </button>
             <button
               type="button"
               className="planner-trigger"
@@ -1816,14 +1888,16 @@ function Calendar({
             openSettings={() => openSettings('planning')}
           />
         )}
-        {!plan && area === 'calendar' && prefs.drawer && (
-          <aside className="drawer">
+        {area === 'calendar' && prefs.drawer && (
+          <aside id="arrange-tasks" className="drawer" hidden={!!plan}>
             <Suspense fallback={null}>
               <Arrange
                 data={data}
                 actions={taskActions}
                 focusFirst={focusFirstTask}
-                close={() => setPrefs({ drawer: false })}
+                focusPanel={focusTaskPanel}
+                active={arranging}
+                close={showTasks}
               />
             </Suspense>
           </aside>
@@ -1892,6 +1966,7 @@ function Calendar({
           <PopupOrigin.Provider value={origin.current}>
             <TaskEditor
               key={sheet.item.instance?.key ?? sheet.item.task.id}
+              initialPanel={area === 'lists'}
               {...common}
               state={sheet.item}
               previewSlot={sheet.slot ? previewSlot : undefined}

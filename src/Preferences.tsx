@@ -492,6 +492,18 @@ export function Preferences({
         {
           title: ['Workspace', 'Рабочее пространство'],
           items: [
+            choice<'dark' | 'light'>(
+              'theme',
+              ['Theme', 'Тема'],
+              prefs.theme === 'light' ? 'light' : 'dark',
+              [
+                ['dark', ['Dark', 'Тёмная']],
+                ['light', ['Light', 'Светлая']],
+              ],
+              (theme) => change({ theme }),
+              undefined,
+              'appearance dark light colours colors оформление тёмная темная светлая цвет интерфейса',
+            ),
             toggle(
               'sidebar',
               ['Show sidebar', 'Показывать боковую панель'],

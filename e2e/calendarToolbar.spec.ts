@@ -36,6 +36,30 @@ test('calendar uses a round Today control on the right and keeps creation on N',
   await expect(page.getByRole('dialog').getByLabel('Title', { exact: true })).toBeFocused()
 })
 
+test('search stays reachable once across compact and full toolbar widths', async ({ page }) => {
+  await page.goto('/')
+  const bar = page.locator('.calendar-main > .toolbar')
+  const trigger = button(bar, 'Search')
+  const more = button(bar, 'More options')
+  const compact = bar.locator('.compact-search')
+  for (const width of [390, 550, 551, 680, 740, 741, 1024]) {
+    await page.setViewportSize({ width, height: 760 })
+    await more.click()
+    if (width <= 550) {
+      await expect(trigger).toBeHidden()
+      await compact.click()
+    } else {
+      await expect(compact).toBeHidden()
+      await page.keyboard.press('Escape')
+      await trigger.click()
+    }
+    const dialog = page.getByRole('dialog')
+    await expect(dialog.getByLabel('Search tasks', { exact: true })).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(dialog).toHaveCount(0)
+  }
+})
+
 test('More has no duplicated settings or legacy window commands, settings stay reachable', async ({
   page,
 }, info) => {

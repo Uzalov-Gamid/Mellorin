@@ -120,7 +120,12 @@ export function Sidebar({
   const activeList = inLists ? prefs.selectedList : ''
   const activeFolder = inLists ? prefs.selectedFolder : ''
   const activeTag = inLists && !activeList && !activeFolder ? prefs.selectedTag : undefined
-  const [expanded, setExpanded] = useState(new Set<string>())
+  // The calendar uses these previews as drag sources. Opening a full list
+  // should not mirror all of its rows in the navigation tree. Each workspace
+  // remembers its own disclosures, while unfinished titles stay with the list.
+  const calendarPreviews = useState(() => new Set<string>())
+  const listPreviews = useState(() => new Set<string>())
+  const [expanded, setExpanded] = inLists ? listPreviews : calendarPreviews
   const [drafts, setDrafts] = useState(new Map<string, string>())
   const [filtering, setFiltering] = useState(false)
   const [text, setText] = useState('')

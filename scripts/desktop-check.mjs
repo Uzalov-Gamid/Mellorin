@@ -34,6 +34,32 @@ for (const name of ['Cargo.toml', 'Cargo.lock', 'build.rs', 'capabilities', 'ico
 // A separate executable name lets Cargo reuse its dependency cache without
 // replacing the default debug executable next to it.
 cpSync(join(app, 'src/main.rs'), join(app, 'src/bin/mellorin-check.rs'))
+// Only the fixture can resize its window to test narrow and docked editors.
+const capability = join(app, 'capabilities/default.json')
+const checks = JSON.parse(readFileSync(capability, 'utf8'))
+checks.permissions.push('core:window:allow-set-size', 'core:window:allow-set-min-size')
+writeFileSync(capability, JSON.stringify(checks))
+// WKWebView console errors do not reach the invoking terminal. Only the
+// temporary crate listens for page failures so the test reports its failing
+// step, rather than hanging until the overall launch timeout.
+const library = join(app, 'src/lib.rs')
+const rust = readFileSync(library, 'utf8')
+const setup = '.setup(|app| {'
+assert(rust.includes(setup))
+writeFileSync(
+  library,
+  rust.replace(
+    setup,
+    setup +
+      `
+            use tauri::Listener;
+            app.listen("desktop-check-failure", |event| {
+                eprintln!("Desktop check failed: {}", event.payload());
+                std::process::exit(1);
+            });
+  `,
+  ),
+)
 const config = JSON.parse(readFileSync('src-tauri/tauri.conf.json', 'utf8'))
 config.identifier = id
 config.productName = 'Mellorin Check'

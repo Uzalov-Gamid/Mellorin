@@ -18,6 +18,8 @@ import {
   Copy,
   FileText,
   ListEnd,
+  PanelRightOpen,
+  PanelRightClose,
   Repeat2,
   Trash2,
 } from 'lucide-react'
@@ -56,6 +58,8 @@ import { listColor } from './colors'
 import { TemplateLibrary } from './editorTemplates'
 import { EditorDetails } from './editorDetails'
 import { EditorSubtasks } from './editorSubtasks'
+import { MeetingEntry } from './meetingUI'
+import { position as windowPosition } from './windows'
 import { useSubtasks, type SubtaskDraft } from './useSubtasks'
 import {
   type CardChanges,
@@ -83,6 +87,7 @@ import { changedBlock, previewBlock, zonesForDay } from './editorBlocks'
 import { sameRecord } from './storage'
 import { listContents, listDestinations } from './listRemoval'
 import './editor.css'
+import './editorPanel.css'
 
 type Basic = { data: Snapshot; close: () => void }
 
@@ -132,6 +137,7 @@ export type EditorState = {
 }
 type EditorProps = Basic & {
   state: EditorState
+  initialPanel?: boolean
   add: (t: Task, related?: CardChanges) => void
   change: (edit: Edit, related?: CardChanges) => void
   clone: (t: Task, sourceDraft?: string, related?: CardChanges) => void
@@ -154,9 +160,38 @@ type CardWindow = {
 export function TaskEditor(props: EditorProps) {
   const handlers = useRef({ close: props.close, outside: props.close })
   const [title, setTitle] = useState('')
+  const { t } = useText()
+  // Keep the requested position while the window is too small to dock.
+  // A standalone task window has no second workspace to place beside it.
+  const [media] = useState(() => matchMedia('(min-width: 820px)'))
+  const [wide, setWide] = useState(media.matches)
+  const [preferPanel, setPreferPanel] = useState(!!props.initialPanel)
+  const canDock = wide && !windowPosition?.task
+  const docked = canDock && preferPanel
+  useLayoutEffect(() => {
+    const resize = () => setWide(media.matches)
+    media.addEventListener('change', resize)
+    return () => media.removeEventListener('change', resize)
+  }, [media])
   return (
     <Sheet
       title={title}
+      editorPosition={docked ? 'panel' : 'popover'}
+      headerAction={
+        canDock && (
+          <IconButton
+            tabIndex={0}
+            className="editor-position"
+            label={
+              docked ? t('Open in popover', 'Открыть в окне') : t('Open in panel', 'Открыть в панели')
+            }
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => setPreferPanel(!docked)}
+          >
+            {docked ? <PanelRightClose /> : <PanelRightOpen />}
+          </IconButton>
+        )
+      }
       close={() => handlers.current.close()}
       onOutside={() => handlers.current.outside()}
     >
@@ -689,6 +724,7 @@ function TaskForm({
                 placeholder={note ? t('Note text', 'Текст заметки') : t('Description', 'Описание')}
                 onChange={(e) => patch({ notes: e.target.value })}
               />
+              <MeetingEntry fields={fields} />
               {fields.kind === 'task' && (
                 <EditorSubtasks
                   date={fields.date}
