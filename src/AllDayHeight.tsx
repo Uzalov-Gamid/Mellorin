@@ -1,9 +1,9 @@
 import { useLayoutEffect, useRef } from 'react'
 import { useText } from './ui'
+import { daySize, useSizeMenu } from './preferencesSize'
 import './allDayHeight.css'
 
-const minimum = 24
-const step = 20
+const { min: minimum, step } = daySize
 
 type Props = { value?: number; save: (value: number | undefined) => void }
 type Drag = { id: number; y: number; start: number }
@@ -12,6 +12,7 @@ export function AllDayHeight({ value, save }: Props) {
   const { t, ru } = useText()
   const ref = useRef<HTMLDivElement>(null)
   const commit = useRef(save)
+  const menu = useSizeMenu('day', value, save)
   useLayoutEffect(() => {
     commit.current = save
   }, [save])
@@ -112,7 +113,7 @@ export function AllDayHeight({ value, save }: Props) {
       else if (e.key === 'End') accept(maximum)
       else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         const before = size()
-        const next = clamp(before + (e.key === 'ArrowDown' ? step : -step))
+        const next = clamp(before + (e.key === 'ArrowDown' ? 1 : -1) * (e.shiftKey ? 1 : step))
         if (next !== before) accept(next)
       } else return
       e.preventDefault()
@@ -151,18 +152,23 @@ export function AllDayHeight({ value, save }: Props) {
   }, [value, ru])
 
   return (
-    <div
-      ref={ref}
-      className="all-day-handle"
-      role="separator"
-      tabIndex={0}
-      aria-label={t('All-day row height', 'Высота строки «Весь день»')}
-      aria-orientation="horizontal"
-      aria-valuemin={minimum}
-      title={t(
-        'Drag or use ↑ and ↓ to resize. Double-click or press Enter to reset.',
-        'Потяните или нажмите ↑ и ↓ для изменения высоты. Двойной щелчок или Enter вернёт авторазмер.',
-      )}
-    />
+    <>
+      <div
+        ref={ref}
+        className="all-day-handle"
+        {...menu.trigger}
+        onKeyDown={menu.keyboard}
+        role="separator"
+        tabIndex={0}
+        aria-label={t('All-day row height', 'Высота строки «Весь день»')}
+        aria-orientation="horizontal"
+        aria-valuemin={minimum}
+        title={t(
+          'Drag or use ↑ and ↓ to resize. Right-click or Shift+F10 for sizes. Double-click or Enter to reset.',
+          'Потяните или нажмите ↑ и ↓ для изменения высоты. Правый щелчок или Shift+F10 открывает меню. Двойной щелчок или Enter вернёт авторазмер.',
+        )}
+      />
+      {menu.popup}
+    </>
   )
 }

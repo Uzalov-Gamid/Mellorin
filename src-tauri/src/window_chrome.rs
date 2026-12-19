@@ -5,7 +5,8 @@ use objc2_foundation::{NSPoint, NSSize};
 use tauri::utils::config::{Color, LogicalPosition, WindowConfig};
 use tauri::{Builder, Context, TitleBarStyle, Window, WindowEvent, Wry};
 
-const BUTTON_X: [f64; 3] = [18., 41., 64.];
+// Centre the native controls within the 64-point navigation rail.
+const BUTTON_X: [f64; 3] = [12., 32., 52.];
 const BUTTON_Y: f64 = 25.;
 const BUTTON_SIZE: f64 = 14.;
 
@@ -17,7 +18,7 @@ fn overlay(config: &mut WindowConfig) {
     config.decorations = true;
     config.title_bar_style = TitleBarStyle::Overlay;
     config.hidden_title = true;
-    config.background_color = Some(Color(30, 30, 30, 255));
+    config.background_color = Some(Color(19, 19, 20, 255));
     // Tao takes a leading inset and the *combined* vertical padding around
     // the close button. Prepare a 50-point row before the first web paint.
     config.traffic_light_position = Some(LogicalPosition {
@@ -120,10 +121,10 @@ mod tests {
         assert!(matches!(config.title_bar_style, TitleBarStyle::Overlay));
         assert!(matches!(
             config.background_color,
-            Some(Color(30, 30, 30, 255))
+            Some(Color(19, 19, 20, 255))
         ));
         let inset = config.traffic_light_position.unwrap();
-        assert_eq!((inset.x, inset.y), (11., 36.));
+        assert_eq!((inset.x, inset.y), (5., 36.));
     }
 
     #[test]
@@ -131,7 +132,7 @@ mod tests {
         for size in [NSSize::new(14., 14.), NSSize::new(16., 15.)] {
             for (i, x) in BUTTON_X.into_iter().enumerate() {
                 let origin = button_origin(NSPoint::new(x, BUTTON_Y), size);
-                assert_eq!(origin.x + size.width / 2., 18. + i as f64 * 23.);
+                assert_eq!(origin.x + size.width / 2., 12. + i as f64 * 20.);
                 assert_eq!(origin.y + size.height / 2., 25.);
             }
         }

@@ -1,3 +1,4 @@
+import { ListDay } from './ListDay'
 import { AppSelect, choiceOpen } from './AppSelect'
 import { windowDragRegion } from './windowChrome'
 import {
@@ -1477,6 +1478,7 @@ export default function Lists({ data, actions: a, initialQuery, reset }: Props) 
           <span>{emptyFolder ? t('Create list', 'Создать список') : t('Create', 'Создать')}</span>
         </button>
       </header>
+      <ListDay data={data} actions={a} expanded={mode === 'list'} />
       <div className="list-tools">
         <div className="list-modes" role="group" aria-label={t('View', 'Представление')}>
           {modes.map((m, i) => {

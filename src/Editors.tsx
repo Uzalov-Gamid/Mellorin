@@ -57,6 +57,7 @@ import { TaskLocation } from './TaskLocation'
 import { listColor } from './colors'
 import { TemplateLibrary } from './editorTemplates'
 import { EditorDetails } from './editorDetails'
+import { EditorChecklist } from './editorChecklist'
 import { EditorSubtasks } from './editorSubtasks'
 import { MeetingText, useMeetingEditor } from './meetingEditor'
 import { displayTitle } from './meeting'
@@ -89,6 +90,7 @@ import { sameRecord } from './storage'
 import { listContents, listDestinations } from './listRemoval'
 import './editor.css'
 import './editorPanel.css'
+import './editorCard.css'
 
 type Basic = { data: Snapshot; close: () => void }
 
@@ -253,7 +255,7 @@ function TaskForm({
     set((old) => ({ ...old, ...p }))
   }
   const [schedule, setSchedule] = useState(false)
-  const [more, setMore] = useState(state.expanded ?? !!fields.checks.length)
+  const [more, setMore] = useState(state.expanded ?? !!(fields.checks.length && fields.tags.length))
   const [repeat, setRepeat] = useState(draft?.rule ?? task.rule)
   const [isRemoving, setRemoving] = useState(false)
   const [templates, setTemplates] = useState(false)
@@ -749,6 +751,22 @@ function TaskForm({
                 />
               </MeetingText>
               {room.controls}
+              {!note && (more || !!fields.checks.length || !!step) && (
+                <EditorChecklist
+                  checks={fields.checks}
+                  change={(checks) => {
+                    // Keep the add field mounted when the last item is removed.
+                    if (!checks.length) setMore(true)
+                    patch({ checks })
+                  }}
+                  step={step}
+                  setStep={setStep}
+                  convert={
+                    fields.kind === 'task' && !task.rule && !repeat ? subtasks.convert : undefined
+                  }
+                  disabled={stale}
+                />
+              )}
               {fields.kind === 'task' && (
                 <EditorSubtasks
                   date={fields.date}
@@ -834,40 +852,11 @@ function TaskForm({
                         }}
                       >
                         {v === 'task' ? <ListTodo /> : v === 'note' ? <FileText /> : <CalendarDays />}
-                        {name}
+                        <span>{name}</span>
                       </button>
                     )
                   })}
                 </div>
-                <IconButton
-                  tabIndex={0}
-                  label={t('Templates', 'Шаблоны')}
-                  disabled={room.invalid}
-                  onClick={() => setTemplates(true)}
-                >
-                  <Bookmark />
-                </IconButton>
-                {instance && (
-                  <>
-                    <IconButton
-                      tabIndex={0}
-                      className="remove"
-                      label={t('Delete', 'Удалить')}
-                      disabled={stale}
-                      onClick={() => setRemoving(true)}
-                    >
-                      <Trash2 />
-                    </IconButton>
-                    <IconButton
-                      tabIndex={0}
-                      label={t('Duplicate', 'Дублировать')}
-                      disabled={room.invalid}
-                      onClick={() => leave(() => clone(duplicateTask(result())))}
-                    >
-                      <Copy />
-                    </IconButton>
-                  </>
-                )}
               </div>
             </>
           }
@@ -881,8 +870,6 @@ function TaskForm({
               task={task}
               tags={tags}
               setTags={setTags}
-              step={step}
-              setStep={setStep}
             />
           )}
           {actions && more && (
@@ -964,6 +951,37 @@ function TaskForm({
             change={(color) => patch({ color })}
           />
           <TaskLocation lists={data.lists} original={instance?.list} fields={fields} patch={patch} />
+          <div className="editor-utilities">
+            <IconButton
+              tabIndex={0}
+              label={t('Templates', 'Шаблоны')}
+              disabled={room.invalid}
+              onClick={() => setTemplates(true)}
+            >
+              <Bookmark />
+            </IconButton>
+            {instance && (
+              <>
+                <IconButton
+                  tabIndex={0}
+                  className="remove"
+                  label={t('Delete', 'Удалить')}
+                  disabled={stale}
+                  onClick={() => setRemoving(true)}
+                >
+                  <Trash2 />
+                </IconButton>
+                <IconButton
+                  tabIndex={0}
+                  label={t('Duplicate', 'Дублировать')}
+                  disabled={room.invalid}
+                  onClick={() => leave(() => clone(duplicateTask(result())))}
+                >
+                  <Copy />
+                </IconButton>
+              </>
+            )}
+          </div>
           <button type="button" tabIndex={0} className="plain editor-cancel" onClick={requestCancel}>
             {t('Cancel', 'Отмена')}
           </button>

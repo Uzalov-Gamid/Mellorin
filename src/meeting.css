@@ -237,7 +237,7 @@
 }
 /* A short meeting puts Join beside the title only if it will leave enough
    space for the task checkbox, text and the two resize edges. */
-@container meeting (min-width: 178px) {
+@container meeting (min-width: 172px) {
   .event[data-meeting][data-inline-join]:is([data-room-lang='en'], [data-room-lang='ru'])
     > .meeting-join {
     display: flex;
@@ -259,7 +259,7 @@
     white-space: nowrap;
   }
 }
-@container meeting (min-width: 178px) and (max-width: 293px) {
+@container meeting (min-width: 172px) and (max-width: 293px) {
   .event[data-room-lang='ru'][data-inline-join] :is(.event-body, .handle) {
     --join-reserve: 71px;
   }
@@ -270,7 +270,7 @@
     display: inline;
   }
 }
-@container meeting (min-width: 178px) and (width < 236px) {
+@container meeting (min-width: 172px) and (width < 236px) {
   .event[data-inline-join][data-meeting] > .meeting-join {
     font-size: 11px;
     padding-inline: 5px;
@@ -295,7 +295,7 @@
     right: 27px;
   }
 }
-@container meeting (min-width: 178px) and (height < 37px) {
+@container meeting (min-width: 172px) and (height < 37px) {
   .day-cell
     .event.brief[data-inline-join][data-meeting]:not([data-nesting='host'])
     > .handle:is(.upper, .lower) {

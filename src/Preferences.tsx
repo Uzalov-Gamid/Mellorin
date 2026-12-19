@@ -8,6 +8,11 @@ import {
   CalendarDays,
   Check,
   ChevronRight,
+  Clock3,
+  Eye,
+  Globe2,
+  Sun,
+  Moon,
   Database,
   Keyboard,
   Layers,
@@ -33,6 +38,8 @@ import { searchKey, smartLabels, smartViews } from './lists'
 import { sidebarTools, updateHidden } from './sidebar'
 import { native } from './storage'
 import { IconButton, MarkSample, Sheet, useText } from './ui'
+import { SizeButton } from './preferencesSize'
+import { windowDragRegion } from './windowChrome'
 import './preferences.css'
 
 type Label = [string, string]
@@ -46,7 +53,7 @@ type Item = {
   kind?: 'switch' | 'action' | 'command' | 'value' | 'entry' | 'layer'
   control: ReactNode
 }
-type Group = { title: Label; items: Item[]; help?: Label }
+type Group = { title: Label; items: Item[]; help?: Label; right?: boolean }
 export type PreferenceSection =
   | 'general'
   | 'calendar'
@@ -71,12 +78,6 @@ type Props = {
 const automatic: Label = ['Automatic', 'Автоматически']
 const minutes = (n: number): Label => [n + ' min', n + ' мин']
 const same = (name: string): Label => [name, name]
-
-function sizes(steps: number[], current?: number): Option<number | undefined>[] {
-  const values =
-    current != null && !steps.includes(current) ? [...steps, current].sort((a, b) => a - b) : steps
-  return [[undefined, automatic], ...values.map((n): Option<number> => [n, [n + ' px', n + ' пикс.']])]
-}
 
 function inputProps(key: string, title: string, help?: Label) {
   return {
@@ -220,6 +221,12 @@ export function Preferences({
     disabled = false,
   ): Item {
     const element = options.find(([v]) => v === value)
+    const Icon = {
+      language: Globe2,
+      clock: Clock3,
+      mode: CalendarDays,
+      theme: value === 'light' ? Sun : Moon,
+    }[key]
     return {
       key,
       title,
@@ -229,6 +236,7 @@ export function Preferences({
         <div className="pref-select">
           <AppSelect
             {...inputProps(key, t(...title), help)}
+            leading={Icon && <Icon aria-hidden="true" size={14} />}
             disabled={disabled}
             value={element?.[0] ?? ''}
             title={element ? t(...element[1]) : undefined}
@@ -256,6 +264,7 @@ export function Preferences({
     help?: Label,
     aliases?: string,
     accessibleName = t(...title),
+    extra?: ReactNode,
   ): Item {
     return {
       key,
@@ -264,16 +273,19 @@ export function Preferences({
       aliases,
       kind: 'switch',
       control: (
-        <span className="pref-toggle">
-          <input
-            {...inputProps(key, accessibleName, help)}
-            role="switch"
-            type="checkbox"
-            checked={checked}
-            onChange={(e) => update(e.target.checked)}
-          />
-          <span aria-hidden="true" />
-        </span>
+        <>
+          {extra}
+          <span className="pref-toggle">
+            <input
+              {...inputProps(key, accessibleName, help)}
+              role="switch"
+              type="checkbox"
+              checked={checked}
+              onChange={(e) => update(e.target.checked)}
+            />
+            <span aria-hidden="true" />
+          </span>
+        </>
       ),
     }
   }
@@ -513,13 +525,13 @@ export function Preferences({
                 'On small screens, use the sidebar button.',
                 'На узком экране панель открывается кнопкой.',
               ],
-            ),
-            choice(
-              'sidebar-width',
-              ['Sidebar width', 'Ширина боковой панели'],
-              prefs.sidebarWidth,
-              sizes([176, 216, 241, 288, 320, 360], prefs.sidebarWidth),
-              (sidebarWidth) => change({ sidebarWidth }),
+              'sidebar width automatic reset size ширина боковой панели сбросить размер автоматически',
+              undefined,
+              <SizeButton
+                axis="sidebar"
+                saved={prefs.sidebarWidth}
+                save={(sidebarWidth) => change({ sidebarWidth })}
+              />,
             ),
             toggle(
               'hints',
@@ -616,16 +628,15 @@ export function Preferences({
               ['Collapse the all-day row', 'Свернуть строку «Весь день»'],
               !!prefs.compactAllDay,
               (compactAllDay) => change({ compactAllDay }),
-            ),
-            choice(
-              'all-day-size',
-              ['All-day row height', 'Высота строки «Весь день»'],
-              prefs.allDayHeight,
-              sizes([24, 48, 72, 96, 144, 240], prefs.allDayHeight),
-              (allDayHeight) => change({ allDayHeight }),
-              ['The height adjusts to fit the window.', 'Высота ограничена размером окна.'],
-              'размер',
-              !!prefs.compactAllDay,
+              undefined,
+              'all-day row height automatic reset size высота строки весь день автоматически сбросить размер',
+              undefined,
+              <SizeButton
+                axis="day"
+                saved={prefs.allDayHeight}
+                save={(allDayHeight) => change({ allDayHeight })}
+                disabled={!!prefs.compactAllDay}
+              />,
             ),
           ],
         },
@@ -910,6 +921,7 @@ export function Preferences({
         },
         {
           title: ['Lists', 'Списки'],
+          right: true,
           help: [
             'Hidden lists still appear in search and in the task editor. Calendar visibility stays the same.',
             'Скрытые списки останутся в поиске и редакторе задач. Видимость в календаре не изменится.',
@@ -918,6 +930,7 @@ export function Preferences({
         },
         {
           title: ['Tools', 'Инструменты'],
+          right: true,
           items: [
             ...sidebarTools.map(({ id, title }) => sidebarToggle(id, title)),
             sidebarToggle('sources', ['Connect a source', 'Подключить источник']),
@@ -1033,6 +1046,7 @@ export function Preferences({
         },
         {
           title: ['Calendar navigation', 'Навигация по календарю'],
+          right: true,
           items: [
             command('today', ['Today', 'Сегодня'], ['T']),
             command('jump', ['Go to date', 'Перейти к дате'], ['G']),
@@ -1049,6 +1063,7 @@ export function Preferences({
         },
         {
           title: ['Active calendar layer', 'Активный слой календаря'],
+          right: true,
           items: [
             command('show-all-layers', ['All layers', 'Все слои'], ['Shift', '0']),
             ...cleanNames.map((name, i) =>
@@ -1108,6 +1123,17 @@ export function Preferences({
     navigate(id)
     nav.current?.querySelector<HTMLButtonElement>('[data-section="' + id + '"]')?.focus()
   }
+  function renderGroup(group: Group) {
+    return (
+      <section key={group.title[0]} className="pref-group">
+        <h4>{t(...group.title)}</h4>
+        {group.help && <p>{t(...group.help)}</p>}
+        {group.items.map((item) => (
+          <PreferenceRow key={item.key} item={item} />
+        ))}
+      </section>
+    )
+  }
   function sectionLinks(group: Section[]) {
     return group.map(({ id, title, icon: Icon }) => (
       <button
@@ -1119,7 +1145,8 @@ export function Preferences({
         onClick={() => navigate(id)}
       >
         <Icon aria-hidden="true" />
-        {t(...title)}
+        <span>{t(...title)}</span>
+        {selected === id && !text && <ChevronRight className="pref-current" aria-hidden="true" />}
       </button>
     ))
   }
@@ -1127,6 +1154,9 @@ export function Preferences({
     <Sheet title={t('Settings', 'Настройки')} close={() => finish()} wide>
       <div className="pref-shell" onKeyDown={keys}>
         <div className="pref-rail">
+          {windowDragRegion && (
+            <div className="pref-drag" data-tauri-drag-region={windowDragRegion} aria-hidden="true" />
+          )}
           <div className="pref-search">
             <Search aria-hidden="true" />
             <input
@@ -1193,7 +1223,7 @@ export function Preferences({
         </div>
 
         <div className="pref-body">
-          <div className="pref-heading">
+          <div className="pref-heading" data-tauri-drag-region={windowDragRegion}>
             <h3 id="pref-heading">
               {text ? t('Search results', 'Результаты поиска') : t(...current.title)}
             </h3>
@@ -1221,15 +1251,14 @@ export function Preferences({
                     <ChevronRight aria-hidden="true" />
                   </button>
                 )}
-                {groups.map((group) => (
-                  <section key={group.title[0]} className="pref-group">
-                    <h4>{t(...group.title)}</h4>
-                    {group.help && <p>{t(...group.help)}</p>}
-                    {group.items.map((item) => (
-                      <PreferenceRow key={item.key} item={item} />
-                    ))}
-                  </section>
-                ))}
+                {groups.some((group) => group.right) && !text ? (
+                  <div className="pref-columns">
+                    <div>{groups.filter((group) => !group.right).map(renderGroup)}</div>
+                    <div>{groups.filter((group) => group.right).map(renderGroup)}</div>
+                  </div>
+                ) : (
+                  groups.map(renderGroup)
+                )}
               </div>
             ))}
             {!results.length && (
@@ -1271,6 +1300,7 @@ export function Preferences({
                 disabled={!prefs.hiddenSidebarItems?.length && !prefs.hiddenSidebarLists?.length}
                 onClick={() => change({ hiddenSidebarItems: undefined, hiddenSidebarLists: undefined })}
               >
+                <Eye size={14} aria-hidden="true" />
                 {t('Show all', 'Показать всё')}
               </button>
             ) : (
@@ -1279,6 +1309,7 @@ export function Preferences({
               </span>
             )}
             <button type="button" className="pref-primary" onClick={() => finish()}>
+              <Check size={14} aria-hidden="true" />
               {t('Done', 'Готово')}
             </button>
           </footer>

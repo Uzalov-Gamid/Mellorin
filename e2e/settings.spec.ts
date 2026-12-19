@@ -97,14 +97,16 @@ test('calendar, task, planning and reminder options survive export, restore and 
   const d = await open(p)
   await choose(field(d, 'Time format'), '12')
   await choose(field(d, 'Start week on'), '0')
-  await choose(field(d, 'Sidebar width'), '288')
+  await btn(d, 'Sidebar width').click()
+  await d.getByRole('menuitem', { name: 'Narrower' }).click()
   await toggle(d, 'Show hints on an empty calendar').uncheck()
   await btn(d, 'Calendar').click()
   await choose(field(d, 'Calendar view'), 'multi')
   await choose(field(d, 'Days in multi-day view'), '5')
   await choose(field(d, 'Time scale'), '84')
   await toggle(d, 'Show weekends').uncheck()
-  await choose(field(d, 'All-day row height'), '72')
+  await btn(d, 'All-day row height').click()
+  await d.getByRole('menuitem', { name: 'Taller' }).click()
   await toggle(d, 'Collapse the all-day row').check()
   await expect(field(d, 'All-day row height')).toBeDisabled()
   await toggle(d, 'Show completed tasks').uncheck()
@@ -134,13 +136,13 @@ test('calendar, task, planning and reminder options survive export, restore and 
   expect(prefs).toMatchObject({
     hourFormat: '12',
     weekStartsOn: 0,
-    sidebarWidth: 288,
+    sidebarWidth: 318,
     onscreen: false,
     mode: 'multi',
     count: 5,
     zoom: 84,
     showWeekends: false,
-    allDayHeight: 72,
+    allDayHeight: 54,
     compactAllDay: true,
     showDone: false,
     showCountdowns: true,
@@ -168,7 +170,7 @@ test('calendar, task, planning and reminder options survive export, restore and 
   await ready(p)
   await p.reload()
   await expect(p.locator('.day-cell')).toHaveCount(5)
-  await expect(side(p)).toHaveCSS('width', '288px')
+  await expect(side(p)).toHaveCSS('width', '318px')
   await open(p)
   await expect(field(d, 'Time format')).toHaveAttribute('value', '12')
   await expect(field(d, 'Start week on')).toHaveAttribute('value', '0')
@@ -307,4 +309,28 @@ test('compact Russian settings fit without horizontal scrolling and preserve val
   await expect(field(d, 'Конец рабочего дня')).toHaveValue('00:01')
   await choose(jump, 'reminders')
   await expect(field(d, 'Напоминание по умолчанию')).toHaveAttribute('value', '1440')
+})
+
+test('macOS settings keep the native controls clear with a draggable header at both widths', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    window.__MELLORIN_MACOS__ = true
+  })
+  await page.reload()
+  await expect(side(page)).toBeVisible()
+  const d = await open(page)
+  for (const viewport of [
+    { width: 1320, height: 828 },
+    { width: 360, height: 580 },
+  ]) {
+    await page.setViewportSize(viewport)
+    await expect(d.locator('.pref-drag')).toHaveAttribute('data-tauri-drag-region', 'deep')
+    const bounds = (await d.locator('.dialog-head h2').boundingBox())!
+    expect(bounds.x).toBeGreaterThanOrEqual(88)
+    expect(bounds.y).toBeLessThan(42)
+    await expect(btn(d, 'Done')).toBeInViewport()
+  }
+  await btn(d, 'Close').click()
+  await ready(page)
 })

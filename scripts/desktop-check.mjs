@@ -37,7 +37,11 @@ cpSync(join(app, 'src/main.rs'), join(app, 'src/bin/mellorin-check.rs'))
 // Only the fixture can resize its window to test narrow and docked editors.
 const capability = join(app, 'capabilities/default.json')
 const checks = JSON.parse(readFileSync(capability, 'utf8'))
-checks.permissions.push('core:window:allow-set-size', 'core:window:allow-set-min-size')
+checks.permissions.push(
+  'core:window:allow-set-size',
+  'core:window:allow-set-min-size',
+  'core:window:allow-set-max-size',
+)
 writeFileSync(capability, JSON.stringify(checks))
 // WKWebView console errors do not reach the invoking terminal. Only the
 // temporary crate listens for page failures so the test reports its failing

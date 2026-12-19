@@ -3,6 +3,13 @@ import { windowDragRegion, macWindow } from './windowChrome'
 import { useEffect, useDeferredValue, useMemo, useRef, useState } from 'react'
 import {
   CalendarDays,
+  Sun,
+  Calendar,
+  CalendarRange,
+  CalendarOff,
+  Clock3,
+  CircleCheck,
+  CircleX,
   PanelLeft,
   Search,
   SlidersHorizontal,
@@ -40,10 +47,20 @@ import { IconButton, useText, capital } from './ui'
 import { useDateNavigation } from './dateNavigation'
 import { type TaskActions } from './taskActions'
 import { SidebarTasks, previewRows } from './SidebarTasks'
+import { sidebarSize, useSizeMenu } from './preferencesSize'
 import './sidebar.css'
 
-const minWidth = 176
-const maxWidth = 360
+const { min: minWidth, max: maxWidth } = sidebarSize
+const smartIcon: Record<Smart, typeof ListTodo> = {
+  all: ListTodo,
+  today: Sun,
+  tomorrow: Calendar,
+  week: CalendarRange,
+  undated: CalendarOff,
+  overdue: Clock3,
+  completed: CircleCheck,
+  abandoned: CircleX,
+}
 function sidebarWidth(width: number) {
   return Math.max(minWidth, Math.min(maxWidth, Math.round(width)))
 }
@@ -216,8 +233,10 @@ export function Sidebar({
     visibleTags.push([selectedTag, activeTag])
   const resize = useRef<{ id: number; width: number; x: number } | null>(null)
   const [preview, setPreview] = useState<number>()
-  const width = preview ?? prefs.sidebarWidth
-  const currentWidth = width ?? 328
+  // Allow room for the day next to Lists without overriding an explicit width.
+  const width = preview ?? prefs.sidebarWidth ?? (inLists && !mobile ? 216 : undefined)
+  const currentWidth = width ?? sidebarSize.initial
+  const sizeMenu = useSizeMenu('sidebar', prefs.sidebarWidth, (sidebarWidth) => change({ sidebarWidth }))
   function cancelResize() {
     resize.current = null
     setPreview(undefined)
@@ -450,6 +469,7 @@ export function Sidebar({
           (smart) => shown(smart) && (smart === 'all' || inLists || (!shown('all') && !folders.length)),
         )
         .map((smart) => {
+          const SmartIcon = smartIcon[smart]
           const selected =
             inLists && !activeList && !activeFolder && !activeTag && (prefs.smart || 'all') === smart
           return (
@@ -464,7 +484,7 @@ export function Sidebar({
               aria-description={describe(counts.smart[smart])}
               title={t(...smartLabels[smart])}
             >
-              {smart === 'all' && <ListTodo />}
+              <SmartIcon aria-hidden />
               <span className="ellipsis">{t(...smartLabels[smart])}</span>
               {count(counts.smart[smart])}
             </button>
@@ -566,7 +586,7 @@ export function Sidebar({
           style={width ? ({ '--sidebar-width': width + 'px' } as React.CSSProperties) : undefined}
         >
           <div className="brand" data-tauri-drag-region={windowDragRegion}>
-            <span className="ellipsis">{t('Tasks', 'Задачи')}</span>
+            <span className="ellipsis">{inLists ? t('Lists', 'Списки') : t('Tasks', 'Задачи')}</span>
             <span className="spacer" />
             {!mobile && headerActions}
             <IconButton
@@ -624,9 +644,9 @@ export function Sidebar({
           )}
           <div className="side-scroll">
             {mobile && miniCalendar}
-            {mobile && mainNavigation}
+            {(mobile || inLists) && mainNavigation}
             <div className="section-title sidebar-lists-heading">
-              <span>{t('Lists', 'Списки')}</span>
+              <span>{inLists ? t('My lists', 'Мои списки') : t('Lists', 'Списки')}</span>
               <button
                 type="button"
                 tabIndex={0}
@@ -691,7 +711,7 @@ export function Sidebar({
                 ),
               )}
             </div>
-            {!mobile && mainNavigation}
+            {!mobile && !inLists && mainNavigation}
             <button
               type="button"
               className="side-btn"
@@ -775,16 +795,18 @@ export function Sidebar({
             role="separator"
             tabIndex={0}
             className="sidebar-grip"
+            {...sizeMenu.trigger}
             aria-orientation="vertical"
             aria-label={t('Sidebar width', 'Ширина боковой панели')}
             aria-valuemin={minWidth}
             aria-valuemax={maxWidth}
             aria-valuenow={currentWidth}
             title={t(
-              'Drag to resize. Double-click to reset.',
-              'Потяните, чтобы изменить ширину. Двойной щелчок сбрасывает размер.',
+              'Drag to resize. Right-click or press Shift+F10 for sizes. Double-click to reset.',
+              'Потяните для изменения ширины. Правый щелчок или Shift+F10 открывает меню, двойной щелчок сбрасывает размер.',
             )}
             onKeyDown={(e) => {
+              if (!resize.current) sizeMenu.keyboard(e)
               if (e.key === 'Escape' && resize.current) {
                 e.preventDefault()
                 e.stopPropagation()
@@ -799,7 +821,8 @@ export function Sidebar({
                   ? minWidth
                   : e.key === 'End'
                     ? maxWidth
-                    : currentWidth + (e.key === 'ArrowLeft' ? -1 : 1) * (e.shiftKey ? 1 : 10)
+                    : currentWidth +
+                      (e.key === 'ArrowLeft' ? -1 : 1) * (e.shiftKey ? 1 : sidebarSize.step)
               change({ sidebarWidth: sidebarWidth(next) })
             }}
             onDoubleClick={() => change({ sidebarWidth: undefined })}
@@ -825,6 +848,7 @@ export function Sidebar({
             onPointerCancel={cancelResize}
             onLostPointerCapture={cancelResize}
           />
+          {sizeMenu.popup}
         </aside>
       )}
     </>

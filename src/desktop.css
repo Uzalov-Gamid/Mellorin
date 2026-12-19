@@ -3,7 +3,7 @@ button,
 input,
 textarea,
 .icon {
-  border-radius: 5px;
+  border-radius: var(--control-radius);
 }
 button svg,
 .icon svg {
@@ -11,25 +11,6 @@ button svg,
 }
 button:not(:disabled):active {
   filter: brightness(0.86);
-}
-.primary,
-.secondary,
-.plain,
-.danger {
-  min-height: 30px;
-  padding: 5px 11px;
-  font-size: 13px;
-  font-weight: 510;
-}
-.primary {
-  box-shadow: none;
-}
-.secondary {
-  background: var(--secondary);
-  border-color: transparent;
-}
-.secondary:hover:not(:disabled) {
-  background: var(--secondary-hover);
 }
 .icon {
   height: 29px;
@@ -267,11 +248,6 @@ dialog footer {
 .calendar-main > .toolbar > .popup-root > .icon svg {
   width: 18px;
   height: 18px;
-}
-.calendar-main > .toolbar .date-nav .today-btn svg {
-  width: 13px;
-  height: 13px;
-  stroke-width: 2.5;
 }
 .calendar-main > .toolbar .view-button svg {
   width: 13px;

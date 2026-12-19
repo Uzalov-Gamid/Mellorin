@@ -4,7 +4,7 @@ import { AppSelect, choiceOpen } from './AppSelect'
 import { TIME_BLOCKS_ENABLED } from './features'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, lazy, Suspense } from 'react'
 import {
-  Circle,
+  SquareDashedMousePointer,
   CalendarPlus,
   Ellipsis,
   ListChecks,
@@ -1201,7 +1201,7 @@ function Calendar({
   // Leave room for a full week when the 300px task panel opens. Toggling
   // the other side during planning must not overwrite the usual layout.
   const arranging = area === 'calendar' && !!prefs.drawer && !plan
-  const roomForLists = windowWidth - 82 - (prefs.sidebarWidth ?? 328) - 300 >= 810
+  const roomForLists = windowWidth - 64 - (prefs.sidebarWidth ?? 328) - 300 >= 810
   const showSide = small
     ? sideOpen
     : plan
@@ -1436,6 +1436,9 @@ function Calendar({
               <IconButton tabIndex={0} label={t('Previous period', 'Назад')} onClick={() => step(-1)}>
                 <ChevronLeft />
               </IconButton>
+              <IconButton tabIndex={0} label={t('Next period', 'Вперёд')} onClick={() => step(1)}>
+                <ChevronRight />
+              </IconButton>
               <IconButton
                 tabIndex={0}
                 onClick={reset}
@@ -1443,10 +1446,8 @@ function Calendar({
                 aria-keyshortcuts="T"
                 label={t('Today', 'Сегодня')}
               >
-                <Circle aria-hidden />
-              </IconButton>
-              <IconButton tabIndex={0} label={t('Next period', 'Вперёд')} onClick={() => step(1)}>
-                <ChevronRight />
+                <i aria-hidden />
+                {t('Today', 'Сегодня')}
               </IconButton>
             </div>
             {(history.length > 0 || future.length > 0) && (
@@ -1469,6 +1470,19 @@ function Calendar({
                 </IconButton>
               </div>
             )}
+            <IconButton
+              tabIndex={0}
+              className="selection-toggle"
+              label={t('Select tasks', 'Выделение задач')}
+              aria-pressed={editing || !!picked.length}
+              onClick={() => {
+                dismissPanels()
+                if (editing || picked.length) endSelection()
+                else setEditing(true)
+              }}
+            >
+              <SquareDashedMousePointer />
+            </IconButton>
             <div className="popup-root view-control">
               <button
                 tabIndex={0}
@@ -1746,6 +1760,15 @@ function Calendar({
               <ListChecks aria-hidden />
               <span>{t('Planner', 'Планировщик')}</span>
             </button>
+            <IconButton
+              className="calendar-add"
+              label={t('Add calendar task', 'Добавить задачу в календарь')}
+              aria-keyshortcuts="N"
+              tabIndex={0}
+              onClick={() => quickCreate()}
+            >
+              <Plus />
+            </IconButton>
           </div>
           {(editing || picked.length > 0) && (
             <div className="selection-strip grid-tools">

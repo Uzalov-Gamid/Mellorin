@@ -164,6 +164,14 @@ export function EditorSubtasks({
   }
   return (
     <section className="editor-subtasks" aria-label={t('Subtasks', 'Подзадачи')}>
+      {items.length > 0 && (
+        <div className="editor-progress">
+          <strong>{t('Subtasks', 'Подзадачи')}</strong>
+          <span>
+            {items.filter(closed).length} / {items.length}
+          </span>
+        </div>
+      )}
       {items.map((item) => {
         const done = closed(item)
         const title = displayTitle(item)
@@ -252,7 +260,7 @@ export function EditorSubtasks({
             onClick={() => setPending('')}
           >
             <Plus aria-hidden="true" />
-            {t('Add subtask', 'Подзадача')}
+            {t('Add subtask', 'Добавить подзадачу')}
           </button>
           <button
             type="button"

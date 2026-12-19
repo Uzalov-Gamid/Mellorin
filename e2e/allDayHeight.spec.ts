@@ -181,3 +181,26 @@ test('keyboard and viewport limits keep the first and last cards reachable in a 
   await expect(ru).toHaveAttribute('aria-valuenow', '24')
   await expect(first(p)).toHaveCSS('height', '24px')
 })
+
+test('all-day height menu follows the measured row, supports precise keys and resets to automatic', async ({
+  page: p,
+}) => {
+  await open(p, 10)
+  const grip = handle(p)
+  await height(p, 117)
+  await grip.click({ button: 'right' })
+  const menu = p.getByRole('menu', { name: 'All-day row' })
+  await expect(menu.getByRole('menuitem', { name: 'Reset size' })).toBeDisabled()
+  await menu.getByRole('menuitem', { name: 'Shorter' }).click()
+  await height(p, 97)
+  await expect(grip).toBeFocused()
+  await grip.press('Shift+ArrowUp')
+  await height(p, 96)
+  await grip.press('Shift+F10')
+  await expect(menu.getByRole('menuitem', { name: 'Shorter' })).toBeFocused()
+  await p.keyboard.press('End')
+  await p.keyboard.press('Enter')
+  await height(p, 117)
+  await expect(grip).toHaveAttribute('aria-valuetext', /Automatic/)
+  await expect.poll(() => preference(p)).toBeNull()
+})

@@ -1,0 +1,58 @@
+.pref-size-button {
+  height: 30px;
+  width: 30px;
+  margin-right: 10px;
+  color: var(--pref-muted);
+  border-radius: 6px;
+}
+.pref-size-button:is(:hover, [aria-expanded='true']):enabled {
+  color: var(--pref-ink);
+  background: var(--pref-hover);
+}
+.pref-size-menu {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  width: 196px;
+  max-width: calc(100vw - 16px);
+  max-height: calc(100dvh - 54px);
+  overflow: auto;
+  padding: 5px;
+  background: var(--menu-surface);
+  color: var(--ink);
+  border: 1px solid var(--menu-border);
+  border-radius: var(--menu-radius);
+  box-shadow: var(--shadow);
+  font-size: 13px;
+}
+.pref-size-menu strong {
+  display: block;
+  font-size: 12px;
+  color: var(--muted);
+  font-weight: 500;
+  padding: 5px 9px;
+}
+.pref-size-menu button {
+  justify-content: flex-start;
+  border-radius: 5px;
+  width: 100%;
+  padding: 7px 9px;
+  gap: 9px;
+  font-size: 13px;
+  font-weight: 450;
+}
+.pref-size-menu button:enabled:is(:hover, :focus-visible) {
+  background: var(--menu-active);
+  outline-offset: -2px;
+}
+.pref-size-menu button:last-child {
+  position: relative;
+  margin-top: 9px;
+}
+.pref-size-menu button:last-child::before {
+  content: '';
+  position: absolute;
+  inset: -5px 4px auto;
+  height: 1px;
+  background: var(--menu-border);
+}

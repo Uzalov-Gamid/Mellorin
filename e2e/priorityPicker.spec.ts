@@ -3,7 +3,7 @@ import { arrangeTasks, choose, inspectChoices } from './choose'
 
 const button = (root: Page | Locator, name: string) => root.getByRole('button', { name, exact: true })
 const labels = ['High', 'Medium', 'Low', 'No priority']
-const colors = ['rgb(255, 133, 133)', 'rgb(255, 190, 92)', 'rgb(125, 187, 255)', 'rgb(182, 182, 186)']
+const colors = ['rgb(255, 133, 133)', 'rgb(255, 190, 92)', 'rgb(125, 187, 255)', 'rgb(179, 179, 183)']
 
 async function checkRow(picker: Locator, selected: number, names = labels) {
   const choices = picker.getByRole('radio')

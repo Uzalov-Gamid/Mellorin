@@ -43,13 +43,6 @@
   padding: 4px 10px;
   font-size: 13px;
 }
-.calendar-desk .primary {
-  background: var(--action);
-  color: var(--accent-label);
-}
-.calendar-desk .primary:hover:not(:disabled) {
-  background: var(--accent-hover);
-}
 .calendar-desk :is(.desk-clock-options, .desk-controls) .segmented {
   padding: 2px;
 }

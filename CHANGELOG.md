@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### 1.0.0-alpha.24
+
+- Use the compact calendar toolbar to return to Today or select multiple tasks. The right edge of a wide calendar groups the task panel, planner, layers, search and quick creation.
+- See the day alongside Lists. Browse dates, open an entry or start a task at a free hour. Close the editor to return to the same date and scroll position. Pin the day on wide screens to keep both visible.
+- Edit tasks and subtasks in the popover or side panel. Drag checklist items by their handles or use the keyboard. Convert an item on a non-repeating task to a subtask with its own details and keep its completion state.
+- Use quieter, outlined actions across the dark and light themes. Resize the sidebar and all-day row by dragging or using the divider's menu and keyboard shortcuts. Previously saved sizes remain available.
+
 ### 1.0.0-alpha.23
 
 - Recognize supported MTS Link, Yandex Telemost, SaluteJazz, Webex and Jitsi Meet invitations alongside Google Meet, Zoom and Microsoft Teams. Existing tasks and events gain controls when read. No resave or duplicate entry is needed.

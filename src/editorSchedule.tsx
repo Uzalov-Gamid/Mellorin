@@ -2,7 +2,7 @@ import { DateField, MonthPicker } from './DateField'
 import { AppSelect, choiceOpen } from './AppSelect'
 import { TimeInput } from './TimeInput'
 import { useState, useRef, useEffect, useLayoutEffect, type ReactNode } from 'react'
-import { Bell, CalendarDays, Clock3, Plus, Repeat2, Sun, X } from 'lucide-react'
+import { Bell, CalendarDays, Clock3, Layers, Plus, Repeat2, Sun, X } from 'lucide-react'
 import { PriorityPicker } from './PriorityPicker'
 import {
   type Fields,
@@ -563,7 +563,10 @@ export function EditorSchedule({
   )
   return (
     <>
-      <div className="editor-task-head">
+      <div
+        className="editor-task-head"
+        data-timed={(!!date && !expanded && fields.kind !== 'note') || undefined}
+      >
         {leading}
         <button
           type="button"
@@ -685,7 +688,7 @@ export function EditorSchedule({
             <PriorityPicker value={fields.priority} onChange={(priority) => patch({ priority })} />
           )}
           <div className="editor-layers" role="radiogroup" aria-label={t('Layer', 'Слой')}>
-            <span aria-hidden="true">{t('Layer', 'Слой')}</span>
+            <Layers aria-hidden="true" />
             {([1, 2, 3] as const).map((layer) => {
               const name = prefs.names?.[layer - 1]
               const fallback = t('Layer ', 'Слой ') + layer
@@ -707,6 +710,7 @@ export function EditorSchedule({
             })}
           </div>
           {meetingAction}
+          {actions}
         </div>
         <div
           className={expanded ? 'editor-schedule editor-stack' : 'editor-quick-actions'}
@@ -951,7 +955,6 @@ export function EditorSchedule({
               </>
             )}
           </div>
-          {actions}
         </div>
         {children}
       </div>

@@ -280,7 +280,7 @@ export function FocusDesk({ data, actions }: Base) {
               else apply({ type: active.since === null ? 'resume' : 'pause', id: active.id })
             }}
           >
-            {match && active.since !== null ? <Pause /> : <Play />}
+            {active && !match ? <TimerIcon /> : match && active.since !== null ? <Pause /> : <Play />}
             {label}
           </button>
           {match && (

@@ -537,10 +537,10 @@ dialog .editor-sheet :is(.hint, .warning, .danger-box) {
 
 /* Quick entry: date and status in the header, typing area in the middle and list below. */
 dialog:has(> .editor-form) {
-  width: 376px;
+  width: 440px;
 }
 dialog:has(> .editor-form) > .dialog-head {
-  top: 8px;
+  top: 10px;
   right: 9px;
 }
 .editor-task-head {
@@ -1321,10 +1321,11 @@ dialog
 .editor-quick-time {
   font-variant-numeric: tabular-nums;
 }
-.editor-form .editor-properties {
-  container: properties / inline-size;
+.editor-form {
+  position: relative;
+  container: task-form / inline-size;
 }
-@container properties (width < 358px) {
+@container task-form (width < 390px) {
   .editor-form .editor-layers input + span {
     width: 25px;
   }

@@ -160,20 +160,38 @@ export function useMeetingEditor(
       return
     }
   }
-  const action = active && !meeting && !editing && (
-    <button
-      type="button"
-      className="editor-add-meeting"
-      tabIndex={0}
-      ref={trigger}
-      title={t('Add meeting link', 'Добавить ссылку на встречу')}
-      aria-label={t('Add meeting', 'Добавить встречу')}
-      onClick={edit}
-    >
-      <Video aria-hidden="true" />
-      <span>{t('Meeting', 'Встреча')}</span>
-    </button>
-  )
+  const action =
+    active &&
+    !editing &&
+    (meeting ? (
+      <button
+        type="button"
+        className="editor-add-meeting linked"
+        tabIndex={0}
+        title={t('Meeting details', 'Детали встречи')}
+        aria-label={t('Meeting details', 'Детали встречи')}
+        onClick={() => {
+          if (meeting.links.length === 1) editLink(meeting.links[0])
+          else entry.current?.querySelector<HTMLButtonElement>('.meeting-provider')?.focus()
+        }}
+      >
+        <Video aria-hidden="true" />
+        <span>{t('Meeting', 'Встреча')}</span>
+      </button>
+    ) : (
+      <button
+        type="button"
+        className="editor-add-meeting"
+        tabIndex={0}
+        ref={trigger}
+        title={t('Add meeting link', 'Добавить ссылку на встречу')}
+        aria-label={t('Add meeting', 'Добавить встречу')}
+        onClick={edit}
+      >
+        <Video aria-hidden="true" />
+        <span>{t('Meeting', 'Встреча')}</span>
+      </button>
+    ))
   const rooms = meeting?.links.filter((link) => !editing || link.url !== explicit?.url) ?? []
   const multiple = (meeting?.links.length ?? 0) > 1
   const controls = active && (

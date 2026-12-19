@@ -1,61 +1,59 @@
 /* Keep the standard Sheet focus/close behaviour. The preferences surface
    has two independently scrollable panes and one persistent action bar. */
 dialog.wide:has(> .pref-shell) {
-  --pref-bg: #1c1c1e;
-  --pref-pane: #262628;
-  --pref-line: #38383c;
-  --pref-ink: #f2f2f4;
-  --pref-muted: #afafb7;
-  --pref-accent: var(--action);
-  --pref-focus: var(--accent);
-  --pref-border: #535358;
-  --pref-hover: #ffffff0d;
-  --pref-selected: #39393e;
-  --pref-scrollbar: #55555d;
-  --pref-button-hover: #333338;
-  --pref-error: #ffc9b8;
-  --pref-pad: clamp(24px, 3.6vw, 46px);
-  --pref-rail: clamp(210px, 24vw, 232px);
-  --pref-header: 70px;
-  color: var(--pref-ink);
-  background: var(--pref-bg);
-  border: 1px solid #49494e;
-  border-radius: 14px;
-  width: 938px;
-  height: 660px;
-  max-width: calc(100vw - 42px);
-  max-height: calc(100dvh - 48px);
-  box-shadow:
-    0 22px 72px #0007,
-    0 2px 6px #0002;
-}
-dialog.wide:has(> .pref-shell)::backdrop {
-  background: #07070b87;
-  backdrop-filter: blur(1.5px);
-}
-:root[data-theme='light'] dialog.wide:has(> .pref-shell) {
   --pref-bg: var(--paper);
-  --pref-pane: var(--soft);
+  --pref-pane: #101011;
   --pref-line: var(--line);
   --pref-ink: var(--ink);
-  --pref-muted: var(--muted);
-  --pref-border: var(--border);
+  --pref-muted: #9c9ca1;
+  --pref-focus: var(--action-focus);
+  --pref-border: var(--action-border);
   --pref-hover: var(--hover);
-  --pref-selected: var(--menu-active);
-  --pref-scrollbar: #acb5c3;
-  --pref-button-hover: var(--hover);
+  --pref-scrollbar: #55555d;
   --pref-error: var(--danger);
-  border-color: var(--menu-border);
-  box-shadow: var(--shadow);
+  --pref-pad: 32px;
+  --pref-rail: clamp(210px, 24vw, 238px);
+  --pref-header: 57px;
+  --pref-copy: #d6d6d9;
+  color: var(--pref-ink);
+  background: var(--pref-bg);
+  border: 0;
+  border-radius: 0;
+  width: 100vw;
+  height: 100dvh;
+  max-width: 100vw;
+  max-height: 100dvh;
+  box-shadow: none;
 }
-:root[data-theme='light'] dialog.wide:has(> .pref-shell)::backdrop {
-  background: #1a253738;
+/* Place the title next to the native traffic lights, keeping the content below them. */
+.mac-window dialog.wide:has(> .pref-shell) {
+  top: 0;
+  max-height: 100dvh;
+}
+.mac-window dialog.wide:has(> .pref-shell) > .dialog-head {
+  padding-left: 88px;
+}
+.pref-drag {
+  position: absolute;
+  inset: 0 auto auto 0;
+  width: var(--pref-rail);
+  height: var(--pref-header);
+}
+dialog.wide:has(> .pref-shell)::backdrop {
+  background: var(--navigation);
+  backdrop-filter: none;
+}
+:root[data-theme='light'] dialog.wide:has(> .pref-shell) {
+  --pref-pane: var(--soft);
+  --pref-muted: var(--muted);
+  --pref-copy: var(--ink);
+  --pref-scrollbar: #acb5c3;
 }
 dialog:has(> .pref-shell) > .dialog-head {
   position: absolute;
   inset: 0 0 auto;
   height: var(--pref-header);
-  padding: 0 17px 0 23px;
+  padding: 0 22px 0 24px;
   pointer-events: none;
   z-index: 1;
 }
@@ -63,10 +61,10 @@ dialog:has(> .pref-shell) > .dialog-head h2,
 .pref-heading h3 {
   color: var(--pref-ink);
   margin: 0;
-  font-size: 19px;
+  font-size: 17px;
   line-height: 1.15;
-  font-weight: 610;
-  letter-spacing: -0.035em;
+  font-weight: 560;
+  letter-spacing: -0.02em;
 }
 dialog:has(> .pref-shell) > .dialog-head .icon {
   pointer-events: auto;
@@ -81,15 +79,15 @@ dialog:has(> .pref-shell) > .dialog-head .icon {
   min-height: 0;
   min-width: 0;
   height: 100%;
-  font-size: 14px;
-  line-height: 1.38;
+  font-size: 13.5px;
+  line-height: 1.4;
   letter-spacing: -0.009em;
 }
 .pref-rail {
   display: flex;
   flex-direction: column;
   min-height: 0;
-  padding: var(--pref-header) 12px 16px;
+  padding: calc(var(--pref-header) + 4px) 15px 16px;
   background: var(--pref-pane);
   border-right: 1px solid var(--pref-line);
 }
@@ -98,13 +96,13 @@ dialog:has(> .pref-shell) > .dialog-head .icon {
   align-items: center;
   height: 34px;
   flex: none;
-  margin: 0 4px;
-  border-radius: 7px;
+  margin: 0;
+  border-radius: 6px;
   padding: 0 4px 0 10px;
   gap: 7px;
   color: var(--pref-muted);
-  background: var(--pref-bg);
-  border: 1px solid var(--pref-line);
+  background: transparent;
+  border: 1px solid var(--border);
 }
 .pref-search > svg,
 .pref-search .icon svg {
@@ -154,12 +152,13 @@ dialog:has(> .pref-shell) > .dialog-head .icon {
   border-radius: 7px;
   width: 100%;
   min-height: 36px;
-  padding: 6px 12px;
-  font-weight: 460;
+  padding: 6px 9px;
+  color: var(--muted);
+  font-weight: 430;
   gap: 11px;
   line-height: 1.28;
   text-align: left;
-  margin-bottom: 2px;
+  margin-bottom: 0;
 }
 .pref-sections button svg {
   width: 16px;
@@ -174,11 +173,16 @@ dialog:has(> .pref-shell) > .dialog-head .icon:hover {
   color: var(--pref-ink);
 }
 .pref-sections button[aria-current='page'] {
-  background: var(--pref-selected);
-  font-weight: 560;
+  color: var(--pref-ink);
+  font-weight: 550;
 }
 .pref-sections button[aria-current='page'] svg {
   color: var(--pref-ink);
+}
+.pref-sections button svg.pref-current {
+  margin-left: auto;
+  width: 13px;
+  height: 13px;
 }
 .pref-body {
   display: flex;
@@ -189,6 +193,7 @@ dialog:has(> .pref-shell) > .dialog-head .icon:hover {
 .pref-heading {
   display: flex;
   align-items: center;
+  border-bottom: 1px solid var(--pref-line);
   padding: 0 58px 0 var(--pref-pad);
   min-height: var(--pref-header);
   flex: none;
@@ -198,7 +203,7 @@ dialog:has(> .pref-shell) > .dialog-head .icon:hover {
   overscroll-behavior: contain;
   flex: 1;
   min-height: 0;
-  padding: 9px var(--pref-pad) 24px;
+  padding: 22px var(--pref-pad) 12px;
   scrollbar-color: var(--pref-scrollbar) transparent;
   scrollbar-width: thin;
 }
@@ -206,34 +211,45 @@ dialog:has(> .pref-shell) > .dialog-head .icon:hover {
   outline: 1px solid var(--pref-focus);
   outline-offset: -2px;
 }
-.pref-section + .pref-section,
+.pref-section {
+  max-width: 814px;
+  margin-inline: auto;
+}
 .pref-group + .pref-group {
+  margin-top: 20px;
+}
+.pref-section + .pref-section {
   border-top: 1px solid var(--pref-line);
   padding-top: 19px;
   margin-top: 19px;
 }
 .pref-group h4,
 .pref-empty h4 {
-  font-size: 15px;
-  font-weight: 600;
+  font-size: 14px;
+  font-weight: 560;
+  line-height: 21px;
   color: var(--pref-ink);
   letter-spacing: -0.012em;
-  margin: 0 0 10px;
+  margin: 0 0 5px;
+}
+.pref-group h4 {
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--menu-border);
 }
 .pref-group p,
 .pref-empty p {
-  margin: 4px 0 0;
+  margin: 2px 0 0;
   color: var(--pref-muted);
-  font-size: 13px;
-  line-height: 1.45;
+  font-size: 12.5px;
+  line-height: 17px;
 }
 .pref-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(160px, 39%);
+  grid-template-columns: minmax(0, 1fr) minmax(164px, 177px);
   align-items: center;
   gap: 18px;
-  padding-block: 6px;
-  min-height: 43px;
+  padding-block: 7px;
+  min-height: 44px;
 }
 .pref-row.pref-action,
 .pref-row.pref-switch,
@@ -245,6 +261,7 @@ dialog:has(> .pref-shell) > .dialog-head .icon:hover {
   min-height: 37px;
 }
 .pref-copy {
+  color: var(--pref-copy);
   min-width: 0;
   overflow-wrap: anywhere;
 }
@@ -262,18 +279,25 @@ dialog:has(> .pref-shell) > .dialog-head .icon:hover {
 .pref-sidebar-section .pref-group > p {
   margin-bottom: 6px;
 }
-@media (min-width: 860px) {
-  .pref-sidebar-section .pref-group {
+@media (min-width: 950px) {
+  .pref-columns {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    column-gap: 36px;
+    column-gap: 44px;
   }
-  .pref-sidebar-section .pref-group > :is(h4, p) {
-    grid-column: 1 / -1;
+  .pref-columns .pref-group > p {
+    min-height: 46px;
+    padding-top: 5px;
   }
-  .pref-sidebar-section .pref-switch {
-    padding-block: 4px;
-    min-height: 39px;
+  .pref-columns .pref-row {
+    padding-block: 5px;
+    min-height: 42px;
+    gap: 9px;
+  }
+}
+@media (max-width: 949px) {
+  .pref-columns > div + div {
+    margin-top: 20px;
   }
 }
 .pref-control {
@@ -297,11 +321,11 @@ dialog:has(> .pref-shell) > .dialog-head .icon:hover {
 .pref-select .app-select,
 .pref-duration {
   font-size: 13px;
-  min-height: 32px;
+  min-height: 30px;
   width: 100%;
   padding: 5px 10px;
   border-radius: 6px;
-  background: var(--pref-pane);
+  background: transparent;
   color: var(--pref-ink);
   border: 1px solid var(--pref-border);
   text-align: left;
@@ -328,7 +352,7 @@ dialog:has(> .pref-shell) > .dialog-head .icon:hover {
 }
 .pref-duration input,
 .pref-duration input:focus {
-  min-height: 29px;
+  min-height: 28px;
   padding: 0;
   background: transparent;
   border: 0;
@@ -354,30 +378,31 @@ dialog:has(> .pref-shell) > .dialog-head .icon:hover {
   z-index: 1;
 }
 .pref-toggle > span {
-  width: 32px;
-  height: 18px;
+  width: 34px;
+  height: 19px;
   border-radius: 12px;
-  background: #69696f;
+  border: 1.5px solid var(--pref-border);
+  color: var(--pref-border);
   display: flex;
   align-items: center;
   padding: 2px;
-  transition: background 130ms ease;
+  transition: color 130ms ease;
 }
 .pref-toggle > span::before {
   content: '';
-  width: 14px;
-  height: 14px;
-  background: #fff;
+  width: 12px;
+  height: 12px;
+  background: currentColor;
   border-radius: 50%;
   box-shadow: 0 1px 3px #0002;
   transition: transform 130ms ease;
 }
 .pref-toggle input:checked + span {
-  background: var(--action);
+  border-color: var(--pref-ink);
+  color: var(--pref-ink);
 }
 .pref-toggle input:checked + span::before {
-  background: var(--accent-label);
-  transform: translateX(14px);
+  transform: translateX(15px);
 }
 .pref-keys {
   display: flex;
@@ -393,7 +418,7 @@ dialog:has(> .pref-shell) > .dialog-head .icon:hover {
   text-align: center;
   border: 1px solid var(--pref-border);
   border-radius: 5px;
-  background: var(--pref-pane);
+  background: transparent;
   display: inline-block;
   padding: 3px 6px;
   color: var(--pref-ink);
@@ -401,13 +426,14 @@ dialog:has(> .pref-shell) > .dialog-head .icon:hover {
 .pref-secondary,
 .pref-primary {
   color: var(--pref-ink);
-  background: var(--pref-pane);
+  background: transparent;
   border: 1px solid var(--pref-border);
   font-size: 13px;
-  padding: 6px 12px;
+  padding: 5px 11px;
+  gap: 7px;
   line-height: 1.35;
   border-radius: 6px;
-  min-height: 32px;
+  min-height: 30px;
   font-weight: 500;
 }
 .pref-secondary svg,
@@ -420,19 +446,15 @@ dialog:has(> .pref-shell) > .dialog-head .icon:hover {
   height: 12px;
   background: var(--pref-muted);
 }
-.pref-secondary:hover {
-  background: var(--pref-button-hover);
+.pref-secondary:enabled:hover,
+.pref-primary:enabled:hover,
+.pref-select .app-select:enabled:hover {
+  border-color: var(--pref-ink);
+  background: transparent;
 }
-.pref-primary {
-  min-width: 94px;
-  min-height: 35px;
-  background: var(--pref-accent);
-  color: var(--accent-label);
-  font-weight: 590;
-  border: 1px solid var(--pref-accent);
-}
-.pref-primary:hover {
-  background: var(--accent-hover);
+.pref-select .app-select > svg {
+  color: var(--muted);
+  flex-shrink: 0;
 }
 .pref-result-link {
   color: var(--pref-focus);
@@ -451,7 +473,7 @@ dialog:has(> .pref-shell) > .dialog-head .icon:hover {
   align-items: center;
   gap: 10px;
   border-top: 1px solid var(--pref-line);
-  padding: 15px var(--pref-pad);
+  padding: 16px max(var(--pref-pad), calc((100% - 814px) / 2));
   background: var(--pref-bg);
 }
 .pref-footer .pref-primary {
@@ -509,7 +531,6 @@ dialog:has(> .pref-shell) > .dialog-head .icon:focus-visible,
   dialog.wide:has(> .pref-shell) {
     --pref-pad: 22px;
     --pref-rail: 204px;
-    max-width: calc(100vw - 24px);
   }
   .pref-row {
     gap: 13px;
@@ -519,9 +540,6 @@ dialog:has(> .pref-shell) > .dialog-head .icon:focus-visible,
   dialog.wide:has(> .pref-shell) {
     --pref-pad: 19px;
     --pref-header: 52px;
-    max-width: calc(100vw - 16px);
-    max-height: calc(100dvh - 16px);
-    height: 720px;
   }
   dialog:has(> .pref-shell) > .dialog-head {
     padding: 0 10px 0 var(--pref-pad);
@@ -541,6 +559,9 @@ dialog:has(> .pref-shell) > .dialog-head .icon:focus-visible,
     padding: var(--pref-header) var(--pref-pad) 14px;
     border-right: 0;
     border-bottom: 1px solid var(--pref-line);
+  }
+  .pref-drag {
+    width: calc(100% - 46px);
   }
   .pref-search {
     margin: 0;
@@ -578,6 +599,9 @@ dialog:has(> .pref-shell) > .dialog-head .icon:focus-visible,
   .pref-rail {
     grid-template-columns: minmax(0, 1fr);
     gap: 7px;
+  }
+  .pref-select .app-select > svg:first-child {
+    display: none;
   }
   .pref-row {
     grid-template-columns: minmax(0, 1fr) minmax(130px, 47%);
@@ -625,7 +649,6 @@ dialog:has(> .pref-shell) > .dialog-head .icon:focus-visible,
 @media (max-height: 460px) {
   dialog.wide:has(> .pref-shell) {
     --pref-header: 43px;
-    max-height: calc(100dvh - 8px);
   }
   .pref-footer {
     padding-block: 7px;

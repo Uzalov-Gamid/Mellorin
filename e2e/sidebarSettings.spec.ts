@@ -109,3 +109,39 @@ test('linked windows share hidden shortcuts while the current workspace stays op
   await expect(button(rail(second), 'Open day planner')).toBeVisible()
   await second.close()
 })
+
+test('sidebar menu works on the divider and in Russian settings without pixel presets', async ({
+  page,
+}) => {
+  const grip = page.getByRole('separator', { name: 'Sidebar width' })
+  await grip.press('Home')
+  await grip.press('Shift+F10')
+  const menu = page.getByRole('menu', { name: 'Sidebar' })
+  await expect(menu.getByRole('menuitem', { name: 'Narrower' })).toBeDisabled()
+  await expect(menu.getByRole('menuitem', { name: 'Wider' })).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(grip).toHaveAttribute('aria-valuenow', '186')
+  await grip.click({ button: 'right' })
+  await expect(menu).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(grip).toBeFocused()
+  await button(side(page), 'Settings').click()
+  const d = dialog(page)
+  await choose(d.getByLabel('Language', { exact: true }), 'ru')
+  const resize = button(d, 'Ширина боковой панели')
+  await expect(resize).toHaveAttribute('aria-description', 'Вручную')
+  await resize.press('Enter')
+  await expect(d.getByRole('menu')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(resize).toBeFocused()
+  await resize.click()
+  await expect(d.getByRole('menu')).not.toContainText('пикс')
+  await d.getByRole('menuitem', { name: 'Сбросить размер' }).click()
+  await expect(resize).toBeFocused()
+  await expect(resize).toHaveAttribute('aria-description', 'Автоматически')
+  await button(d, 'Готово').click()
+  await expect(page.getByRole('separator', { name: 'Ширина боковой панели' })).toHaveAttribute(
+    'aria-valuenow',
+    '328',
+  )
+})

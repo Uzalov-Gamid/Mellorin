@@ -166,17 +166,23 @@ async function checkWorkspace() {
   const resize = async (width) => {
     const win = getCurrentWindow()
     // macOS may tile a new window back to a compact width after opening it.
-    await win.setMinSize(new LogicalSize(width >= 980 ? 1024 : 360, 500))
-    await win.setSize(new LogicalSize(width, 720))
-    await waitFor(
-      () =>
-        width >= 980
-          ? innerWidth >= 980
-          : width >= 820
-            ? innerWidth >= 820 && innerWidth < 980
-            : innerWidth < 820,
-      'desktop width ' + width,
-    )
+    await win.setMaxSize(null)
+    await win.setMinSize(new LogicalSize(width >= 980 ? 1024 : width >= 820 ? 820 : 360, 500))
+    if (width < 980) await win.setMaxSize(new LogicalSize(width >= 820 ? 975 : 800, 1600))
+    const fits = () =>
+      width >= 980
+        ? innerWidth >= 980
+        : width >= 820
+          ? innerWidth >= 820 && innerWidth < 980
+          : innerWidth < 820
+    // A window manager can undo a resize on the next frame. Confirm both the
+    // viewport and the media query are stable before inspecting the editor.
+    for (let attempt = 0; attempt < 5; attempt++) {
+      await win.setSize(new LogicalSize(width, 720))
+      await new Promise((resolve) => setTimeout(resolve, 220))
+      if (fits() && matchMedia('(min-width: 820px)').matches === width >= 820) return
+    }
+    throw new Error('Unstable desktop width ' + width + ', actual ' + innerWidth)
   }
   await resize(1180)
   sample.click()

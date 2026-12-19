@@ -48,7 +48,7 @@ test('switches immediately, remembers the choice, and supports keyboard and narr
 }) => {
   const root = page.locator('html')
   await expect(root).toHaveAttribute('data-theme', 'dark')
-  await expect(root).toHaveCSS('background-color', 'rgb(30, 30, 30)')
+  await expect(root).toHaveCSS('background-color', 'rgb(19, 19, 20)')
   const settings = await openSettings(page)
   const theme = settings.getByRole('combobox', { name: 'Theme', exact: true })
   await expect(theme).toHaveAttribute('value', 'dark')
@@ -169,7 +169,8 @@ for (const subtle of [true, false]) {
       await expect(editor).toHaveCSS('color-scheme', 'light')
       await expectContrast(editor.locator('.title-input'), editor)
       const save = editor.getByRole('button', { name: 'Save', exact: true })
-      await expectContrast(save, save)
+      await expect(save).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+      await expectContrast(save, editor)
     },
   )
 }

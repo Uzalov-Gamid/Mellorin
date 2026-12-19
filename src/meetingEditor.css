@@ -54,7 +54,7 @@ dialog .editor-sheet .meeting-text[data-preview] > :is(input.title-input, textar
   background: var(--hover);
   color: var(--ink);
 }
-@container properties (width < 339px) {
+@container task-form (width < 410px) {
   .editor-add-meeting span {
     display: none;
   }
@@ -136,11 +136,11 @@ dialog .editor-form .meeting-edit .meeting-apply:not(:disabled) {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto auto;
   align-items: center;
-  gap: 5px;
+  gap: 7px;
   border-radius: 8px;
   padding: 8px 10px 8px 7px;
-  background: var(--soft);
-  border: 1px solid color-mix(in srgb, var(--ink) 12%, transparent);
+  background: transparent;
+  border: 1px solid var(--border);
 }
 .meeting-provider {
   position: relative;
@@ -179,15 +179,15 @@ dialog .editor-sheet .meeting-provider small {
   font-weight: 430;
 }
 dialog .editor-sheet .meeting-provider > .meeting-icon {
-  width: 27px;
-  height: 27px;
+  width: 23px;
+  height: 23px;
   flex: none;
 }
 dialog .editor-sheet .meeting-provider > svg:last-child {
-  margin-left: 1px;
-  opacity: 0.65;
-  width: 12px;
-  height: 12px;
+  margin-left: auto;
+  opacity: 0.9;
+  width: 15px;
+  height: 15px;
   color: var(--muted);
   flex: none;
 }
@@ -209,13 +209,14 @@ dialog .editor-sheet .meeting-option .meeting-copy svg {
   min-height: 30px;
   gap: 5px;
   border-radius: 6px;
-  background: var(--action);
-  color: var(--accent-label);
-  font-size: 12px;
-  font-weight: 580;
+  background: transparent;
+  border: 1px solid var(--action-border);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 500;
 }
 .meeting-option .meeting-join:hover {
-  background: var(--accent-hover);
+  background: var(--hover);
 }
 .meeting-option .meeting-join .join-brief {
   display: none;
@@ -276,10 +277,9 @@ dialog .editor-sheet[data-has-room] .dialog-content input.title-input {
   letter-spacing: -0.3px;
   font-weight: 600;
 }
-dialog .editor-sheet[data-has-room] .editor-properties {
-  border-top: 1px solid var(--line);
-  padding-top: 7px;
-  margin-top: 2px;
+.editor-add-meeting.linked {
+  font-weight: 560;
+  color: var(--ink);
 }
 dialog[data-editor-position='panel'] .meeting-preview:not(.title-input + span) {
   font-size: 14px;

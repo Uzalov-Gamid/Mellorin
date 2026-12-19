@@ -20,7 +20,7 @@ test.beforeEach(async ({ page }) => {
 test('desktop rail stays available while the task pane is hidden', async ({ page: p }) => {
   const bar = rail(p)
   const toggle = button(bar, 'Toggle sidebar')
-  await expect(bar).toHaveCSS('width', '82px')
+  await expect(bar).toHaveCSS('width', '64px')
   await expect(sidebar(p)).toHaveCSS('width', '328px')
   await expect(sidebar(p).locator('.brand')).toHaveCSS('height', '50px')
   const groups = (await sidebar(p).locator('.sidebar-lists').boundingBox())!

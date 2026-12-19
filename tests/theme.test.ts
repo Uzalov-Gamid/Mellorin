@@ -5,11 +5,11 @@ import { MARKS, empty } from '../src/model'
 import { example } from '../src/example'
 import { backup, restore, readSource, importSource } from '../src/imports'
 describe('desktop appearance', () => {
-  it('uses a neutral dark workspace with light blue primary actions and independent list colors', () => {
+  it('uses a neutral dark workspace with outlined primary actions and independent list colors', () => {
     const css = readFileSync('src/theme.css', 'utf8')
     expect(css).toContain('color-scheme: dark')
-    expect(css).toContain('--paper: #1e1e1e')
-    expect(css).toContain('--action: #88bcff')
+    expect(css).toContain('--paper: #131314')
+    expect(css).toContain('--action-border: #747478')
     const data = empty()
     data.lists[0].color = '#12AC38'
     expect(listColor(restore(backup(data)).lists[0])).toBe('#12AC38')
@@ -41,7 +41,11 @@ describe('desktop appearance', () => {
       expect(ratio(bg, 'accent-label')).toBeGreaterThanOrEqual(4.5)
     expect(ratio('accent', 'panel')).toBeGreaterThanOrEqual(4.5)
     expect(ratio('menu-selected', 'menu-active')).toBeGreaterThanOrEqual(4.5)
-    expect(ratio('action', theme === 'dark' ? 'pref-bg' : 'paper')).toBeGreaterThanOrEqual(3)
+    for (const surface of ['paper', 'panel']) {
+      expect(ratio('action', surface)).toBeGreaterThanOrEqual(3)
+      expect(ratio('action-border', surface)).toBeGreaterThanOrEqual(3)
+      expect(ratio('action-focus', surface)).toBeGreaterThanOrEqual(3)
+    }
     for (const ink of ['ink', 'muted', 'quiet'])
       for (const surface of ['paper', 'soft', 'panel', 'menu-surface'])
         expect(ratio(ink, surface), ink + ' on ' + surface).toBeGreaterThanOrEqual(4.5)

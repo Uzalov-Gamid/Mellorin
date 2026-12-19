@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { type Task, type Fields, type Occurrence, type Snapshot } from './model'
+import { type Check, type Task, type Fields, type Occurrence, type Snapshot } from './model'
 import { completion, closed, representative, transfer, linkTasks } from './lists'
 import { childTasks } from './editorModel'
 import {
@@ -58,12 +58,13 @@ export function useSubtasks(
     if (staged && used?.size) staged.usedDrafts = new Map([...(changes?.usedDrafts ?? []), ...used])
     setChanges(staged)
   }
-  function append() {
-    if (!pending?.trim()) return changes
+  function append(title = pending, done = false) {
+    if (!title?.trim()) return changes
     // A link to a recurring task belongs to the series, not one moved date.
     const parent = saved && task.rule ? { ...task, layer: fields.layer } : { ...task, ...fields }
-    const child = childTasks(parent, [pending])[0]
+    const child = childTasks(parent, [title])[0]
     if (!child) return changes
+    if (done) Object.assign(child, completion(representative(child), 'done'))
     const last = items.at(-1)
     if (last) {
       const previous = children.find((t) => t.id === last.id)!
@@ -73,6 +74,15 @@ export function useSubtasks(
     const rows = new Map(changes?.rows)
     rows.set(child.id, { after: child })
     return { ...changes, rows, trash: changes?.trash ?? [] }
+  }
+  // Conversion lives in the same draft as a new subtask. Preserve any
+  // unfinished subtask input and never truncate a long checklist title.
+  function convert(item: Check) {
+    if (conflict || item.title.trim().length > 500) return false
+    const next = append(item.title, item.done)
+    if (!next || next === changes) return false
+    setChanges(next)
+    return true
   }
   function accept() {
     if (conflict) return
@@ -104,6 +114,7 @@ export function useSubtasks(
     hasChildren,
     append,
     accept,
+    convert,
     toggle,
     move,
     link,

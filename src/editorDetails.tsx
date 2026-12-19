@@ -1,24 +1,22 @@
 import { AppSelect } from './AppSelect'
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { ArrowDown, ArrowUp, ChevronDown, Plus, X } from 'lucide-react'
+import { ChevronDown, Plus } from 'lucide-react'
 import { TaskSearch, taskChoiceLimit } from './editorSubtasks'
-import { type Task, type Check, type Snapshot, type Fields, id } from './model'
-import { parseTags, reordered } from './editorModel'
+import { type Task, type Snapshot, type Fields } from './model'
+import { parseTags } from './editorModel'
 import { parentsFor, searchKey } from './lists'
 import { displayTitle } from './meeting'
-import { IconButton, useText } from './ui'
+import { useText } from './ui'
 
 type Details = {
   data: Snapshot
   fields: Fields
   patch: (v: Partial<Fields>) => void
   task: Task
-  step: string
-  setStep: (s: string) => void
   tags: string
   setTags: (s: string) => void
 }
-export function EditorDetails({ data, fields, patch, task, step, setStep, tags, setTags }: Details) {
+export function EditorDetails({ data, fields, patch, task, tags, setTags }: Details) {
   const { t } = useText()
   const [search, filter] = useState('')
   const [showTags, toggleTags] = useState(false)
@@ -49,84 +47,8 @@ export function EditorDetails({ data, fields, patch, task, step, setStep, tags, 
       (seen ? current.filter((v) => searchKey(v) !== searchKey(s)) : [...current, s.trim()]).join(', '),
     )
   }
-  function changeCheck(item: Check, v: Partial<Check>) {
-    patch({ checks: fields.checks.map((c) => (c.id === item.id ? { ...c, ...v } : c)) })
-  }
-  function saveItem() {
-    if (!step.trim() || fields.checks.length >= 500) return
-    patch({ checks: [...fields.checks, { id: id(), title: step.trim(), done: false }] })
-    setStep('')
-  }
   return (
     <section className="editor-stack editor-details">
-      {fields.kind !== 'note' && (
-        <div className="editor-checks">
-          {fields.checks.map((c, i) => (
-            <div className="check-input" key={c.id}>
-              <input
-                type="checkbox"
-                checked={c.done}
-                aria-label={c.title || t('Complete item', 'Отметить пункт')}
-                onChange={() => changeCheck(c, { done: !c.done })}
-              />
-              <input
-                type="text"
-                required
-                value={c.title}
-                aria-label={t('Checklist item', 'Пункт чек-листа')}
-                onChange={(e) => changeCheck(c, { title: e.target.value })}
-              />
-              {fields.checks.length > 1 && (
-                <>
-                  <IconButton
-                    label={t('Move item up', 'Переместить выше')}
-                    disabled={!i}
-                    onClick={() => patch({ checks: reordered(fields.checks, i, -1) })}
-                  >
-                    <ArrowUp />
-                  </IconButton>
-                  <IconButton
-                    label={t('Move item down', 'Переместить ниже')}
-                    disabled={i === fields.checks.length - 1}
-                    onClick={() => patch({ checks: reordered(fields.checks, i, 1) })}
-                  >
-                    <ArrowDown />
-                  </IconButton>
-                </>
-              )}
-              <IconButton
-                label={t('Remove item', 'Убрать пункт')}
-                onClick={() => patch({ checks: fields.checks.filter((row) => row.id !== c.id) })}
-              >
-                <X />
-              </IconButton>
-            </div>
-          ))}
-          {fields.checks.length < 500 && (
-            <div className="check-input">
-              <input
-                aria-label={t('Add a checklist item', 'Добавить пункт в чек-лист')}
-                placeholder={t('Add a checklist item', 'Добавить пункт в чек-лист')}
-                value={step}
-                onChange={(e) => setStep(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && !e.nativeEvent.isComposing && !e.metaKey && !e.ctrlKey) {
-                    e.preventDefault()
-                    saveItem()
-                  }
-                }}
-              />
-              <IconButton
-                label={t('Add item', 'Добавить пункт')}
-                disabled={!step.trim()}
-                onClick={saveItem}
-              >
-                <Plus />
-              </IconButton>
-            </div>
-          )}
-        </div>
-      )}
       <label className="field-pair">
         <span>{t('Tags', 'Теги')}</span>
         <input

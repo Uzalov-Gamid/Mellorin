@@ -319,6 +319,11 @@ test('sidebar resizing clamps, cancels and persists with desktop keyboard or mou
   await p.reload()
   await expect(side).toHaveCSS('width', '280px')
   await grip.dblclick()
+  // Automatic width leaves space for the schedule in Lists. The calendar
+  // has its own wider default for the mini month and calendar projections.
+  await expect(side).toHaveCSS('width', '216px')
+  await expect(grip).toHaveAttribute('aria-valuenow', '216')
+  await button(side, 'Calendar').click()
   await expect(side).toHaveCSS('width', '328px')
   await p.setViewportSize({ width: 830, height: 760 })
   await button(p, 'Toggle sidebar').click()
