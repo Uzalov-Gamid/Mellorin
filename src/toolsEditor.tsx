@@ -681,7 +681,7 @@ export function BulkEditor({
   const replacingRule =
     changingRule &&
     series.some(([row]) => data.tasks.find((task) => task.id === row.id)?.rule !== op.changes.repeat)
-  const needsConfirmation = op?.kind === 'remove' || broadClear || stopSeries || replacingRule
+  const needsConfirmation = broadClear || stopSeries || replacingRule
   const blocked =
     !op ||
     stale ||
@@ -1070,15 +1070,10 @@ export function BulkEditor({
                       'Stop all future occurrences of the chosen series.',
                       'Остановить все будущие повторы выбранных серий.',
                     )
-                  : broadClear
-                    ? t(
-                        'Clear the date, reminders and repeat rule for the chosen series.',
-                        'Убрать дату, напоминания и правило повтора для выбранных серий.',
-                      )
-                    : t(
-                        'I confirm removal of the selected entries.',
-                        'Подтверждаю удаление выбранных записей.',
-                      )}
+                  : t(
+                      'Clear the date, reminders and repeat rule for the chosen series.',
+                      'Убрать дату, напоминания и правило повтора для выбранных серий.',
+                    )}
             </label>
           )}
           {(failure || stale) && (

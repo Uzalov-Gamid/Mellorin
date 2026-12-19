@@ -55,7 +55,7 @@ async function group(page: Page, titles = ['Slides', 'Standup', 'Print']) {
   return dialog(page)
 }
 
-test('group previews a meeting and both times, removing a selection resets approval and leaves its data intact', async ({
+test('group previews a meeting, keeps Delete available after deselection and leaves the omitted task intact', async ({
   page,
 }, info) => {
   await seed(page)
@@ -66,10 +66,14 @@ test('group previews a meeting and both times, removing a selection resets appro
   await expect(d).not.toContainText('token=sample')
   await d.screenshot({ path: info.outputPath('group.png') })
   await button(d, 'Delete selected').click()
-  await d.getByRole('checkbox', { name: /I confirm/ }).check()
   await expect(button(d, 'Delete')).toBeEnabled()
+  const children = d.getByRole('checkbox', { name: /Include subtasks of removed parents/ })
+  await expect(d.getByRole('checkbox')).toHaveCount(1)
+  await expect(children).not.toBeChecked()
+  await children.check()
   await d.getByRole('button', { name: /Deselect · Print/ }).click()
-  await expect(button(d, 'Delete')).toBeDisabled()
+  await expect(children).not.toBeChecked()
+  await expect(button(d, 'Delete')).toBeEnabled()
   await expect(page.locator('.event.picked')).toHaveCount(2)
   await button(d, 'Back').click()
   await button(d, 'Postpone').click()
