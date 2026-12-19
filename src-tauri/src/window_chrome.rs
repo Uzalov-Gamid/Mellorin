@@ -1,14 +1,14 @@
 //! Integrated title bar for macOS calendar windows. Task editors keep AppKit's default chrome.
 use objc2::MainThreadMarker;
 use objc2_app_kit::{NSView, NSWindow, NSWindowButton, NSWindowStyleMask};
-use objc2_foundation::{NSPoint, NSSize};
-use tauri::utils::config::{Color, LogicalPosition, WindowConfig};
+use objc2_foundation::{NSPoint, NSRect, NSSize};
+use tauri::utils::config::{Color, WindowConfig};
 use tauri::{Builder, Context, TitleBarStyle, Window, WindowEvent, Wry};
 
 // Centre the native controls within the 64-point navigation rail.
 const BUTTON_X: [f64; 3] = [12., 32., 52.];
-const BUTTON_Y: f64 = 25.;
-const BUTTON_SIZE: f64 = 14.;
+const TITLEBAR_HEIGHT: f64 = 50.; // .workspace-rail .rail-drag and .mac-drag-cap
+const BUTTON_Y: f64 = TITLEBAR_HEIGHT / 2.;
 
 fn is_calendar(label: &str) -> bool {
     label == "main" || label.starts_with("calendar-")
@@ -19,12 +19,9 @@ fn overlay(config: &mut WindowConfig) {
     config.title_bar_style = TitleBarStyle::Overlay;
     config.hidden_title = true;
     config.background_color = Some(Color(19, 19, 20, 255));
-    // Tao takes a leading inset and the *combined* vertical padding around
-    // the close button. Prepare a 50-point row before the first web paint.
-    config.traffic_light_position = Some(LogicalPosition {
-        x: BUTTON_X[0] - BUTTON_SIZE / 2.,
-        y: BUTTON_Y * 2. - BUTTON_SIZE,
-    });
+    // Keep a single owner of the title bar frame. Tao would otherwise resize
+    // it again in drawRect after the button origins have been calculated.
+    config.traffic_light_position = None;
 }
 
 pub fn calendar_config(label: String) -> WindowConfig {
@@ -49,7 +46,8 @@ pub fn install(builder: Builder<Wry>, mut context: Context<Wry>) -> (Builder<Wry
             if matches!(
                 event,
                 WindowEvent::Resized(_)
-                    | WindowEvent::Focused(true)
+                    | WindowEvent::Moved(_)
+                    | WindowEvent::Focused(_)
                     | WindowEvent::ScaleFactorChanged { .. }
                     | WindowEvent::ThemeChanged(_)
             ) {
@@ -60,7 +58,6 @@ pub fn install(builder: Builder<Wry>, mut context: Context<Wry>) -> (Builder<Wry
 }
 
 // The standard buttons keep their native appearance, actions and hit testing.
-// Tauri's inset moves the group but retains OS-dependent spacing between buttons.
 fn align(window: &Window) {
     if !is_calendar(window.label()) {
         return;
@@ -85,6 +82,22 @@ fn align(window: &Window) {
         NSWindowButton::ZoomButton,
     ];
     let height = native.frame().size.height;
+    // AppKit can reset the title bar to its system height during zoom or
+    // resize. Restore the whole row *before* converting window coordinates.
+    // SAFETY: As in Tao, obtain the title bar container from the installed
+    // close button. Retain the view while updating it on the main thread.
+    let Some(container) = native
+        .standardWindowButton(NSWindowButton::CloseButton)
+        .and_then(|button| unsafe { button.superview() })
+        .and_then(|parent| unsafe { parent.superview() })
+    else {
+        return;
+    };
+    let frame = container.frame();
+    let target = titlebar_frame(frame, height);
+    if target != frame {
+        container.setFrame(target);
+    }
     for (kind, x) in kinds.into_iter().zip(BUTTON_X) {
         let Some(button) = native.standardWindowButton(kind) else {
             continue;
@@ -101,6 +114,12 @@ fn align(window: &Window) {
             button.setFrameOrigin(origin);
         }
     }
+}
+
+fn titlebar_frame(mut frame: NSRect, height: f64) -> NSRect {
+    frame.size.height = TITLEBAR_HEIGHT;
+    frame.origin.y = height - TITLEBAR_HEIGHT;
+    frame
 }
 
 fn button_origin(center: NSPoint, size: NSSize) -> NSPoint {
@@ -123,8 +142,25 @@ mod tests {
             config.background_color,
             Some(Color(19, 19, 20, 255))
         ));
-        let inset = config.traffic_light_position.unwrap();
-        assert_eq!((inset.x, inset.y), (5., 36.));
+        assert!(config.traffic_light_position.is_none());
+    }
+
+    #[test]
+    fn resize_restores_the_top_row_before_placing_buttons() {
+        for (width, height) in [(400., 520.), (1690., 1048.)] {
+            for native_height in [28., 32., 50.] {
+                let initial = NSRect::new(
+                    NSPoint::new(0., height - native_height),
+                    NSSize::new(width, native_height),
+                );
+                let row = titlebar_frame(initial, height);
+                assert_eq!(row.size, NSSize::new(width, 50.));
+                assert_eq!(row.origin.y + row.size.height, height);
+                assert_eq!(titlebar_frame(row, height), row);
+                let center_in_row = height - BUTTON_Y - row.origin.y;
+                assert_eq!(center_in_row, 25.);
+            }
+        }
     }
 
     #[test]

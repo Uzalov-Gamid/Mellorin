@@ -1,3 +1,4 @@
+import { openSidebar } from './choose'
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import type { Task } from '../src/model'
 
@@ -68,6 +69,7 @@ async function loadWork(page: Page, width = 1440) {
     await save(await load(false), data)
   }, '/src/')
   await page.reload()
+  await openSidebar(page)
   await btn(page.locator('.sidebar'), 'Work').click()
   const main = page.locator('.list-workspace')
   await expect(main.locator('.list-card')).toHaveCount(6)

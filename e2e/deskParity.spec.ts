@@ -1,5 +1,5 @@
 import { test, expect, type Locator, type Page } from '@playwright/test'
-import { choose, inspectChoices, linkedCalendar } from './choose'
+import { openSources, choose, inspectChoices, linkedCalendar, openTool } from './choose'
 
 const button = (e: Page | Locator, name: string) => e.getByRole('button', { name, exact: true })
 const field = (e: Page | Locator, name: string) => e.getByLabel(name, { exact: true })
@@ -36,9 +36,7 @@ async function task(p: Page, repeating = true) {
 }
 
 async function visit(p: Page, area = 'Day planner') {
-  const tools = button(p.locator('.sidebar'), 'Tools')
-  if ((await tools.getAttribute('aria-expanded')) === 'false') await tools.click()
-  await button(p.locator('.sidebar'), area).click()
+  await openTool(p, area)
   await expect(header(p).locator('h1')).toHaveText(area)
 }
 
@@ -237,7 +235,7 @@ test('start reminders are visible and can be disabled before booking', async ({ 
 
 test('the focus task picker reaches later results without changing the search', async ({ page: p }) => {
   const d = dialog(p)
-  await button(p, 'Connect a source').click()
+  await openSources(p)
   await d.locator('input[type=file]').setInputFiles({
     name: 'Chapters.md',
     mimeType: 'text/markdown',

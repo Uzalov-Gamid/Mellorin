@@ -1,6 +1,6 @@
 import { test, expect, type Page, type Locator } from '@playwright/test'
 import type { Occurrence } from '../src/model'
-import { arrangeTasks, choose, linkedCalendar } from './choose'
+import { openSidebar, openSources, arrangeTasks, choose, linkedCalendar } from './choose'
 const button = (area: Page | Locator, name: string) => area.getByRole('button', { name, exact: true })
 const field = (area: Page | Locator, name: string) => area.getByLabel(name, { exact: true })
 const dialog = (p: Page) => p.getByRole('dialog').last()
@@ -49,7 +49,7 @@ const note = {
   content: { ...sample.content, kind: 'NOTE', priority: 0, items: [] },
 }
 async function preview(p: Page, ...items: unknown[]) {
-  await button(p, 'Connect a source').click()
+  await openSources(p)
   await dialog(p)
     .locator('input[type=file]')
     .setInputFiles(
@@ -198,6 +198,7 @@ test('a pending quick move cannot use a list removed in another window', async (
   await menu(p, 'Move to list').click()
   await menu(p, 'Work').click()
   await expect(button(d, 'Entire series')).toBeEnabled()
+  await openSidebar(other)
   await button(other.locator('.task-sidebar'), 'Work').click({ button: 'right' })
   const remove = button(dialog(other), 'Delete list')
   await remove.click()
@@ -264,7 +265,7 @@ test('asks before stopping a whole series, allows cancellation and reopens it af
   await saved(p)
   await p.reload()
   await expect(cards(p)).toHaveCount(0)
-  await button(p, 'Search').click()
+  await button(p, 'Search everywhere').click()
   await button(dialog(p), 'Won’t do').click()
   const stopped = button(p.locator('.list-scroll'), title)
   await expect(stopped).toHaveCount(1)
@@ -377,7 +378,7 @@ test('imports empty directory names and makes an unused tag available in search,
   await expect(d).toContainText('Saved tags · 1')
   await importRecords(p)
   await p.reload()
-  await button(p, 'Search').click()
+  await button(p, 'Search everywhere').click()
   await field(d, 'Search tasks').fill('Empty studio')
   await expect(d.getByRole('group', { name: 'Lists' }).getByRole('option')).toContainText('Empty studio')
   await field(d, 'Search tasks').fill('unused')
@@ -399,10 +400,7 @@ test('imports empty directory names and makes an unused tag available in search,
   await saved(p)
   await choose(field(drawer, 'Choose tag'), { label: '#unused' })
   await expect(drawer.locator('.row-body')).toContainText('Write notes')
-  // The manual drawer temporarily folds the left list at this width.
-  const rail = p.locator('.workspace-rail')
-  await expect(button(rail, 'Manage data sources')).toBeVisible()
-  await button(rail, 'Toggle sidebar').click()
+  await expect(p.locator('.task-sidebar')).toHaveCount(0)
   await preview(p, file)
   await expect(button(d, 'Import new records')).toBeDisabled()
 })

@@ -1,5 +1,5 @@
 import { test, expect, type Page, type Locator } from '@playwright/test'
-import { arrangeTasks, choose } from './choose'
+import { openSources, arrangeTasks, choose } from './choose'
 import { TIME_BLOCKS_ENABLED } from '../src/features'
 import { readFile } from 'node:fs/promises'
 
@@ -161,7 +161,7 @@ test('calendar view switching and language survive a reload', async ({ page: p }
   await button(p, 'More days').click()
   await p.keyboard.press('Escape')
   await expect(p.locator('.day-cell')).toHaveCount(4)
-  await button(p, 'Settings').click()
+  await button(p, 'Application preferences').click()
   await choose(field(dialog(p), 'Language'), 'ru')
   await button(dialog(p), 'Готово').click()
   await saved(p)
@@ -177,12 +177,12 @@ test('preview, import, repeat, export and restore a backup', async ({ page: p })
       mimeType: 'text/markdown',
       buffer: Buffer.from('- [ ] First steps @due(2030-04-15)\n- [x] Second'),
     })
-  await button(p, 'Connect a source').click()
+  await openSources(p)
   await load()
   await expect(d).toContainText('To add 2')
   await button(d, 'Import 2').click()
   await expect(p.locator('.all-item')).toHaveText('First steps')
-  await button(p, 'Connect a source').click()
+  await openSources(p)
   await load()
   await expect(d).toContainText('Already imported 2')
   await expect(button(d, 'Import 0')).toBeDisabled()
@@ -194,7 +194,7 @@ test('preview, import, repeat, export and restore a backup', async ({ page: p })
   await p.keyboard.press('Escape')
   await expect(d).toHaveCount(0)
   await create(p, 'Local only')
-  await button(p, 'Connect a source').click()
+  await openSources(p)
   await d
     .locator('input[type=file]')
     .setInputFiles({ name: 'Mellorin.json', mimeType: 'application/json', buffer: bytes })
@@ -304,7 +304,7 @@ test('checklist and tags are searchable and persist across restart', async ({ pa
   await button(d, 'Create').click()
   await saved(p)
   await p.reload()
-  await button(p, 'Search').click()
+  await button(p, 'Search everywhere').click()
   await field(d, 'Search tasks').fill('experiments')
   await d.locator('.row-body').click()
   await expect(d.getByRole('checkbox', { name: 'Read a chapter' })).toBeChecked()

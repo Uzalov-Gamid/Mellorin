@@ -1,3 +1,4 @@
+import { ArrangeTasksIcon } from './ArrangeTasksIcon'
 import { ListDay } from './ListDay'
 import { ListTime, ScheduleButton, type Schedule, type TimeTarget } from './ListTime'
 import './listViews.css'
@@ -34,7 +35,6 @@ import {
   GripVertical,
   List as ListIcon,
   PanelLeft,
-  PanelRight,
   Plus,
   Search,
   X,
@@ -140,7 +140,14 @@ function ShowMore({
   )
 }
 
-type Props = { data: Snapshot; actions: TaskActions; initialQuery: string; reset: number }
+type Props = {
+  data: Snapshot
+  actions: TaskActions
+  initialQuery: string
+  reset: number
+  sidebarOpen: boolean
+  sidebarTrigger: React.RefObject<HTMLButtonElement | null>
+}
 const modes: ListMode[] = ['list', 'board', 'timeline']
 const columnsMime = 'application/x-mellorin-section',
   cardsMime = 'application/x-mellorin-card'
@@ -710,7 +717,14 @@ type DragSource =
 type DropTarget = { mark: string; before?: string }
 type Draft = { title: string; notes: string }
 type SectionDialog = { before?: string; edit?: Section; position?: number }
-export default function Lists({ data, actions: a, initialQuery, reset }: Props) {
+export default function Lists({
+  data,
+  actions: a,
+  initialQuery,
+  reset,
+  sidebarOpen,
+  sidebarTrigger,
+}: Props) {
   const { t, ru, when, time } = useText()
   const prefs = data.settings[0]
   const list = data.lists.find((l) => l.id === prefs.selectedList && !l.archived)
@@ -1613,7 +1627,18 @@ export default function Lists({ data, actions: a, initialQuery, reset }: Props) 
   return (
     <main className="list-workspace">
       <header className="toolbar ws-toolbar" data-tauri-drag-region={windowDragRegion}>
-        <IconButton label={t('Toggle sidebar', 'Боковая панель')} onClick={a.toggleSide}>
+        <IconButton
+          ref={sidebarTrigger}
+          label={t('Toggle sidebar', 'Боковая панель')}
+          title={
+            t('Toggle sidebar', 'Боковая панель') +
+            (/Mac|iPad|iPhone/.test(navigator.platform) ? ' (⌘B)' : ' (Ctrl+B)')
+          }
+          aria-keyshortcuts="Meta+B Control+B"
+          aria-expanded={sidebarOpen}
+          aria-controls={sidebarOpen ? 'list-sidebar' : undefined}
+          onClick={a.toggleSide}
+        >
           <PanelLeft />
         </IconButton>
         <ListDot list={list} />
@@ -1634,7 +1659,7 @@ export default function Lists({ data, actions: a, initialQuery, reset }: Props) 
         </IconButton>
         {list && (
           <IconButton label={t('Arrange this list', 'Разобрать список')} onClick={() => a.arrange(list)}>
-            <PanelRight />
+            <ArrangeTasksIcon />
           </IconButton>
         )}
         <button

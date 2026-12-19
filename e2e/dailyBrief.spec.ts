@@ -77,7 +77,7 @@ test('local profile survives reload, remains distinct from the example and suppo
   page,
 }) => {
   const profile = async () => {
-    await button(page.locator('.sidebar'), 'Settings').click()
+    await button(page.locator('.workspace-rail'), 'Application preferences').click()
     await button(page, 'Profile').click()
   }
   const name = page.getByLabel('Display name', { exact: true })

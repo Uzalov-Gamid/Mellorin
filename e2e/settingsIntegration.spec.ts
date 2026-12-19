@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { choose } from './choose'
+import { choose, openSidebar } from './choose'
 
 const button = (root: Page | Locator, name: string) => root.getByRole('button', { name, exact: true })
 const field = (root: Locator, name: string) => root.getByLabel(name, { exact: true })
@@ -9,7 +9,7 @@ const card = (p: Page, title: string) => p.locator('.event-body').filter({ hasTe
 const toggle = (d: Locator, name: string) => d.getByRole('switch', { name, exact: true })
 
 async function preferences(page: Page) {
-  await button(sidebar(page), 'Settings').click()
+  await button(page, 'Application preferences').click()
   const d = popup(page)
   await expect(field(d, 'Language')).toBeVisible()
   return d
@@ -70,8 +70,11 @@ test('the first weekday is shared by the week, mini calendar, month and task dat
   await choose(field(d, 'Start week on'), '6')
   await done(page)
   await week(page, [13, 14, 15, 16, 17, 18, 19])
+  await openSidebar(page)
+  await button(sidebar(page), 'Expand mini calendar').click()
   const mini = sidebar(page).locator('.mini-days > span')
   await expect(mini).toHaveText(['Sa', 'Su', 'Mo', 'Tu', 'We', 'Th', 'Fr'])
+  await button(page, 'Open calendar workspace').click()
   await page.keyboard.press('n')
   await button(d, 'Pick date').click()
   await expect(d.locator('.editor-days > span')).toHaveText(['Sa', 'Su', 'Mo', 'Tu', 'We', 'Th', 'Fr'])
@@ -84,7 +87,9 @@ test('the first weekday is shared by the week, mini calendar, month and task dat
   await choose(field(d, 'Start week on'), '0')
   await done(page)
   await expect(page.locator('.month-cell').first()).toHaveAttribute('data-day', '2030-03-31')
+  await openSidebar(page)
   await expect(mini.first()).toHaveText('Su')
+  await button(page, 'Open calendar workspace').click()
   await page.keyboard.press('2')
   await week(page, [14, 15, 16, 17, 18, 19, 20])
 })
@@ -190,6 +195,7 @@ test('grid clicks inherit task defaults and explicit list creation takes precede
   await button(d, 'Create').click()
   await closed(page)
   await expect(card(page, 'Draft')).toHaveAccessibleName('Draft · 11:15–13:30')
+  await openSidebar(page)
   await button(sidebar(page), 'Study').click()
   await button(page, 'Create').click()
   await expect(field(d, 'List')).toHaveAttribute('value', 'study')

@@ -579,9 +579,9 @@
     padding-top: 6px;
     margin-top: 10px;
   }
-  .task-sidebar .mini-days.mini-folded {
-    display: none;
-  }
+}
+.task-sidebar .mini-days.mini-folded {
+  display: none;
 }
 @media (max-width: 979px) {
   .workspace > .workspace-rail {
@@ -590,9 +590,6 @@
   .workspace > .task-sidebar.sidebar {
     width: 260px;
     max-width: 100vw;
-  }
-  .task-sidebar .mini-caption .mini-toggle {
-    display: none;
   }
   .task-sidebar .mini-caption {
     padding-left: 6px;

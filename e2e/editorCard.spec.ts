@@ -101,7 +101,7 @@ test('one click or an arrow changes the task layer and preserves the all-layers 
   page,
 }) => {
   const d = popup(page)
-  await button(page.locator('.sidebar'), 'Settings').click()
+  await button(page.locator('.workspace-rail'), 'Application preferences').click()
   await button(d, 'Lists & layers').click()
   await field(d, 'Layer 2').fill('Practice')
   await button(d, 'Done').click()

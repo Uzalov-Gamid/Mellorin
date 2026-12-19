@@ -1,3 +1,4 @@
+import { openSidebar } from './choose'
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import type { Task } from '../src/model'
 
@@ -85,6 +86,7 @@ test('calendar keeps the day and restores Arrange and the source anchor after do
 test('list starts docked, screen width and Escape preserve a draft and keep the original unchanged', async ({
   page,
 }) => {
+  await openSidebar(page)
   await button(page.locator('.sidebar'), 'Work').click()
   const quick = field(page, 'Quick add')
   await quick.fill('Proofread')

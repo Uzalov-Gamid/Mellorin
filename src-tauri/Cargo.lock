@@ -2225,7 +2225,7 @@ dependencies = [
 
 [[package]]
 name = "mellorin-calendar"
-version = "1.0.0-alpha.25"
+version = "1.0.0-alpha.26"
 dependencies = [
  "base64 0.22.1",
  "imap",

@@ -1,5 +1,5 @@
 import { test, expect, type Locator, type Page } from '@playwright/test'
-import { choose } from './choose'
+import { choose, openSidebar, openSources } from './choose'
 
 const button = (scope: Page | Locator, name: string) => scope.getByRole('button', { name, exact: true })
 const mini = (p: Page) => p.getByRole('group', { name: 'Mini calendar' })
@@ -14,7 +14,7 @@ async function open(p: Page, day = '2030-04-15') {
 }
 async function map(p: Page, days: string[]) {
   await open(p)
-  await button(p, 'Connect a source').click()
+  await openSources(p)
   const d = p.getByRole('dialog')
   await d.locator('input[type=file]').setInputFiles({
     name: 'Sessions.md',
@@ -34,6 +34,8 @@ test('the mini calendar has one tab stop and only activates a day on Enter or Sp
   page: p,
 }) => {
   await open(p)
+  await openSidebar(p)
+  await button(p, 'Expand mini calendar').click()
   const grid = mini(p)
   const today = date(grid, 15)
   await expect(tabStop(grid)).toHaveCount(1)
@@ -49,19 +51,27 @@ test('the mini calendar has one tab stop and only activates a day on Enter or Sp
   await expect(today).toHaveAttribute('aria-pressed', 'true')
   await expect(date(grid, 23)).toHaveAttribute('aria-pressed', 'false')
   await p.keyboard.press('Enter')
+  await expect(p.locator('.day-cell[data-day="2030-04-23"]')).toBeVisible()
+  await openSidebar(p)
   await expect(date(grid, 23)).toHaveAccessibleName(/23 April 2030.*Selected/)
   await expect(today).toHaveAttribute('aria-pressed', 'false')
+  await date(grid, 23).focus()
   await p.keyboard.press('ArrowUp')
   await p.keyboard.press('ArrowLeft')
   await expect(today).toBeFocused()
   await p.keyboard.press('Space')
+  await expect(p.locator('.day-cell[data-day="2030-04-15"]')).toBeVisible()
+  await openSidebar(p)
   await expect(today).toHaveAttribute('aria-pressed', 'true')
+  await today.focus()
   await expect(tabStop(grid)).toHaveCount(1)
   await p.keyboard.press('Tab')
   await expect(grid.locator('button:focus')).toHaveCount(0)
   await p.keyboard.press('Shift+Tab')
   await expect(today).toBeFocused()
   await date(grid, 20).click()
+  await expect(p.locator('.calendar-main')).toBeVisible()
+  await openSidebar(p)
   await expect(date(grid, 20)).toHaveAttribute('aria-pressed', 'true')
   await expect(tabStop(grid)).toHaveText('20')
 })
@@ -70,8 +80,10 @@ test('crossing a month boundary preserves focus without firing workspace shortcu
   page: p,
 }) => {
   await open(p, '2030-04-01')
+  await openSidebar(p)
+  await button(p, 'Expand mini calendar').click()
   const grid = mini(p)
-  const heading = p.locator('.toolbar h1')
+  const heading = p.locator('.list-workspace h1')
   const original = await heading.innerText()
   await date(grid, 1).focus()
   await p.keyboard.press('ArrowLeft')
@@ -84,12 +96,15 @@ test('crossing a month boundary preserves focus without firing workspace shortcu
   await expect(date(grid, 1)).toBeFocused()
   await expect(p.locator('.mini-caption b')).toContainText('April')
   await p.keyboard.press('ArrowDown')
-  await p.keyboard.press('Enter')
+  await expect(date(grid, 8)).toBeFocused()
   for (const key of ['n', 'f', 't', '1', 'Control+f']) await p.keyboard.press(key)
   await expect(p.getByRole('dialog')).toHaveCount(0)
-  await expect(date(grid, 8)).toHaveAttribute('aria-pressed', 'true')
-  await expect(p.locator('.day-cell')).toHaveCount(7)
   await expect(heading).toContainText(original)
+  await p.keyboard.press('Enter')
+  await expect(p.locator('.day-cell')).toHaveCount(7)
+  await expect(p.locator('.day-cell[data-day="2030-04-08"]')).toBeVisible()
+  await openSidebar(p)
+  await expect(date(grid, 8)).toHaveAttribute('aria-pressed', 'true')
   await button(p, 'Next month').click()
   await expect(tabStop(grid)).toHaveAccessibleName(/1 May 2030/)
   await button(p, 'Previous month').click()
@@ -173,6 +188,8 @@ test.describe('Russian date navigation', () => {
   test('announces today, selection, movement and the activity count in Russian', async ({ page: p }) => {
     await p.clock.setFixedTime(new Date('2030-09-15T10:27:00+03:00'))
     await p.goto('/')
+    await openSidebar(p)
+    await button(p, 'Раскрыть мини-календарь').click()
     const grid = p.getByRole('group', { name: 'Мини-календарь' })
     await expect(grid.getByRole('button')).toHaveCount(42)
     await expect(grid).toHaveAccessibleDescription(/по дням.*по неделям/)

@@ -1,5 +1,5 @@
 import { test, expect, type Page, type Locator } from '@playwright/test'
-import { openChoices } from './choose'
+import { openSidebar, openChoices } from './choose'
 
 const combo = (host: Page | Locator, name: string) => host.getByRole('combobox', { name, exact: true })
 const button = (host: Page | Locator, name: string) => host.getByRole('button', { name, exact: true })
@@ -96,6 +96,7 @@ test('long menus stay reachable inside a small editor and typeahead skips emoji 
 test('folder suggestions filter, allow free text and close independently of the editor', async ({
   page,
 }) => {
+  await openSidebar(page)
   await button(page, 'Add list').click()
   const d = page.getByRole('dialog')
   await d.getByLabel('Name', { exact: true }).fill('Design')

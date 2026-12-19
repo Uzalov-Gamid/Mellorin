@@ -6,7 +6,8 @@ const monday = '2030-04-15'
 async function openCalendar(page: Page, days: number) {
   await page.clock.setFixedTime(new Date(monday + 'T10:27:00+03:00'))
   await page.goto('/')
-  await expect(page.locator('.sidebar')).toBeVisible()
+  await expect(page.locator('.workspace-rail')).toBeVisible()
+  await expect(page.locator('.sidebar')).toHaveCount(0)
   const lastDay: string = await page.evaluate(
     async ({ model, storage, monday, days }) => {
       const { load, save, native } = await import(storage)
@@ -37,7 +38,8 @@ async function openCalendar(page: Page, days: number) {
     { model: '/src/model.ts', storage: '/src/storage.ts', monday, days },
   )
   await page.reload()
-  await expect(page.locator('.sidebar')).toBeVisible()
+  await expect(page.locator('.workspace-rail')).toBeVisible()
+  await expect(page.locator('.sidebar')).toHaveCount(0)
   await expect(page.locator('.day-cell')).toHaveCount(days)
   if (TIME_BLOCKS_ENABLED)
     await expect(page.locator('.day-cell').first().locator('.block-name')).toContainText('College')
@@ -121,7 +123,7 @@ for (const viewport of [
   for (const days of [7, 5, 14]) {
     const mode = days === 7 ? 'Week' : 'Multi-day ' + days
     test(
-      mode + ' fits with the sidebar at ' + viewport.width + 'x' + viewport.height,
+      mode + ' fits with only the navigation rail at ' + viewport.width + 'x' + viewport.height,
       async ({ page }) => {
         await page.setViewportSize(viewport)
         const lastDay = await openCalendar(page, days)

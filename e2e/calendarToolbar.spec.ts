@@ -39,20 +39,14 @@ test('calendar keeps Today by the arrows and supports creation on N', async ({ p
 test('search stays reachable once across compact and full toolbar widths', async ({ page }) => {
   await page.goto('/')
   const bar = page.locator('.calendar-main > .toolbar')
-  const trigger = button(bar, 'Search')
   const more = button(bar, 'More options')
-  const compact = bar.locator('.compact-search')
   for (const width of [390, 550, 551, 680, 740, 741, 1024]) {
     await page.setViewportSize({ width, height: 760 })
+    await expect(button(bar, 'Search')).toHaveCount(0)
     await more.click()
-    if (width <= 550) {
-      await expect(trigger).toBeHidden()
-      await compact.click()
-    } else {
-      await expect(compact).toBeHidden()
-      await page.keyboard.press('Escape')
-      await trigger.click()
-    }
+    const search = button(bar.locator('.more-control .options'), 'Search')
+    await expect(search).toHaveCount(1)
+    await search.click()
     const dialog = page.getByRole('dialog')
     await expect(dialog.getByLabel('Search tasks', { exact: true })).toBeFocused()
     await page.keyboard.press('Escape')
@@ -83,7 +77,7 @@ test('More has no duplicated settings or legacy window commands, settings stay r
     else {
       await page.keyboard.press('Escape')
       await expect(more).toBeFocused()
-      await button(page.locator('.sidebar'), 'Settings').click()
+      await button(page.locator('.workspace-rail'), 'Application preferences').click()
     }
     const dialog = page.getByRole('dialog')
     await expect(dialog).toContainText('Time zone')

@@ -60,7 +60,10 @@ for (const source of ['system', 'app']) {
     if (source === 'system') {
       await page.emulateMedia({ reducedMotion: 'reduce' })
     } else {
-      await page.locator('.sidebar').getByRole('button', { name: 'Settings', exact: true }).click()
+      await page
+        .locator('.workspace-rail')
+        .getByRole('button', { name: 'Application preferences', exact: true })
+        .click()
       const settings = page.getByRole('dialog')
       await settings.getByRole('button', { name: 'Calendar', exact: true }).click()
       await settings.getByRole('switch', { name: 'Reduce motion', exact: true }).check()

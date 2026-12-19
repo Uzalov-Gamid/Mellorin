@@ -1,5 +1,5 @@
 import { test, expect, type Locator, type Page } from '@playwright/test'
-import { choose, linkedCalendar } from './choose'
+import { openSidebar, choose, linkedCalendar } from './choose'
 
 const day = '2030-04-15'
 const btn = (p: Page | Locator, name: string) => p.getByRole('button', { name, exact: true })
@@ -42,6 +42,7 @@ test.beforeEach(async ({ page }) => {
 test('opens a list by name, creates inside the selected list and hides only its calendar projection', async ({
   page: p,
 }) => {
+  await openSidebar(p)
   await expect(side(p)).toContainText('Lists')
   await expect(side(p)).not.toContainText('My calendars')
   const markers = () =>
@@ -69,8 +70,12 @@ test('opens a list by name, creates inside the selected list and hides only its 
   await expect(event).toHaveCount(1)
   await expect(event).toHaveAccessibleName('Write a first draft · 10:00–11:00')
   const key = await p.locator('.event').getAttribute('data-key')
+  await openSidebar(p)
   await btn(p, 'Hide from calendar · Work').click()
+  await btn(side(p), 'Calendar').click()
+  await expect(p.locator('.grid-wrap')).toBeVisible()
   await expect(event).toHaveCount(0)
+  await openSidebar(p)
   await btn(side(p), 'Work').click()
   await expect(card(p, 'Write a first draft')).toHaveCount(1)
   await btn(p, 'Show in calendar · Work').click()
@@ -83,6 +88,7 @@ test('opens a list by name, creates inside the selected list and hides only its 
 test('retains the folder, board layout, empty sections, custom order, input and list-specific options', async ({
   page: p,
 }) => {
+  await openSidebar(p)
   await btn(p, 'Add list').click()
   await field(dlg(p), 'Name').fill('Design')
   await field(dlg(p), 'Folder').fill('Projects')
@@ -138,6 +144,7 @@ test('retains the folder, board layout, empty sections, custom order, input and 
 test('selects by keyboard, retains the selection across three views and copies no data on a view change', async ({
   page: p,
 }) => {
+  await openSidebar(p)
   await btn(side(p), 'Study').click()
   await capture(p, 'Read')
   await capture(p, 'Think')
@@ -204,6 +211,7 @@ test('new calendar and task windows share changes but preserve the owner’s wor
   const cal = await linkedCalendar(p)
   await expect.poll(() => cal.locator('.grid-wrap').evaluate((el) => el.scrollTop)).toBe(413)
   await expect(cal.locator('.event-body')).toContainText('Original')
+  await openSidebar(p)
   await btn(side(p), 'Inbox').click()
   await ready(p)
   const second = p.waitForEvent('popup')
@@ -234,11 +242,11 @@ test('reveals free intervals, opens day planner and keeps the selected day', asy
 test('Russian narrow layout has a single calendar and navigable lists with long names', async ({
   page: p,
 }) => {
-  await btn(p, 'Settings').click()
+  await btn(p, 'Application preferences').click()
   await choose(field(dlg(p), 'Language'), 'ru')
   await btn(dlg(p), 'Готово').click()
   await p.setViewportSize({ width: 360, height: 720 })
-  await btn(p, 'Боковая панель').click()
+  await openSidebar(p)
   await btn(side(p), 'Добавить список').click()
   const title = 'Проверить длинное название списка и расположение кнопок на экране'
   await field(dlg(p), 'Название').fill(title)
@@ -255,6 +263,7 @@ test('Russian narrow layout has a single calendar and navigable lists with long 
   await expect(btn(p, 'Мои календари')).toHaveCount(0)
 })
 test('the list toolbar and N reopen the same unfinished draft', async ({ page: p }) => {
+  await openSidebar(p)
   await btn(side(p), 'Work').click()
   await btn(p, 'Create').click()
   await field(dlg(p), 'Title').fill('Proposal')

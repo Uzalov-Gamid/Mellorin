@@ -283,11 +283,9 @@ async function checkWorkspace() {
   await waitFor(() => !document.querySelector('dialog[open]'), 'closed editor')
   await emit('desktop-check-step', 'Settings')
   await resize(1180)
-  if (!document.querySelector('.sidebar')) {
-    const toggle = await select('.workspace-rail .rail-buttons button[aria-expanded]')
-    toggle.click()
-  }
-  const settings = await select('.side-footer .side-btn')
+  if (document.querySelector('.task-sidebar,.workspace-rail [aria-expanded]'))
+    throw new Error('The calendar exposed a list sidebar')
+  const settings = await select('.workspace-rail [data-action="preferences"]')
   settings.click()
   const theme = await select('#setting-theme')
   theme.click()

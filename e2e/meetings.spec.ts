@@ -1,3 +1,4 @@
+import { openSidebar, openSources } from './choose'
 import { expect, test, type Page } from '@playwright/test'
 
 const meet = 'https://meet.google.com/abc-defg-hij'
@@ -168,7 +169,7 @@ test('imported Zoom with its own colour adapts from a narrow week to a wide day'
     'END:VCALENDAR',
     '',
   ].join('\r\n')
-  await page.getByRole('button', { name: 'Connect a source', exact: true }).click()
+  await openSources(page)
   const dialog = page.getByRole('dialog').last()
   await dialog.locator('input[type=file]').setInputFiles({
     name: 'synthetic.ics',
@@ -190,6 +191,7 @@ test('imported Zoom with its own colour adapts from a narrow week to a wide day'
 test('list and board distinguish calls without showing room tokens or changing search and edit', async ({
   page,
 }) => {
+  await openSidebar(page)
   await page.locator('.sidebar').getByRole('button', { name: 'Work', exact: true }).click()
   const panel = page.locator('.list-workspace')
   await expect(panel.locator('h1')).toHaveText('Work')
@@ -239,6 +241,7 @@ test('list and board distinguish calls without showing room tokens or changing s
 test('timeline captions keep the list dot, time, and provider on scheduled and undated tasks', async ({
   page,
 }) => {
+  await openSidebar(page)
   await page.locator('.sidebar').getByRole('button', { name: 'Work', exact: true }).click()
   const panel = page.locator('.list-workspace')
   await expect(panel.locator('h1')).toHaveText('Work')

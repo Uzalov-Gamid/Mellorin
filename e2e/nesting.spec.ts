@@ -1,3 +1,4 @@
+import { openSources } from './choose'
 import { test, expect, type Locator, type Page } from '@playwright/test'
 import { TIME_BLOCKS_ENABLED } from '../src/features'
 import { readFile } from 'node:fs/promises'
@@ -12,7 +13,7 @@ async function load(p: Page, rows: RecordSpec[], block = false, zoom = 64) {
   await p.clock.setFixedTime(new Date(day + 'T10:27:00+03:00'))
   await p.goto('/')
   const dialog = p.getByRole('dialog')
-  await button(p, 'Connect a source').click()
+  await openSources(p)
   const file = p.waitForEvent('download')
   await button(dialog, 'Full backup (.json)').click()
   const snapshot = JSON.parse(await readFile(await (await file).path(), 'utf8')) as {

@@ -1,7 +1,7 @@
 import type { MailStore, MailThread, MailFocus } from './mail'
 import type { Snapshot, Occurrence } from './model'
 import { IconButton, useText } from './ui'
-import { PanelLeft } from 'lucide-react'
+import { CalendarDays } from 'lucide-react'
 import { lazy, Suspense } from 'react'
 import './communication.css'
 
@@ -19,11 +19,11 @@ export type CommunicationProps = {
   chatId?: string
   setChat: (id?: string) => void
   narrow: boolean
-  toggle: () => void
+  backToCalendar: () => void
   editorOpen: boolean
 }
 export function Communication(props: CommunicationProps) {
-  const { section, narrow, toggle, mail, createTask, openTask, editorOpen, setChat } = props
+  const { section, narrow, backToCalendar, mail, createTask, openTask, editorOpen, setChat } = props
   const { t } = useText()
   const thread =
     props.chatId && props.chatId === mail.focus.threadId && mail.focus.mode === 'message'
@@ -33,8 +33,8 @@ export function Communication(props: CommunicationProps) {
     <div className="communication">
       {narrow && (
         <div className="comm-nav">
-          <IconButton label={t('Toggle sidebar', 'Боковая панель')} onClick={toggle}>
-            <PanelLeft />
+          <IconButton label={t('Back to calendar', 'К календарю')} onClick={backToCalendar}>
+            <CalendarDays />
           </IconButton>
           <button onClick={() => props.visit('mail')}>{t('Mail', 'Почта')}</button>
           <button onClick={() => props.visit('brief')}>{t('Daily brief', 'Обзор дня')}</button>

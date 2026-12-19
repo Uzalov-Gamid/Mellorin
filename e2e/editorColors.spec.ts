@@ -1,5 +1,5 @@
 import { test, expect, type Locator, type Page } from '@playwright/test'
-import { arrangeTasks, choose } from './choose'
+import { openSidebar, arrangeTasks, choose } from './choose'
 import { TIME_BLOCKS_ENABLED } from '../src/features'
 
 const button = (where: Page | Locator, name: string) => where.getByRole('button', { name, exact: true })
@@ -23,6 +23,7 @@ test('custom list color survives restart, follows the list in the editor and can
   page,
 }) => {
   const d = editor(page)
+  await openSidebar(page)
   await button(page, 'Add list').click()
   await field(d, 'Name').fill('Studio')
   await button(d, 'Custom color').click()
@@ -224,7 +225,7 @@ if (TIME_BLOCKS_ENABLED) {
 test('narrow Russian editor keeps the action row visible through long forms and color validation', async ({
   page,
 }) => {
-  await button(page, 'Settings').click()
+  await button(page, 'Application preferences').click()
   const d = editor(page)
   await choose(field(d, 'Language'), 'ru')
   await button(d, 'Готово').click()
@@ -323,7 +324,7 @@ test('classic fills keep exact colors and list stripes on completed cards', asyn
   await check(month, blue, inbox, true)
   await expect(month.locator('span').last()).toHaveCSS('text-decoration-line', 'line-through')
   await expect(month.locator('small')).toHaveText('09:00')
-  await button(page.locator('.sidebar'), 'Settings').click()
+  await button(page.locator('.workspace-rail'), 'Application preferences').click()
   const preferences = page.getByRole('dialog')
   await button(preferences, 'Tasks').click()
   await preferences.getByRole('switch', { name: 'Dim completed tasks' }).click()
@@ -424,6 +425,7 @@ test('rounded checkboxes keep their contrast and keyboard actions across the gri
   await choose(field(arrange, 'Choose list'), { label: 'Work' })
   await checkMark(button(arrange, 'Complete Read chapter'))
   await button(arrange, 'Close tasks').click()
+  await openSidebar(page)
   const side = page.locator('.sidebar')
   await button(side, 'Expand tasks in Work').click()
   await expect(

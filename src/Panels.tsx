@@ -12,7 +12,6 @@ import {
   Clock3,
   CircleCheck,
   CircleX,
-  PanelLeft,
   Search,
   SlidersHorizontal,
   Eye,
@@ -83,7 +82,6 @@ export function Sidebar({
   running,
   onTaskDrag,
   railOnly,
-  toggle,
   actions,
   settings,
   connections,
@@ -103,7 +101,6 @@ export function Sidebar({
   running: React.ReactNode
   onTaskDrag: () => void
   railOnly: boolean
-  toggle: () => void
   actions: TaskActions
   settings: () => void
   connections: () => void
@@ -143,17 +140,12 @@ export function Sidebar({
   const activeList = inLists ? prefs.selectedList : ''
   const activeFolder = inLists ? prefs.selectedFolder : ''
   const activeTag = inLists && !activeList && !activeFolder ? prefs.selectedTag : undefined
-  // The calendar uses these previews as drag sources. Opening a full list
-  // should not mirror all of its rows in the navigation tree. Each workspace
-  // remembers its own disclosures, while unfinished titles stay with the list.
-  const calendarPreviews = useState(() => new Set<string>())
-  const listPreviews = useState(() => new Set<string>())
-  const [expanded, setExpanded] = inLists ? listPreviews : calendarPreviews
+  const [expanded, setExpanded] = useState(() => new Set<string>())
   const [drafts, setDrafts] = useState(new Map<string, string>())
   const [filtering, setFiltering] = useState(false)
   const [text, setText] = useState('')
   const [undated, setUndated] = useState(false)
-  const [miniOpen, setMiniOpen] = useState(true)
+  const [miniOpen, setMiniOpen] = useState(false)
   const [filterFolded, setFilterFolded] = useState(new Set<string>())
   const [filterFolders, setFilterFolders] = useState<string[]>([])
   const filterInput = useRef<HTMLInputElement>(null)
@@ -380,7 +372,7 @@ export function Sidebar({
       </div>
     )
   }
-  const miniCalendar = shown('miniCalendar') && !activeFilter && current === 'calendar' && (
+  const miniCalendar = inLists && shown('miniCalendar') && !activeFilter && (
     <div className="mini-calendar">
       <div className="mini-caption">
         <IconButton
@@ -522,16 +514,6 @@ export function Sidebar({
     <nav className="workspace-rail" aria-label={t('Quick navigation', 'Быстрая навигация')}>
       <div className="rail-drag" data-tauri-drag-region={windowDragRegion} />
       <div className="rail-buttons">
-        {!section && (
-          <IconButton
-            tabIndex={0}
-            label={t('Toggle sidebar', 'Боковая панель')}
-            aria-expanded={!railOnly}
-            onClick={toggle}
-          >
-            <PanelLeft />
-          </IconButton>
-        )}
         <IconButton
           tabIndex={0}
           data-workspace="calendar"
@@ -542,16 +524,17 @@ export function Sidebar({
         >
           <CalendarDays />
         </IconButton>
-        {shown('all') && (
-          <IconButton
-            tabIndex={0}
-            label={t('Open all tasks', 'Открыть все задачи')}
-            aria-current={inLists ? 'page' : undefined}
-            onClick={() => navigate('lists', '', 'all')}
-          >
-            <ListTodo />
-          </IconButton>
-        )}
+        <IconButton
+          tabIndex={0}
+          data-workspace="lists"
+          label={
+            shown('all') ? t('Open all tasks', 'Открыть все задачи') : t('Open lists', 'Открыть списки')
+          }
+          aria-current={inLists ? 'page' : undefined}
+          onClick={() => navigate('lists', '', 'all')}
+        >
+          <ListTodo />
+        </IconButton>
         <IconButton
           tabIndex={0}
           label={t('Open mail', 'Открыть почту')}
@@ -599,7 +582,7 @@ export function Sidebar({
             <Trash2 />
           </IconButton>
         )}
-        {railOnly && shown('sources') && (
+        {inLists && railOnly && shown('sources') && (
           <IconButton
             tabIndex={0}
             label={t('Manage data sources', 'Управление источниками')}
@@ -610,6 +593,7 @@ export function Sidebar({
         )}
         {railOnly && (
           <IconButton
+            data-action="preferences"
             tabIndex={0}
             label={t('Application preferences', 'Настройки приложения')}
             onClick={settings}
@@ -625,6 +609,7 @@ export function Sidebar({
       {menu}
       {!railOnly && (
         <aside
+          id="list-sidebar"
           className={
             'sidebar task-sidebar' +
             (width ? ' sidebar-sized' : '') +
@@ -633,7 +618,7 @@ export function Sidebar({
           style={width ? ({ '--sidebar-width': width + 'px' } as React.CSSProperties) : undefined}
         >
           <div className="brand" data-tauri-drag-region={windowDragRegion}>
-            <span className="ellipsis">{inLists ? t('Lists', 'Списки') : t('Tasks', 'Задачи')}</span>
+            <span className="ellipsis">{t('Lists', 'Списки')}</span>
             <span className="spacer" />
             {!mobile && headerActions}
             <IconButton
@@ -690,8 +675,7 @@ export function Sidebar({
             </div>
           )}
           <div className="side-scroll">
-            {mobile && miniCalendar}
-            {(mobile || inLists) && mainNavigation}
+            {mainNavigation}
             <div className="section-title sidebar-lists-heading">
               <span>{inLists ? t('My lists', 'Мои списки') : t('Lists', 'Списки')}</span>
               <button
@@ -758,7 +742,6 @@ export function Sidebar({
                 ),
               )}
             </div>
-            {!mobile && !inLists && mainNavigation}
             <button
               type="button"
               className="side-btn"
@@ -822,7 +805,7 @@ export function Sidebar({
                   ))}
               </div>
             )}
-            {!mobile && miniCalendar}
+            {miniCalendar}
           </div>
           {mobile && <div className="mobile-actions">{headerActions}</div>}
           <div className="side-footer">

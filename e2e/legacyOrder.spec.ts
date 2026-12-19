@@ -1,3 +1,4 @@
+import { openSidebar } from './choose'
 import { readFile } from 'node:fs/promises'
 import { expect, test, type Page, type Locator } from '@playwright/test'
 import { TIME_BLOCKS_ENABLED } from '../src/features'
@@ -58,7 +59,7 @@ async function backup(p: Page) {
 test.beforeEach(async ({ page }) => {
   await page.clock.setFixedTime(new Date('2030-04-15T10:27:00+03:00'))
   await page.goto('/')
-  await expect(page.locator('.welcome')).toBeVisible()
+  await openSidebar(page)
 })
 test('previews a list-only update, allows cancellation, undo and restore, and stops after the first full import', async ({
   page: p,
@@ -89,9 +90,9 @@ test('previews a list-only update, allows cancellation, undo and restore, and st
   await preview(p, full)
   await apply(p, 'Apply import')
   await expect(updated).toBeVisible()
-  await button(p.locator('.toolbar'), 'Undo').click()
+  await button(p.locator('.ws-toolbar'), 'Undo').click()
   await expect(prior).toBeVisible()
-  await button(p.locator('.toolbar'), 'Redo').click()
+  await button(p.locator('.ws-toolbar'), 'Redo').click()
   await expect(updated).toBeVisible()
   await saved(p)
   await preview(p, before)

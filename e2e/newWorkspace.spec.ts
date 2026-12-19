@@ -10,10 +10,10 @@ test.beforeEach(async ({ page }) => {
 
 test('the calendar rail, selection and compact toolbar open the same commands', async ({ page }) => {
   const bar = page.locator('.calendar-main > .toolbar')
-  await button(page.locator('.workspace-rail'), 'Toggle sidebar').click()
+  await expect(button(bar, 'Search')).toHaveCount(0)
   const grid = page.locator('.grid-wrap')
   const edge = (await grid.boundingBox())!
-  for (const name of ['Task panel', 'Planner', 'Calendar layers', 'Search', 'Add calendar task']) {
+  for (const name of ['Task panel', 'Planner', 'Calendar layers', 'Add calendar task']) {
     const b = button(bar, name)
     const box = (await b.boundingBox())!
     expect(box.x).toBeGreaterThanOrEqual(edge.x + edge.width)

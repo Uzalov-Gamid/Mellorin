@@ -528,9 +528,9 @@ export function Preferences({
             ),
             toggle(
               'sidebar',
-              ['Show sidebar', 'Показывать боковую панель'],
-              prefs.area === 'lists' ? (prefs.listSidebar ?? prefs.sidebar) : prefs.sidebar,
-              (sidebar) => change(prefs.area === 'lists' ? { listSidebar: sidebar } : { sidebar }),
+              ['Show sidebar in Lists', 'Боковая панель в списках'],
+              prefs.listSidebar ?? prefs.sidebar,
+              (listSidebar) => change({ listSidebar }),
               [
                 'On small screens, use the sidebar button.',
                 'На узком экране панель открывается кнопкой.',
@@ -1047,6 +1047,11 @@ export function Preferences({
             command('create', ['New task', 'Новая задача'], ['N']),
             command('find', ['Search', 'Поиск'], ['F']),
             command('find-key', ['Search tasks and lists', 'Поиск задач и списков'], [modifier, 'F']),
+            command(
+              'lists-sidebar',
+              ['Toggle sidebar in Lists', 'Боковая панель в списках'],
+              [modifier, 'B'],
+            ),
             command('settings', ['Open settings', 'Открыть настройки'], [modifier, ',']),
             command('select-all', ['Select all tasks', 'Выбрать все задачи'], [modifier, 'A']),
             command('undo', ['Undo', 'Отменить действие'], [modifier, 'Z']),

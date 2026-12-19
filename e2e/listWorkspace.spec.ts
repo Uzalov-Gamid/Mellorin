@@ -1,11 +1,12 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { choose } from './choose'
+import { openSidebar, choose } from './choose'
 
 const button = (where: Page | Locator, name: string) => where.getByRole('button', { name, exact: true })
 const field = (where: Page | Locator, name: string) => where.getByLabel(name, { exact: true })
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/')
+  await openSidebar(page)
   await button(page.locator('.sidebar'), 'Work').click()
   await expect(page.locator('.list-workspace h1')).toHaveText('Work')
   await field(page, 'Quick add').fill('Read the draft')

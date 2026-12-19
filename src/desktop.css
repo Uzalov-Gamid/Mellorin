@@ -124,12 +124,6 @@ dialog footer {
 .drawer h2 {
   font-size: 17px;
 }
-@media (min-width: 980px) {
-  .workspace:has(.workspace-rail) .toolbar > .icon:first-child,
-  .workspace:has(.workspace-rail) .desk-bar > .icon:first-child {
-    display: none;
-  }
-}
 @media (max-width: 979px) {
   .mac-window:not([data-demo='true']) .workspace {
     padding-top: 50px;
@@ -198,9 +192,6 @@ dialog footer {
   order: 3;
   min-width: 1px;
 }
-.calendar-main > .toolbar > .icon:first-child {
-  order: 0;
-}
 .calendar-main > .toolbar > .date-nav {
   order: 3;
   gap: 1px;
@@ -214,7 +205,6 @@ dialog footer {
 .calendar-main > .toolbar > .view-control {
   order: 6;
 }
-.calendar-main .options .compact-search,
 .calendar-main .options .mobile-options {
   display: none;
 }
@@ -223,9 +213,6 @@ dialog footer {
 }
 .calendar-main > .toolbar > .more-control {
   order: 10;
-}
-.calendar-main > .toolbar > .search-top {
-  order: 9;
 }
 .calendar-main > .toolbar > .planner-trigger {
   order: 11;
@@ -368,20 +355,13 @@ dialog footer {
     gap: 2px 6px;
     padding: 6px 10px 7px;
   }
-  .calendar-main > .toolbar > .icon:first-child {
-    grid-area: 1/1;
-  }
   .calendar-main > .toolbar > h1 {
-    grid-area: 1/2;
+    grid-area: 1/1/2/3;
     font-size: 18px;
     margin: 0;
   }
-  .calendar-main > .toolbar > .spacer,
-  .calendar-main > .toolbar > .search-top {
+  .calendar-main > .toolbar > .spacer {
     display: none;
-  }
-  .calendar-main .options .compact-search {
-    display: flex;
   }
   .calendar-main > .toolbar > .date-nav {
     grid-area: 2/2/3/5;

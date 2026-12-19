@@ -1,5 +1,5 @@
 import { expect, test, type Page, type Locator } from '@playwright/test'
-import { choose, linkedCalendar } from './choose'
+import { openSidebar, openLists, choose, linkedCalendar } from './choose'
 
 const button = (host: Page | Locator, name: string) => host.getByRole('button', { name, exact: true })
 
@@ -11,6 +11,7 @@ test.beforeEach(async ({ page }) => {
 test('the list heading creates a list, removal preserves its tasks, and undo restores its name and selection', async ({
   page,
 }) => {
+  await openSidebar(page)
   const sidebar = page.locator('.task-sidebar')
   const d = page.getByRole('dialog')
   const add = button(sidebar.locator('.section-title'), 'Add list')
@@ -61,6 +62,7 @@ test('protects the built-in list and confirms deletion of an empty list in a com
 }) => {
   await page.setViewportSize({ width: 360, height: 580 })
   const d = page.getByRole('dialog')
+  await openLists(page)
   const open = button(page, 'Toggle sidebar')
   await open.click()
   await button(page, 'Edit Inbox').click()
@@ -101,6 +103,7 @@ test('a series cannot be moved into a list deleted while choosing its scope', as
   await choose(field('List'), 'work')
   await button(d, 'Save').click()
   await expect(button(d, 'Entire series')).toBeEnabled()
+  await openSidebar(other)
   await button(other.locator('.task-sidebar'), 'Work').click({ button: 'right' })
   const remove = button(other.getByRole('dialog'), 'Delete list')
   await remove.click()
@@ -119,6 +122,7 @@ test('a series cannot be moved into a list deleted while choosing its scope', as
   await page.reload()
   await expect(entries('Rehearsal')).toHaveCount(3)
   await expect(entries('Unpublished draft')).toHaveCount(1)
+  await openSidebar(page)
   await expect(button(page.locator('.task-sidebar'), 'Work')).toHaveCount(0)
   await expect(page.getByRole('alert')).toHaveCount(0)
 })

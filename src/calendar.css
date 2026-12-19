@@ -690,10 +690,6 @@
   .toolbar > .popup-root:first-of-type {
     order: 5;
   }
-  .toolbar > .extras + .search-top + .popup-root {
-    order: 6;
-    margin-left: auto;
-  }
   .toolbar .view-button {
     min-height: 31px;
     font-size: 12px;

@@ -164,9 +164,7 @@
     .calendar-main > .toolbar .view-control::after {
       right: 0;
     }
-    .calendar-main
-      > .toolbar
-      > :is(.search-top, .layer-picker, .calendar-add, .arrange-trigger, .planner-trigger) {
+    .calendar-main > .toolbar > :is(.layer-picker, .calendar-add, .arrange-trigger, .planner-trigger) {
       position: absolute;
       display: inline-flex;
       right: 8px;
@@ -203,11 +201,8 @@
     .calendar-main > .toolbar > .layer-picker {
       top: 154px;
     }
-    .calendar-main > .toolbar > .search-top {
-      top: 198px;
-    }
     .calendar-main > .toolbar > .calendar-add {
-      top: 254px;
+      top: 210px;
     }
     .calendar-main > .toolbar > .calendar-add::before {
       position: absolute;

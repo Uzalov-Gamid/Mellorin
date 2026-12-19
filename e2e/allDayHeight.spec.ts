@@ -1,5 +1,5 @@
 import { test, expect, type Locator, type Page } from '@playwright/test'
-import { choose } from './choose'
+import { openSources, choose } from './choose'
 
 const button = (p: Page | Locator, name: string) => p.getByRole('button', { name, exact: true })
 const handle = (p: Page) => p.getByRole('separator', { name: 'All-day row height' })
@@ -10,7 +10,7 @@ async function open(p: Page, count = 1) {
   await p.clock.setFixedTime(new Date('2030-04-15T10:27:00+03:00'))
   await p.goto('/')
   const dialog = p.getByRole('dialog')
-  await button(p, 'Connect a source').click()
+  await openSources(p)
   await dialog.locator('input[type=file]').setInputFiles({
     name: 'Example.md',
     mimeType: 'text/markdown',
@@ -171,7 +171,7 @@ test('keyboard and viewport limits keep the first and last cards reachable in a 
   await grip.press('Enter')
   await height(p, 117)
   await expect.poll(() => preference(p)).toBeNull()
-  await button(p, 'Settings').click()
+  await button(p, 'Application preferences').click()
   const dialog = p.getByRole('dialog')
   await choose(dialog.getByLabel('Language', { exact: true }), 'ru')
   await button(dialog, 'Готово').click()

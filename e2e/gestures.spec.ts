@@ -1,3 +1,4 @@
+import { openSidebar } from './choose'
 import { test, expect, type Locator, type Page } from '@playwright/test'
 
 const btn = (p: Page | Locator, name: string) => p.getByRole('button', { name, exact: true })
@@ -92,6 +93,7 @@ test('carries a card from an open list via Calendar to an exact hour without los
   page,
 }) => {
   const side = page.locator('.sidebar')
+  await openSidebar(page)
   await btn(side, 'Work').click()
   const field = page.getByLabel('Quick add', { exact: true })
   await field.fill('Write scope')
@@ -111,6 +113,7 @@ test('carries a card from an open list via Calendar to an exact hour without los
   await expect(card(page, 'Write scope')).toHaveAccessibleName('Write scope · 10:00–11:00')
   await expect(page.locator('.event')).toHaveAttribute('data-key', key!)
   await expect(page.locator('.carrying-list')).toHaveCount(0)
+  await openSidebar(page)
   await btn(side, 'Work').click()
   await expect(item).toHaveCount(1)
 })

@@ -7,7 +7,8 @@ test.beforeEach(async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' })
   await page.clock.setFixedTime(new Date(day(15) + 'T10:27:00+03:00'))
   await page.goto('/')
-  await expect(page.locator('.sidebar')).toBeVisible()
+  await expect(page.locator('.workspace-rail')).toBeVisible()
+  await expect(page.locator('.sidebar')).toHaveCount(0)
   await page.evaluate(
     async ({ model, storage }) => {
       const { load, save, native } = await import(storage)

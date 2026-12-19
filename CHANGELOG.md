@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### 1.0.0-alpha.26
+
+- Keep the calendar grid free of the list tree, including while planning or arranging tasks. In Lists, use the title bar button or Command+B on macOS and Ctrl+B elsewhere to toggle the tree. Open the mini calendar there to jump to a date.
+- Look for two time slots and an arrow to arrange tasks. Search remains available from More, the left rail and the keyboard. In a narrow calendar, More also opens the other workspaces.
+- Keep the native Mac window buttons centred above navigation when moving, resizing and zooming the window.
+
 ### 1.0.0-alpha.25
 
 - Open the calendar with a compact navigation rail on a new desktop profile. Switch to Lists for the list tree. Pin the day beside the editor on a wide screen and schedule from List, Board or Timeline. Choose a week or two weeks per list.

@@ -21,7 +21,7 @@ test('manual scheduling keeps the week, draft and original pane layout across Pl
   const side = page.locator('.task-sidebar')
   const drawer = page.locator('.drawer')
   const trigger = panel(page)
-  await expect(side).toBeVisible()
+  await expect(side).toHaveCount(0)
   await trigger.press('Enter')
   await expect(trigger).toHaveAttribute('aria-expanded', 'true')
   await expect(side).toBeHidden()
@@ -41,29 +41,25 @@ test('manual scheduling keeps the week, draft and original pane layout across Pl
   expect(await daysOf(page)).toEqual(days)
   await button(drawer, 'Close tasks').press('Enter')
   await expect(trigger).toBeFocused()
-  await expect(side).toBeVisible()
+  await expect(side).toHaveCount(0)
   await expect(drawer).toBeHidden()
 })
 
-test('a wide window can show both panes, narrower windows can restore them by hand', async ({
+test('manual scheduling keeps the navigation rail and never adds a second pane on resize', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1680, height: 900 })
   const trigger = panel(page)
   const sidebar = page.locator('.task-sidebar')
-  const toggle = button(page.locator('.workspace-rail'), 'Toggle sidebar')
+  const rail = page.locator('.workspace-rail')
   await trigger.click()
-  await expect(sidebar).toBeVisible()
-  await page.setViewportSize({ width: 1320, height: 800 })
-  await expect(sidebar).toBeHidden()
-  await toggle.click()
-  await expect(sidebar).toBeVisible()
-  await toggle.click()
-  await expect(sidebar).toBeHidden()
-  await page.keyboard.press('Escape')
-  await expect(sidebar).toBeVisible()
-  await toggle.click()
-  await trigger.click()
+  for (const width of [1680, 1320, 980, 1680]) {
+    await page.setViewportSize({ width, height: 800 })
+    await expect(page.locator('.drawer')).toBeVisible()
+    await expect(rail).toBeVisible()
+    await expect(sidebar).toHaveCount(0)
+    await expect(button(rail, 'Toggle sidebar')).toHaveCount(0)
+  }
   await page.keyboard.press('Escape')
   await expect(trigger).toHaveAttribute('aria-expanded', 'false')
   await expect(sidebar).toBeHidden()
@@ -127,12 +123,16 @@ test('compact width keeps the manual drawer reachable in More and gives focus ba
   await expect(more).toBeFocused()
 })
 
-test('saving an undated entry leaves the sidebar available for other work', async ({ page }) => {
+test('saving an undated entry leaves Lists and tools reachable without a second pane', async ({
+  page,
+}) => {
   await page.keyboard.press('n')
   const dialog = page.getByRole('dialog')
   await dialog.getByLabel('Title', { exact: true }).fill('Unscheduled task')
   await button(dialog, 'Create').click()
   await expect(page.locator('.drawer .row-body')).toContainText('Unscheduled task')
-  await expect(button(page.locator('.sidebar'), 'Work')).toBeVisible()
-  await expect(button(page.locator('.sidebar'), 'Tools')).toBeVisible()
+  await expect(page.locator('.sidebar')).toHaveCount(0)
+  const rail = page.locator('.workspace-rail')
+  await expect(button(rail, 'Open all tasks')).toBeVisible()
+  await expect(button(rail, 'Open day planner')).toBeVisible()
 })

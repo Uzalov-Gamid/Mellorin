@@ -1,3 +1,4 @@
+import { openSidebar, openLists } from './choose'
 import { test, expect, type Locator, type Page } from '@playwright/test'
 import { TIME_BLOCKS_ENABLED } from '../src/features'
 
@@ -92,9 +93,7 @@ test('countdown Undo and Redo follow available history', async ({ page: p }) => 
   await button(dialog(p), 'Create').press('Enter')
   await expect(undo).toBeEnabled()
   await expect(redo).toBeDisabled()
-  await button(sidebar(p), 'Settings').focus()
-  await p.keyboard.press('Tab')
-  await expect(sidebar(p).getByRole('separator', { name: 'Sidebar width' })).toBeFocused()
+  await button(p, 'Application preferences').focus()
   await p.keyboard.press('Tab')
   await expect(undo).toBeFocused()
   await p.keyboard.press('Enter')
@@ -125,7 +124,7 @@ test('dialogs opened from More return keyboard focus to the menu button', async 
   if (!TIME_BLOCKS_ENABLED)
     await expect(button(p.locator('.pop.options'), 'New time block')).toHaveCount(0)
   await p.keyboard.press('Tab')
-  await expect(button(p.locator('.pop.options'), 'Select multiple')).toBeFocused()
+  await expect(button(p.locator('.pop.options'), 'Open all tasks')).toBeFocused()
   await p.keyboard.press('Escape')
   await expect(more).toBeFocused()
 })
@@ -134,15 +133,11 @@ test('return from a dialog opened in the narrow sidebar to its visible toggle', 
   await p.setViewportSize({ width: 410, height: 760 })
   const toggle = button(p, 'Toggle sidebar')
   await expect(sidebar(p)).toHaveCount(0)
-  for (const area of ['Calendar', 'Day planner', 'All tasks']) {
-    if (area !== 'Calendar') {
-      await toggle.press('Enter')
-      await button(sidebar(p), area).press('Enter')
-      await expect(sidebar(p)).toHaveCount(0)
-    }
+  await openLists(p)
+  for (const action of ['Settings', 'Connect a source', 'Trash']) {
     await toggle.press('Enter')
     await expect(button(sidebar(p), 'Hide sidebar')).toBeFocused()
-    await button(sidebar(p), area === 'Day planner' ? 'Connect a source' : 'Settings').press('Enter')
+    await button(sidebar(p), action).press('Enter')
     await expect(dialog(p)).toBeVisible()
     await expect(sidebar(p)).toHaveCount(0)
     await p.keyboard.press('Escape')
@@ -152,6 +147,7 @@ test('return from a dialog opened in the narrow sidebar to its visible toggle', 
 
 test('Tab reaches the sidebar actions and leaves the overlay at both edges', async ({ page: p }) => {
   await p.setViewportSize({ width: 410, height: 760 })
+  await openLists(p)
   const side = sidebar(p)
   const toggle = button(p, 'Toggle sidebar')
   await expect(side).toHaveCount(0)
@@ -168,11 +164,21 @@ test('Tab reaches the sidebar actions and leaves the overlay at both edges', asy
     await expect(button(side, name)).toBeFocused()
   }
   await show()
-  await tabTo('Previous month')
-  await tabTo('Next month')
-  await p.keyboard.press('Tab')
-  await expect(side.locator('.mini-days button[aria-pressed=true]')).toBeFocused()
-  for (const name of ['Calendar', 'Mail', 'Daily brief', 'All tasks', 'Add list']) await tabTo(name)
+  for (const name of [
+    'Calendar',
+    'Mail',
+    'Daily brief',
+    'All tasks',
+    'Today',
+    'Tomorrow',
+    'Next 7 days',
+    'Unscheduled',
+    'Overdue',
+    'Completed',
+    'Won’t do',
+    'Add list',
+  ])
+    await tabTo(name)
   await p.keyboard.press('Enter')
   await expect(dialog(p)).toBeVisible()
   await p.keyboard.press('Escape')
@@ -182,7 +188,14 @@ test('Tab reaches the sidebar actions and leaves the overlay at both edges', asy
   await p.keyboard.press('Shift+Tab')
   await returned()
   await show()
-  await button(side, 'Connect a source').focus()
+  await button(side, 'Expand mini calendar').press('Enter')
+  await tabTo('Previous month')
+  await tabTo('Next month')
+  await p.keyboard.press('Tab')
+  await expect(side.locator('.mini-days button[aria-pressed=true]')).toBeFocused()
+  await tabTo('Filter sidebar tasks')
+  await tabTo('Create task from sidebar')
+  await tabTo('Connect a source')
   await tabTo('Settings')
   await p.keyboard.press('Tab')
   await returned()
@@ -195,15 +208,20 @@ test('Tab reaches the sidebar actions and leaves the overlay at both edges', asy
 })
 
 test('the expanded sidebar and desktop menu each expose only their own actions', async ({ page }) => {
+  await openSidebar(page)
   const side = sidebar(page)
   await expect(button(side, 'Settings')).toBeVisible()
   await expect(button(side, 'Arrange tasks')).toHaveCount(0)
   await expect(button(side, 'Create task from sidebar')).toHaveCount(0)
   await expect(button(page, 'Application preferences')).toHaveCount(0)
+  await button(side, 'Calendar').click()
+  await expect(button(page, 'Application preferences')).toBeVisible()
   await button(page, 'More options').click()
   const menu = page.locator('.pop.options')
-  for (const name of ['Task without a date', 'Task lists', 'Search', 'Settings', 'Sources and backups'])
+  for (const name of ['Task without a date', 'Task lists', 'Settings'])
     await expect(button(menu, name)).toHaveCount(0)
+  await expect(button(menu, 'Search')).toBeVisible()
+  await expect(button(menu, 'Sources and backups')).toBeVisible()
   await expect(button(menu, 'Arrange tasks')).toBeVisible()
   await button(menu, 'Arrange tasks').click()
   await expect(page.locator('.tools-arrange')).toBeVisible()

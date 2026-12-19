@@ -43,7 +43,7 @@ test('12-hour time is independent of language, fits the ruler and supports typin
   page,
 }) => {
   const d = popup(page)
-  await button(page.locator('.sidebar'), 'Settings').click()
+  await button(page.locator('.workspace-rail'), 'Application preferences').click()
   await choose(field(d, 'Time format'), '12')
   await choose(field(d, 'Language'), 'ru')
   await expect(field(d, 'Формат времени')).toHaveAttribute('value', '12')

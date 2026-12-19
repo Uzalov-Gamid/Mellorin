@@ -28,8 +28,10 @@ import {
   Link2,
   Minus,
   Palette,
-  PanelLeft,
-  PanelRight,
+  ListTodo,
+  Mail,
+  Sparkles,
+  Trash2,
   Plus,
   Redo2,
   Search,
@@ -92,6 +94,8 @@ import {
   needsScope,
 } from './editorChanges'
 import { Sidebar } from './Panels'
+import { sidebarTools } from './sidebar'
+import { ArrangeTasksIcon } from './ArrangeTasksIcon'
 import { Preferences, type PreferenceSection } from './Preferences'
 import { UiPreferences, PopupOrigin, type PopupPoint } from './ui'
 import { macWindow, windowDragRegion } from './windowChrome'
@@ -568,20 +572,17 @@ function Calendar({
   const [exportMessage, setExportMessage] = useState('')
   const [windowWidth, setWindowWidth] = useState(window.innerWidth)
   const small = windowWidth < 980
-  const [arrangeSidebar, setArrangeSidebar] = useState<boolean | 'auto'>()
   const focusTaskPanel = useRef(false)
-  useEffect(() => {
-    if (!prefs.drawer) setArrangeSidebar(undefined)
-  }, [prefs.drawer])
   const [sideOpen, setSideOpen] = useState(false)
   const sidebarTrigger = useRef<HTMLButtonElement | null>(null)
   const focusFirstTask = useRef(false)
   const toolbar = useRef<HTMLDivElement>(null)
   const taskPanelButton = useRef<HTMLButtonElement>(null)
   useEffect(() => {
-    if (small && sideOpen)
+    if (!small || area !== 'lists') setSideOpen(false)
+    else if (sideOpen)
       document.querySelector<HTMLElement>('.sidebar .mobile-close')?.focus({ preventScroll: true })
-  }, [small, sideOpen])
+  }, [area, small, sideOpen])
   const [nowCount, goNow] = useState(0)
   const [reveal, setReveal] = useState<{ date: Day; start: number | null } | null>(null)
   const [history, setHistory] = useState<Change[]>([]),
@@ -592,7 +593,6 @@ function Calendar({
     return () => window.clearTimeout(timer)
   }, [message])
   const [plannerOpen, setPlannerOpen] = useState(false)
-  const [plannerSidebar, setPlannerSidebar] = useState(false)
   const [suggestions, setSuggestions] = useState(plannerDefaults)
   const [minute, setMinute] = useState(0)
   const [settingsSection, setSettingsSection] = useState<PreferenceSection>('general')
@@ -623,7 +623,6 @@ function Calendar({
     dismissPanels()
     if (!plannerOpen) {
       setSuggestions(plannerDefaults())
-      setPlannerSidebar(prefs.sidebar && window.innerWidth >= 1480)
     }
     setPlannerOpen(!plannerOpen)
   }
@@ -864,7 +863,6 @@ function Calendar({
     setSideOpen(false)
     const opening = !!list || area !== 'calendar' || plannerOpen || !prefs.drawer
     focusTaskPanel.current = opening
-    if (opening && !prefs.drawer) setArrangeSidebar('auto')
     setPrefs({
       area: 'calendar',
       drawer: opening,
@@ -874,7 +872,6 @@ function Calendar({
   function showTasks() {
     const opening = plannerOpen || !prefs.drawer
     focusTaskPanel.current = opening
-    if (opening && !prefs.drawer) setArrangeSidebar('auto')
     if (
       !opening &&
       (document.activeElement?.closest('.drawer') || document.activeElement === document.body)
@@ -1199,6 +1196,11 @@ function Calendar({
         }
         return
       }
+      if (area === 'lists' && !e.shiftKey && (e.metaKey || e.ctrlKey) && e.code === 'KeyB') {
+        e.preventDefault()
+        if (!e.repeat) toggleListSidebar()
+        return
+      }
       if (extra && !sideOpen && !menu) {
         if (e.key === 'Escape') {
           if (extra === 'mail' && !conversation && mail.focus.mode && mail.focus.mode !== 'inbox') return
@@ -1295,22 +1297,21 @@ function Calendar({
     window.addEventListener('keydown', keys)
     return () => window.removeEventListener('keydown', keys)
   })
-  // Leave room for a full week when the 300px task panel opens. Toggling
-  // the other side during planning must not overwrite the usual layout.
   const arranging = area === 'calendar' && !!prefs.drawer && !plan
-  const roomForLists = windowWidth - 64 - (prefs.sidebarWidth ?? 328) - 300 >= 810
-  const viewSidebar = area === 'lists' ? (prefs.listSidebar ?? prefs.sidebar) : prefs.sidebar
-  const showSide = extra
-    ? small && sideOpen
-    : small
-      ? sideOpen
-      : plan
-        ? plannerSidebar
-        : arranging && arrangeSidebar !== undefined
-          ? arrangeSidebar === 'auto'
-            ? prefs.sidebar && roomForLists
-            : arrangeSidebar
-          : viewSidebar
+  // Only Lists owns the sidebar. Older profiles also store a calendar sidebar
+  // preference, which is deliberately ignored outside of the Lists fallback.
+  const showSide = area === 'lists' && (small ? sideOpen : (prefs.listSidebar ?? prefs.sidebar))
+  function toggleListSidebar() {
+    if (area !== 'lists') return
+    if (small && sideOpen) return dismissPanels()
+    if (small) setSideOpen(true)
+    else {
+      if (showSide && document.activeElement?.closest('.task-sidebar')) {
+        sidebarTrigger.current?.focus({ preventScroll: true })
+      }
+      setPrefs({ listSidebar: !showSide })
+    }
+  }
   const taskActions: TaskActions = {
     open,
     complete,
@@ -1323,15 +1324,7 @@ function Calendar({
     update: write,
     undo,
     redo,
-    toggleSide: (e?: React.MouseEvent<HTMLButtonElement>) => {
-      if (!small && plan) return setPlannerSidebar((v) => !v)
-      if (!small && arranging) return setArrangeSidebar(!showSide)
-      if (!small)
-        return setPrefs(area === 'lists' ? { listSidebar: !viewSidebar } : { sidebar: !viewSidebar })
-      if (sideOpen) return dismissPanels()
-      sidebarTrigger.current = e?.currentTarget ?? null
-      setSideOpen(true)
-    },
+    toggleSide: toggleListSidebar,
     find: () => dialog('search'),
     selectDate: select,
     notifyPermission: () => void permission(),
@@ -1438,12 +1431,14 @@ function Calendar({
             section={extra}
             visit={visit}
             railOnly={!showSide}
-            toggle={() => taskActions.toggleSide()}
             actions={taskActions}
             data={data}
             days={days}
             anchor={anchor}
-            choose={choose}
+            choose={(date) => {
+              choose(date)
+              navigate('calendar')
+            }}
             editList={editList}
             showList={(item) =>
               write({
@@ -1495,7 +1490,7 @@ function Calendar({
               chatId={conversation}
               setChat={setConversation}
               narrow={small}
-              toggle={() => taskActions.toggleSide()}
+              backToCalendar={() => navigate('calendar')}
               editorOpen={!!sheet && typeof sheet === 'object' && sheet.type === 'task'}
             />
           )}
@@ -1518,6 +1513,8 @@ function Calendar({
               <ListWorkspace
                 data={data}
                 actions={taskActions}
+                sidebarOpen={showSide}
+                sidebarTrigger={sidebarTrigger}
                 initialQuery={finder.query}
                 reset={finder.reset}
               />
@@ -1527,13 +1524,6 @@ function Calendar({
         <main className="calendar-main" hidden={area !== 'calendar'}>
           {/* Explicit tab stops keep the toolbar and its menus reachable in WebKit. */}
           <div className="toolbar" data-tauri-drag-region={windowDragRegion} ref={toolbar}>
-            <IconButton
-              tabIndex={0}
-              label={t('Toggle sidebar', 'Боковая панель')}
-              onClick={taskActions.toggleSide}
-            >
-              <PanelLeft />
-            </IconButton>
             <h1 title={title}>
               <button
                 className="jump-date"
@@ -1705,15 +1695,6 @@ function Calendar({
                 </div>
               )}
             </div>
-            <IconButton
-              tabIndex={0}
-              className="search-top"
-              aria-keyshortcuts="F"
-              label={t('Search', 'Поиск')}
-              onClick={() => dialog('search')}
-            >
-              <Search />
-            </IconButton>
             <div className="popup-root more-control">
               <IconButton
                 tabIndex={0}
@@ -1725,6 +1706,33 @@ function Calendar({
               </IconButton>
               {menu === 'more' && (
                 <div className="pop options calendar-menu">
+                  {small && (
+                    <>
+                      <button tabIndex={0} onClick={() => navigate('lists')}>
+                        <ListTodo />
+                        {prefs.hiddenSidebarItems?.includes('all')
+                          ? t('Open lists', 'Открыть списки')
+                          : t('Open all tasks', 'Открыть все задачи')}
+                      </button>
+                      <button tabIndex={0} onClick={() => visit('mail')}>
+                        <Mail />
+                        {t('Open mail', 'Открыть почту')}
+                      </button>
+                      <button tabIndex={0} onClick={() => visit('brief')}>
+                        <Sparkles />
+                        {t('Open daily brief', 'Открыть обзор дня')}
+                      </button>
+                      {sidebarTools
+                        .filter(({ id }) => !prefs.hiddenSidebarItems?.includes(id))
+                        .map(({ id, open, icon: Icon }) => (
+                          <button key={id} tabIndex={0} onClick={() => navigate(id)}>
+                            <Icon />
+                            {t(...open)}
+                          </button>
+                        ))}
+                      <hr />
+                    </>
+                  )}
                   <button
                     tabIndex={0}
                     aria-pressed={editing}
@@ -1803,7 +1811,7 @@ function Calendar({
                     {prefs.showCountdowns && <Check className="calendar-check" aria-hidden />}
                   </button>
                   <button tabIndex={0} aria-pressed={!plan && !!prefs.drawer} onClick={() => arrange()}>
-                    <PanelRight />
+                    <ArrangeTasksIcon />
                     {t('Arrange tasks', 'Разобрать задачи')}
                     {!plan && prefs.drawer && <Check className="calendar-check" aria-hidden />}
                   </button>
@@ -1813,10 +1821,14 @@ function Calendar({
                       {t('New time block', 'Новый блок')}
                     </button>
                   )}
-                  <button className="compact-search" tabIndex={0} onClick={() => dialog('search')}>
+                  <button
+                    aria-keyshortcuts="F Meta+F Control+F"
+                    tabIndex={0}
+                    onClick={() => dialog('search')}
+                  >
                     <Search />
                     {t('Search', 'Поиск')}
-                    <kbd>F</kbd>
+                    <kbd aria-hidden="true">F</kbd>
                   </button>
                   <div className="step-count">
                     <ZoomIn />
@@ -1872,12 +1884,16 @@ function Calendar({
                       {t('Layers', 'Слои')}
                     </button>
                   </div>
+                  <hr />
+                  <button tabIndex={0} onClick={() => dialog('sources')}>
+                    <Link2 />
+                    {t('Sources and backups', 'Источники и копии')}
+                  </button>
                   {small && (
                     <>
-                      <hr />
-                      <button tabIndex={0} onClick={() => dialog('sources')}>
-                        <Link2 />
-                        {t('Sources and backups', 'Источники и копии')}
+                      <button tabIndex={0} onClick={() => dialog('trash')}>
+                        <Trash2 />
+                        {t('Trash', 'Корзина')}
                       </button>
                       <button tabIndex={0} onClick={() => dialog('settings')}>
                         <Settings2 />
@@ -1902,7 +1918,7 @@ function Calendar({
                 showTasks()
               }}
             >
-              <PanelRight aria-hidden />
+              <ArrangeTasksIcon />
               <span>{t('Tasks', 'Задачи')}</span>
             </button>
             <button

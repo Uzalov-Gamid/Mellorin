@@ -63,3 +63,43 @@ export async function linkedCalendar(page: Page) {
   await expect(other.locator('.grid-wrap, .month')).toBeVisible()
   return other
 }
+
+// A narrow calendar has no navigation rail and never mounts the Lists pane.
+async function calendarOptions(page: Page) {
+  const toolbar = page.locator('.calendar-main > .toolbar')
+  await toolbar.getByRole('button', { name: /^(More options|Ещё)$/ }).click()
+  return toolbar.locator('.more-control .options')
+}
+
+export async function openLists(page: Page) {
+  const links = (await page.evaluate(() => window.innerWidth < 980))
+    ? await calendarOptions(page)
+    : page.locator('.workspace-rail')
+  await links
+    .getByRole('button', { name: /^(Open all tasks|Открыть все задачи|Open lists|Открыть списки)$/ })
+    .click()
+  await expect(page.locator('.list-workspace')).toBeVisible()
+}
+
+export async function openSidebar(page: Page) {
+  await openLists(page)
+  const toggle = page
+    .locator('.ws-toolbar')
+    .getByRole('button', { name: /^(Toggle sidebar|Боковая панель)$/ })
+  if ((await toggle.getAttribute('aria-expanded')) === 'false') await toggle.click()
+  await expect(page.locator('.task-sidebar')).toBeVisible()
+}
+
+export async function openSources(page: Page) {
+  const menu = await calendarOptions(page)
+  await menu.getByRole('button', { name: /^(Sources and backups|Источники и копии)$/ }).click()
+}
+
+export async function openTool(page: Page, area: string) {
+  const links: Record<string, string> = {
+    'Day planner': 'Open day planner',
+    Countdown: 'Open countdowns',
+    Focus: 'Open focus timer',
+  }
+  await page.locator('.workspace-rail').getByRole('button', { name: links[area], exact: true }).click()
+}

@@ -1,3 +1,4 @@
+import { openSources } from './choose'
 import { test, expect, type Page, type Locator } from '@playwright/test'
 import { TIME_BLOCKS_ENABLED } from '../src/features'
 import { readFile } from 'node:fs/promises'
@@ -74,7 +75,7 @@ async function restore(p: Page, data: Snapshot) {
   await p.clock.setFixedTime(new Date(day + 'T10:27:00+03:00'))
   await p.goto('/')
   const d = p.getByRole('dialog')
-  await button(p, 'Connect a source').click()
+  await openSources(p)
   await d.locator('input[type=file]').setInputFiles({
     name: 'Example.json',
     mimeType: 'application/json',
@@ -274,7 +275,7 @@ if (TIME_BLOCKS_ENABLED) {
     await expect(card(target, 'Notes')).toHaveAccessibleName('Notes · 11:15–11:45')
     await expect(frames).toHaveCount(0)
 
-    await button(p, 'Connect a source').click()
+    await openSources(p)
     const file = p.waitForEvent('download')
     await button(p.getByRole('dialog'), 'Full backup (.json)').click()
     const { data: exported } = JSON.parse(await readFile(await (await file).path(), 'utf8')) as {
@@ -318,7 +319,7 @@ if (TIME_BLOCKS_ENABLED) {
     )
     await button(p, 'Schedule here').click()
     await saved(p)
-    await button(p.locator('.sidebar'), 'Calendar').click()
+    await button(p, 'Back to calendar').click()
     await expect(card(col(p), 'Read notes')).toHaveAccessibleName('Read notes · 11:00–11:30')
     await expect(p.locator('.block, .band')).toHaveCount(0)
   })

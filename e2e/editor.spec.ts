@@ -1,5 +1,5 @@
 import { test, expect, type Locator, type Page } from '@playwright/test'
-import { choose, linkedCalendar } from './choose'
+import { openSidebar, openLists, openSources, choose, linkedCalendar } from './choose'
 import { TIME_BLOCKS_ENABLED } from '../src/features'
 
 const button = (surface: Page | Locator, name: string) =>
@@ -244,7 +244,7 @@ test('subtasks are independent records in the same list and can be reopened thro
 test('compact Russian form remains usable with long text and a note spanning two days', async ({
   page: p,
 }) => {
-  await button(p, 'Settings').click()
+  await button(p, 'Application preferences').click()
   const d = editor(p)
   await choose(field(d, 'Language'), 'ru')
   await button(d, 'Готово').click()
@@ -334,6 +334,7 @@ if (TIME_BLOCKS_ENABLED) {
     page: p,
   }) => {
     const d = editor(p)
+    await openSidebar(p)
     await button(p, 'Add list').click()
     await expect(field(d, 'Name')).toBeVisible()
     await expect(d.getByText('Automatic blocks', { exact: true })).toHaveCount(0)
@@ -372,6 +373,7 @@ test('children inherit their parent section and changing the list disconnects th
   page: p,
 }) => {
   const side = p.locator('.sidebar')
+  await openSidebar(p)
   await button(side, 'Work').click()
   await button(p, 'Add section').click()
   const d = editor(p)
@@ -617,7 +619,7 @@ async function importAdditionalDates(p: Page) {
     'END:VCALENDAR',
     '',
   ].join('\r\n')
-  await button(p, 'Connect a source').click()
+  await openSources(p)
   const d = editor(p)
   await d
     .locator('input[type=file]')
@@ -697,7 +699,7 @@ test('a skipped date cannot become the sole occurrence when changing a repeat ru
   await button(d, 'Save').click()
   await button(d, 'Entire series').click()
   await saved(p)
-  await button(p, 'All tasks').click()
+  await openLists(p)
   await button(p, 'Fieldwork').click()
   await expect(field(d, 'Date')).toHaveValue('2030-04-24')
 })
@@ -719,6 +721,7 @@ test('same title in two lists stays independent through checklist edits, complet
     await saved(p)
   }
   await p.reload()
+  await openSidebar(p)
   await button(side, 'Work').click()
   const row = () => button(p.locator('.list-scroll'), title)
   await row().press('Enter')

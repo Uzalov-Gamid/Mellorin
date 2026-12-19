@@ -1,6 +1,6 @@
 import { test, expect, type Page, type Locator } from '@playwright/test'
 import type { Task, Occurrence } from '../src/model'
-import { choose } from './choose'
+import { openSources, choose } from './choose'
 
 const date = (n: number) => '2030-04-' + n
 const button = (root: Page | Locator, name: string) => root.getByRole('button', { name, exact: true })
@@ -220,7 +220,7 @@ test('a calendar import with a moved exception still asks the first time', async
     'END:VCALENDAR',
     '',
   ].join('\r\n')
-  await button(p, 'Connect a source').click()
+  await openSources(p)
   await dialog(p)
     .locator('input[type=file]')
     .setInputFiles({ name: 'series.ics', mimeType: 'text/calendar', buffer: Buffer.from(source) })
