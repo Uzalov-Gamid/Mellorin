@@ -15,7 +15,11 @@ concurrency:
 
 jobs:
   web:
-    name: Interface and interactions
+    name: Interface and interactions (${{ matrix.shard }}/2)
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
@@ -31,7 +35,7 @@ jobs:
       - run: npm run test:large
       - run: npm run format:check
       - run: npx playwright install --with-deps chromium
-      - run: npm run test:ui
+      - run: npm run test:ui -- --shard=${{ matrix.shard }}/2
 
   desktop:
     name: Desktop on ${{ matrix.os }}
