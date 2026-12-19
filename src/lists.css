@@ -208,8 +208,7 @@
   display: flex;
   flex-wrap: nowrap;
 }
-.list-workspace .ws-toolbar > *,
-.list-workspace .ws-toolbar .add-main {
+.list-workspace .ws-toolbar > * {
   order: 0;
 }
 .list-workspace .ws-toolbar h1 {
@@ -1078,15 +1077,6 @@ dialog:has(> .list-view-options) > footer button {
   }
 }
 @container lists (max-width:470px) {
-  .list-workspace .ws-toolbar .add-main span {
-    display: none;
-  }
-  .list-workspace .ws-toolbar .add-main {
-    height: 28px;
-    padding: 4px;
-    width: 28px;
-    min-height: 28px;
-  }
   .list-tools {
     flex-wrap: wrap;
     row-gap: 2px;

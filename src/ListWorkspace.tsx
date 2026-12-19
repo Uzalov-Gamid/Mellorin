@@ -954,7 +954,8 @@ export default function Lists({
         e.isComposing ||
         document.querySelector('dialog[open]') ||
         choiceOpen() ||
-        (e.target instanceof Element && e.target.closest('.sidebar-grip,.app-select,.choice-popup'))
+        (e.target instanceof Element &&
+          e.target.closest('.sidebar-grip,.day-grip,.app-select,.choice-popup'))
       )
         return
       if (e.key === 'Escape' && e.target instanceof HTMLElement && e.target.closest('.list-capture'))
@@ -1662,18 +1663,6 @@ export default function Lists({
             <ArrangeTasksIcon />
           </IconButton>
         )}
-        <button
-          className="primary add-main"
-          aria-label={
-            emptyFolder
-              ? t('Create a list in this folder', 'Создать список в этой папке')
-              : t('Create', 'Создать')
-          }
-          onClick={() => (emptyFolder ? a.editList() : a.quickCreate(initial()))}
-        >
-          <Plus />
-          <span>{emptyFolder ? t('Create list', 'Создать список') : t('Create', 'Создать')}</span>
-        </button>
       </header>
       <ListDay data={data} actions={a} expanded={mode === 'list'} onDayChange={chooseDay} />
       {targetTime && (
@@ -1784,12 +1773,22 @@ export default function Lists({
         style={{ '--column-size': (view.width || 272) + 'px' } as React.CSSProperties}
       >
         {emptyFolder ? (
-          <p className="hint list-empty">
-            {t(
-              'Create a list in this folder to start adding tasks.',
-              'Создайте список в этой папке, чтобы добавлять задачи.',
-            )}
-          </p>
+          <div className="list-empty">
+            <p className="hint">
+              {t(
+                'Create a list in this folder to start adding tasks.',
+                'Создайте список в этой папке, чтобы добавлять задачи.',
+              )}
+            </p>
+            <button
+              className="secondary"
+              aria-label={t('Create a list in this folder', 'Создать список в этой папке')}
+              onClick={() => a.editList()}
+            >
+              <Plus />
+              {t('Create list', 'Создать список')}
+            </button>
+          </div>
         ) : mode === 'timeline' ? (
           <Timeline
             key={key}

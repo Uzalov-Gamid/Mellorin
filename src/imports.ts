@@ -201,6 +201,7 @@ const schema = z.object({
           compactAllDay: z.boolean().optional(),
           allDayHeight: z.number().int().min(24).max(65535).optional(),
           sidebarWidth: z.number().int().min(176).max(360).optional(),
+          listDayWidth: z.number().int().min(256).max(65535).optional(),
           hiddenSidebarItems: z.array(z.enum(sidebarItems)).optional(),
           hiddenSidebarLists: z.array(key).optional(),
           selectedTag: z.string().max(120).optional(),

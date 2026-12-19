@@ -380,7 +380,7 @@ test('children inherit their parent section and changing the list disconnects th
   await field(d, 'Section name').fill('Drafts')
   await button(d, 'Save').click()
   await saved(p)
-  await button(p, 'Create').click()
+  await button(p, 'Add to selected day').click()
   await expect(field(d, 'Title')).toBeFocused()
   await field(d, 'Title').fill('Manuscript')
   await button(d, 'Set time').click()

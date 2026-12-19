@@ -6,47 +6,68 @@
 .day-dock {
   display: none;
 }
-@container list-space (min-width: 846px) {
-  .list-workspace {
-    --rail: 48px;
-    --agenda: clamp(294px, 28cqw, 328px);
-    padding-right: var(--rail);
+@media (min-width: 846px) {
+  @container list-space (min-width: 704px) {
+    .list-workspace {
+      --rail: 48px;
+      padding-right: var(--rail);
+    }
+    .list-workspace:has(.day-dock[data-open='true']) {
+      padding-right: calc(var(--rail) + var(--agenda));
+    }
+    .list-workspace .ws-toolbar {
+      margin-right: calc(-1 * var(--rail));
+      height: 56px;
+    }
+    .list-workspace:has(.day-dock[data-open='true']) .ws-toolbar {
+      margin-right: calc(-1 * (var(--rail) + var(--agenda)));
+    }
+    .day-dock {
+      display: flex;
+      position: absolute;
+      inset: 56px 0 0 auto;
+      border-left: 1px solid var(--line);
+      background: var(--paper);
+    }
+    .day-switches {
+      order: 2;
+      width: var(--rail);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding-top: 9px;
+      gap: 10px;
+    }
+    .day-switches .icon {
+      width: 34px;
+      height: 34px;
+    }
+    .day-switches .icon[aria-expanded='true'],
+    .day-dock .keep-day[aria-pressed='true'] {
+      color: var(--ink);
+      background: var(--rail-selected);
+    }
   }
-  .list-workspace:has(.day-dock[data-open='true']) {
-    padding-right: calc(var(--rail) + var(--agenda));
-  }
-  .list-workspace .ws-toolbar {
-    margin-right: calc(-1 * var(--rail));
-    height: 56px;
-  }
-  .list-workspace:has(.day-dock[data-open='true']) .ws-toolbar {
-    margin-right: calc(-1 * (var(--rail) + var(--agenda)));
-  }
-  .day-dock {
-    display: flex;
-    position: absolute;
-    inset: 56px 0 0 auto;
-    border-left: 1px solid var(--line);
-    background: var(--paper);
-  }
-  .day-switches {
-    order: 2;
-    width: var(--rail);
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    padding-top: 9px;
-    gap: 10px;
-  }
-  .day-switches .icon {
-    width: 34px;
-    height: 34px;
-  }
-  .day-switches .icon[aria-expanded='true'],
-  .day-dock .keep-day[aria-pressed='true'] {
-    color: var(--ink);
-    background: var(--rail-selected);
-  }
+}
+.day-grip {
+  position: absolute;
+  inset-block: 0;
+  left: -5px;
+  width: 10px;
+  z-index: 4;
+  cursor: col-resize;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.day-grip:focus-visible {
+  outline: none;
+}
+.day-grip:is(:focus-visible, :hover, :active)::before {
+  content: '';
+  position: absolute;
+  inset: 0 4px 0 3px;
+  background: var(--muted);
 }
 #list-day {
   --gutter: 54px;

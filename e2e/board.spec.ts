@@ -114,7 +114,7 @@ test('folder views keep sections, collapsible subtrees and preferences separate 
   await capture(p, 'Private note')
   await createList(p, 'Studio', 'Clients')
   await addSection(p, 'Briefing')
-  await button(p, 'Create').click()
+  await button(p, 'Add to selected day').click()
   const d = dialog(p)
   await field(d, 'Title').fill('Survey')
   await choose(field(d, 'List'), { label: 'Briefing' })
@@ -162,7 +162,7 @@ test('timeline opens near the first scheduled item and restores the 14-day windo
 }) => {
   await button(sidebar(p), 'Study').click()
   await capture(p, 'Notes')
-  await button(p, 'Create').click()
+  await button(p, 'Add to selected day').click()
   const d = dialog(p)
   await field(d, 'Title').fill('Deadline')
   await button(d, 'Set time').click()
@@ -323,7 +323,8 @@ test('narrow workspace keeps the toolbar on one line and supports a single ungro
   await p.setViewportSize({ width: 360, height: 580 })
   const toolbar = p.locator('.ws-toolbar')
   await expect(toolbar).toHaveCSS('display', 'flex')
-  for (const name of ['Search', 'Create', 'Toggle sidebar', 'Arrange this list']) {
+  await expect(button(toolbar, 'Create')).toHaveCount(0)
+  for (const name of ['Search', 'Toggle sidebar', 'Arrange this list']) {
     await expect(button(toolbar, name)).toBeInViewport()
   }
   await field(p, 'Add to Tasks').fill('Review')

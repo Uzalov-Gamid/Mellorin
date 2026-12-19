@@ -33,7 +33,7 @@ test('custom list color survives restart, follows the list in the editor and can
   await button(d, 'Save').click()
   await saved(page)
   await page.reload()
-  await button(page, 'Create').click()
+  await button(page, 'Add to selected day').click()
   await choose(field(d, 'List'), { label: 'Studio' })
   await expect(button(d, 'Task color')).toHaveAccessibleDescription('#B273F0')
   await choose(field(d, 'List'), { label: 'Work' })

@@ -172,6 +172,7 @@ export type Prefs = {
   zoom: number
   allDayHeight?: number
   sidebarWidth?: number
+  listDayWidth?: number
   hiddenSidebarItems?: SidebarItem[]
   hiddenSidebarLists?: string[]
   savedTags?: string[]

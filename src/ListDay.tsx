@@ -21,6 +21,10 @@ import './listDay.css'
 
 type Props = { data: Snapshot; actions: TaskActions }
 const hour = 84
+const minimum = 256
+const initial = 320
+const listMinimum = 400
+const rail = 48
 const hours = Array.from({ length: 24 }, (_, h) => h * 60)
 
 export function ListDay({
@@ -34,26 +38,37 @@ export function ListDay({
   const trigger = useRef<HTMLButtonElement>(null)
   const lastScroll = useRef<{ date: Day; top: number } | null>(null)
   const [width, setWidth] = useState(0)
+  const [autoOpen, setAutoOpen] = useState(false)
   const [requested, setRequested] = useState<boolean>()
   const [pinned, setPinned] = useState(false)
   const [date, setDate] = useState(today)
   useLayoutEffect(() => {
-    // Observe the whole list area, including its padding, to avoid a resize
-    // loop when the schedule opens or the adjacent editor changes width.
-    const host = dock.current!.parentElement!
+    // Measure outside the padded list. After a large resize its own
+    // padding can temporarily be wider than the space the window offers.
+    const host = dock.current!.parentElement!.parentElement!
+    let viewport = 0
     const measure = () => {
-      // The editor only borrows space until it closes. Keep the agenda
-      // mounted so the trigger, keyboard focus and scroll are retained.
-      if (!host.closest('.app-shell')?.querySelector('dialog[data-editor-position="panel"][open]'))
-        setWidth(host.clientWidth)
+      setWidth(host.clientWidth)
+      // Toggling the list tree or borrowing space for the task editor should
+      // not decide whether the day stays open. Recheck only on window resize.
+      if (
+        viewport !== window.innerWidth &&
+        !host.closest('.app-shell')?.querySelector('dialog[data-editor-position="panel"][open]')
+      ) {
+        viewport = window.innerWidth
+        setAutoOpen(host.clientWidth >= (expanded ? 1040 : 1130))
+      }
     }
     measure()
     const resize = new ResizeObserver(measure)
     resize.observe(host, { box: 'border-box' })
     return () => resize.disconnect()
-  }, [])
-  const open = requested ?? width >= (expanded ? 1040 : 1130)
-  const shownDay = open && width >= 846 ? date : undefined
+  }, [expanded])
+  const prefs = data.settings[0]
+  const open = requested ?? (prefs.listDayWidth !== undefined || autoOpen)
+  const maximum = Math.max(minimum, width - rail - listMinimum)
+  const shownDay =
+    open && width >= minimum + rail + listMinimum && window.innerWidth >= 846 ? date : undefined
   useEffect(() => onDayChange?.(shownDay), [shownDay, onDayChange])
   const dismiss = () => {
     setRequested(false)
@@ -79,6 +94,16 @@ export function ListDay({
         </IconButton>
       </div>
       {open && (
+        <DayDivider
+          value={prefs.listDayWidth}
+          maximum={maximum}
+          save={(listDayWidth) => {
+            setRequested(true)
+            actions.update({ ...data, settings: [{ ...prefs, listDayWidth }] })
+          }}
+        />
+      )}
+      {open && (
         <Schedule
           data={data}
           actions={actions}
@@ -97,6 +122,92 @@ export function ListDay({
         />
       )}
     </div>
+  )
+}
+
+// The preferred width is independent of the width available right now.
+// Keep the preview local and save only the final pointer position.
+function DayDivider({
+  value,
+  maximum,
+  save,
+}: {
+  value?: number
+  maximum: number
+  save: (width?: number) => void
+}) {
+  const { t } = useText()
+  const ref = useRef<HTMLDivElement>(null)
+  const drag = useRef<{ id: number; x: number; width: number } | null>(null)
+  const [preview, setPreview] = useState<number>()
+  const clamp = (n: number) => Math.min(maximum, Math.max(minimum, Math.round(n)))
+  const width = clamp(preview ?? value ?? initial)
+  useLayoutEffect(() => {
+    const host = ref.current!.closest<HTMLElement>('.list-workspace')!
+    host.style.setProperty('--agenda', width + 'px')
+  }, [width])
+  const cancel = () => {
+    const id = drag.current?.id
+    drag.current = null
+    if (id !== undefined && ref.current?.hasPointerCapture(id)) ref.current.releasePointerCapture(id)
+    setPreview(undefined)
+  }
+  useEffect(() => {
+    window.addEventListener('blur', cancel)
+    return () => window.removeEventListener('blur', cancel)
+  }, [])
+  return (
+    <div
+      ref={ref}
+      className="day-grip"
+      role="separator"
+      tabIndex={0}
+      aria-orientation="vertical"
+      aria-controls="list-day"
+      aria-label={t('Day schedule width', 'Ширина расписания дня')}
+      aria-valuemin={minimum}
+      aria-valuemax={maximum}
+      aria-valuenow={width}
+      title={t(
+        'Drag to resize. Double-click to reset.',
+        'Потяните для изменения ширины. Двойной щелчок сбрасывает размер.',
+      )}
+      onPointerDown={(e) => {
+        if (e.button !== 0 || !e.isPrimary || drag.current) return
+        e.preventDefault()
+        e.currentTarget.focus({ preventScroll: true })
+        e.currentTarget.setPointerCapture(e.pointerId)
+        drag.current = { id: e.pointerId, x: e.clientX, width }
+      }}
+      onPointerMove={(e) => {
+        const start = drag.current
+        if (start?.id === e.pointerId) setPreview(clamp(start.width + start.x - e.clientX))
+      }}
+      onPointerUp={(e) => {
+        const start = drag.current
+        if (start?.id !== e.pointerId) return
+        const next = clamp(start.width + start.x - e.clientX)
+        cancel()
+        if (next !== start.width) save(next)
+      }}
+      onPointerCancel={cancel}
+      onLostPointerCapture={cancel}
+      onDoubleClick={() => save(undefined)}
+      onKeyDown={(e) => {
+        if (e.metaKey || e.ctrlKey || e.altKey) return
+        if (e.key === 'Escape' && drag.current) cancel()
+        else if (drag.current) return
+        else if (e.key === 'Enter') save(undefined)
+        else if (e.key === 'Home') save(minimum)
+        else if (e.key === 'End') save(maximum)
+        else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+          const next = clamp(width + (e.key === 'ArrowLeft' ? 1 : -1) * (e.shiftKey ? 1 : 10))
+          if (next !== width) save(next)
+        } else return
+        e.preventDefault()
+        e.stopPropagation()
+      }}
+    />
   )
 }
 
