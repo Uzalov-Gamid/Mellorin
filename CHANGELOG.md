@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 0.5.5
+
+The first packaged standalone Mellorin calendar for Apple silicon includes the workspace, meeting cards and editor changes from the development builds below.
+
+- Scroll Week by one or more days and keep the first visible day on restart that day. Today or T returns to the current calendar week. The toolbar arrows keep the offset when paging by seven days.
+- Move selected tasks to Trash with Delete without an extra confirmation switch. Review repeat scope and subtasks in the same dialog. Undo and restore remain available.
+
 ### 1.0.0-alpha.26
 
 - Keep the calendar grid free of the list tree, including while planning or arranging tasks. In Lists, use the title bar button or Command+B on macOS and Ctrl+B elsewhere to toggle the tree. Open the mini calendar there to jump to a date.
