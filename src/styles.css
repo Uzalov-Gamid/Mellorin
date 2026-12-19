@@ -265,6 +265,9 @@ hr {
 :is(.primary, .secondary, .danger):hover:not(:disabled) {
   border-color: currentColor;
 }
+.primary:hover:not(:disabled) {
+  border-color: var(--muted);
+}
 :is(.primary, .secondary, .danger):active:not(:disabled) {
   border-color: currentColor;
   box-shadow: inset 0 0 0 1px currentColor;

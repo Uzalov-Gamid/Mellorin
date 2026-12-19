@@ -86,7 +86,19 @@ export async function load(ru: boolean): Promise<Store> {
     journal: [],
     markers: [],
   }
-  if (!stored.revision) return { revision: 0, data: empty(ru) }
+  if (!stored.revision) {
+    const initial = empty(ru)
+    // New desktop profiles start with the calendar rail and a list tree in
+    // Lists. A restored workspace keeps its existing widths and colours.
+    if (native)
+      Object.assign(initial.settings[0], {
+        sidebar: false,
+        listSidebar: true,
+        sidebarWidth: 232,
+        softCards: false,
+      })
+    return { revision: 0, data: initial }
+  }
   for (const row of stored.rows) {
     if (!collections.includes(row.bucket) || !row.data || row.data.id !== row.id)
       throw new Error('Bad record')
@@ -170,6 +182,7 @@ export function windowView(p: Snapshot['settings'][number], lists?: Snapshot['li
     viewport,
     smart,
     sidebar,
+    listSidebar,
     drawer,
     arrange,
     collapsed,
@@ -192,6 +205,7 @@ export function windowView(p: Snapshot['settings'][number], lists?: Snapshot['li
     viewport,
     smart,
     sidebar,
+    listSidebar,
     drawer,
     arrange: arrange && missing(arrange.list) ? { ...arrange, list: '' } : arrange,
     collapsed,

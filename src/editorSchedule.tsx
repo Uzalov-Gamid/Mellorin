@@ -23,10 +23,12 @@ import {
   daySpan,
   editedEnd,
   endDate,
+  maxDuration,
   presets,
   reminderOffset,
   reminderSteps,
   repeated,
+  repeatPreset,
   spanDuration,
   timedFields,
   toggleWeekday,
@@ -38,6 +40,40 @@ type Change = (p: Partial<Fields>) => void
 type Picker = 'date' | 'endDate' | 'start' | 'end'
 const minDay = '1900-01-01',
   maxDay = '2200-12-31'
+function DurationField({ value, change }: { value: number; change: (next: number) => void }) {
+  const { t } = useText()
+  const [invalid, setInvalid] = useState<string>()
+  // A change to the end clock or end date supersedes an unfinished duration.
+  useLayoutEffect(() => setInvalid(undefined), [value])
+  return (
+    <div className="field-pair editor-duration">
+      <label htmlFor="task-duration">{t('Duration', 'Длительность')}</label>
+      <div className="control-row">
+        <input
+          id="task-duration"
+          type="number"
+          inputMode="numeric"
+          min={1}
+          max={maxDuration}
+          required
+          value={invalid ?? value}
+          aria-describedby="task-duration-unit"
+          onChange={(e) => {
+            const field = e.currentTarget
+            if (!field.validity.valid) {
+              setInvalid(field.value)
+              return
+            }
+            setInvalid(undefined)
+            change(field.valueAsNumber)
+          }}
+        />
+        <small id="task-duration-unit">{t('min', 'мин')}</small>
+      </div>
+    </div>
+  )
+}
+
 function TimePicker({
   value,
   choose,
@@ -115,15 +151,32 @@ function Recurrence({
   rule,
   setRule,
   basis,
+  expanded,
 }: {
   fields: Fields
   patch: Change
+  expanded: boolean
   rule: string
   setRule: (s: string) => void
   basis: Fields['repeatFrom']
 }) {
   const { t, format } = useText()
   const { choice, days, editable, until, every, freq } = repeated(rule)
+  const [custom, setCustom] = useState(false)
+  const [savedRule, remember] = useState(rule)
+  const detailed = editable && (custom || choice !== rule)
+  function select(next: string) {
+    if (next === 'source') return
+    if (next === 'custom') {
+      setCustom(true)
+      setRule(editable ? rule : 'FREQ=WEEKLY')
+      return
+    }
+    const updated = repeatPreset(rule, next)
+    if (updated !== rule && rule && (!savedRule || repeated(savedRule).editable)) remember(rule)
+    setCustom(false)
+    setRule(updated)
+  }
   const repeatChoices = [
     t('Does not repeat', 'Не повторять'),
     t('Daily', 'Ежедневно'),
@@ -155,21 +208,62 @@ function Recurrence({
           <Repeat2 aria-hidden="true" />
           <span>{t('Repeat', 'Повтор')}</span>
         </label>
-        <AppSelect id="repeat" aria-label={t('Repeat', 'Повтор')} value={choice} onValueChange={setRule}>
-          {presets.map((v, i) => (
-            <option key={v} value={v}>
+        <AppSelect
+          id="repeat"
+          aria-label={t('Repeat', 'Повтор')}
+          value={expanded && detailed ? 'custom' : choice}
+          onValueChange={select}
+        >
+          {[0, 1, 3, 2, 4, 5].map((i) => (
+            <option key={presets[i]} value={presets[i]}>
               {repeatChoices[i]}
             </option>
           ))}
+          <option value="custom">{t('Custom…', 'Настроить…')}</option>
           {choice === 'source' && (
             <option value="source">{t('Imported rule', 'Правило из файла')}</option>
           )}
         </AppSelect>
       </div>
+      {savedRule &&
+        savedRule !== rule &&
+        (!rule || !repeated(savedRule).editable || repeated(savedRule).choice !== choice) && (
+          <button
+            type="button"
+            className="text-button editor-restore-repeat"
+            onClick={() => {
+              setCustom(false)
+              setRule(savedRule)
+            }}
+          >
+            {repeated(savedRule).editable
+              ? t('Restore previous repeat', 'Вернуть прежний повтор')
+              : t('Restore imported rule', 'Вернуть правило из файла')}
+          </button>
+        )}
       {!!rule && (
         <>
           {editable ? (
             <div className="editor-indent editor-stack">
+              {detailed && (
+                <label className="field-pair">
+                  <span>{t('Frequency', 'Частота')}</span>
+                  <AppSelect
+                    aria-label={t('Repeat frequency', 'Частота повтора')}
+                    value={'FREQ=' + freq}
+                    onValueChange={(next) => {
+                      setCustom(true)
+                      if (next !== 'FREQ=' + freq) setRule(repeatPreset(rule, next))
+                    }}
+                  >
+                    {[1, 2, 4, 5].map((i) => (
+                      <option key={presets[i]} value={presets[i]}>
+                        {repeatChoices[i]}
+                      </option>
+                    ))}
+                  </AppSelect>
+                </label>
+              )}
               <div className="control-row">
                 <span>{t('Every', 'Каждые')}</span>
                 <input
@@ -475,7 +569,8 @@ export function EditorSchedule({
         remindBefore: undefined,
         duration: Math.min(fields.duration || 60, 1440),
       })
-      setRule('')
+      // A temporary switch to No date must not erase the repeat draft.
+      // TaskForm already clears the rule on save when no date is attached.
     } else if (mode === 'day') {
       patch({ date: date || today(), start: null, duration: Math.min(fields.duration || 60, 1440) })
     } else patch(timedFields(fields, prefs))
@@ -829,13 +924,11 @@ export function EditorSchedule({
                           {endField}
                           {trigger('end', t('Choose end time', 'Выбрать конец'))}
                         </div>
-                        <small>
-                          {span === 1
-                            ? t('Next day', 'След. день')
-                            : span > 1
-                              ? '+' + span + t(' d', ' дн.')
-                              : fields.duration + t(' min', ' мин')}
-                        </small>
+                        {span > 0 && (
+                          <small>
+                            {span === 1 ? t('Next day', 'След. день') : '+' + span + t(' d', ' дн.')}
+                          </small>
+                        )}
                       </>
                     )}
                   </div>
@@ -847,6 +940,16 @@ export function EditorSchedule({
                   value={start + (picker === 'end' ? fields.duration : 0)}
                   choose={(v) => setTime(v, picker === 'end')}
                   close={close}
+                />
+              )}
+              {timed && fields.duration > 0 && (
+                <DurationField
+                  value={fields.duration}
+                  change={(duration) => {
+                    setInvalidEnd(null)
+                    setPicker(null)
+                    patch({ duration })
+                  }}
                 />
               )}
               {date && last && (timed || !hasEndDate) && (
@@ -933,8 +1036,12 @@ export function EditorSchedule({
           {expanded && !date && (
             <p className="hint">
               {t(
-                'This entry stays in its list. Drag it to the calendar later.',
-                'Запись останется в списке. Позже её можно перетащить в календарь.',
+                rule
+                  ? 'Saving without a date will remove the repeat rule.'
+                  : 'This entry stays in its list. Drag it to the calendar later.',
+                rule
+                  ? 'При сохранении без даты правило повтора будет снято.'
+                  : 'Запись останется в списке. Позже её можно перетащить в календарь.',
               )}
             </p>
           )}
@@ -942,6 +1049,7 @@ export function EditorSchedule({
             {date && fields.kind !== 'note' && (
               <>
                 <Recurrence
+                  expanded={expanded}
                   fields={fields}
                   patch={updatePlan}
                   rule={rule}

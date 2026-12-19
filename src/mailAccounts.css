@@ -1,0 +1,131 @@
+.mail-accounts {
+  width: min(636px, 90%);
+  margin: 56px auto;
+}
+.mail-accounts h2 {
+  margin: 38px 0 12px;
+  font-size: 16px;
+  font-weight: 570;
+}
+.mail-accounts-head h2 {
+  margin: 0;
+}
+.mail-accounts-head,
+.mail-account-row,
+.mail-health,
+.mail-pref {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.mail-accounts-head {
+  margin-bottom: 14px;
+  flex-wrap: wrap;
+}
+.mail-account-row {
+  padding: 18px 0;
+  border-bottom: 1px solid var(--line);
+  gap: 14px;
+}
+.mail-account-row .mail-account-dot {
+  width: 9px;
+  height: 9px;
+  margin: 0 2px;
+}
+.mail-account-name {
+  font-size: 14px;
+  font-weight: 550;
+  min-width: 0;
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.mail-account-name small {
+  display: block;
+  color: var(--mail-sub);
+  margin-top: 3px;
+  font-size: 12px;
+  font-weight: 400;
+}
+.mail-health {
+  font-size: 12px;
+  color: var(--mail-sub);
+  gap: 6px;
+  max-width: 45%;
+  overflow-wrap: anywhere;
+}
+.mail-health svg {
+  color: var(--green);
+}
+.mail-pref {
+  min-height: 42px;
+  justify-content: space-between;
+}
+.mail-pref label {
+  cursor: pointer;
+}
+.mail-pref .app-select {
+  width: auto;
+  max-width: 56%;
+  min-height: 30px;
+  padding: 4px 10px;
+  border: 1px solid var(--action-border);
+  font-size: 13px;
+  background: transparent;
+}
+.mail-accounts p {
+  color: var(--mail-sub);
+  font-size: 12px;
+  line-height: 20px;
+  margin-top: 5px;
+}
+.mail-pref input[type='checkbox'] {
+  appearance: none;
+  width: 34px;
+  height: 19px;
+  border: 1.5px solid var(--action-border);
+  padding: 2px;
+  color: var(--action-border);
+  cursor: pointer;
+  border-radius: 12px;
+}
+.mail-pref input[type='checkbox']::before {
+  content: '';
+  display: block;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.mail-pref input[type='checkbox']:checked {
+  border-color: var(--ink);
+  color: var(--ink);
+}
+.mail-pref input[type='checkbox']:checked::before {
+  transform: translateX(15px);
+}
+@container mail (max-width:550px) {
+  .mail-accounts {
+    margin-block: 28px;
+  }
+  .mail-account-row {
+    display: grid;
+    grid-template-columns: 12px minmax(0, 1fr) 30px;
+    gap: 6px 12px;
+  }
+  .mail-health {
+    grid-column: 2;
+    max-width: none;
+  }
+  .mail-account-row .icon {
+    grid-column: 3;
+    grid-row: 1;
+  }
+  .mail-pref:has(.app-select) {
+    align-items: stretch;
+    flex-direction: column;
+    padding-block: 8px;
+  }
+  .mail-pref .app-select {
+    max-width: 100%;
+  }
+}

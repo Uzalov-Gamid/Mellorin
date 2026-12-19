@@ -172,7 +172,7 @@ test('Tab reaches the sidebar actions and leaves the overlay at both edges', asy
   await tabTo('Next month')
   await p.keyboard.press('Tab')
   await expect(side.locator('.mini-days button[aria-pressed=true]')).toBeFocused()
-  for (const name of ['Calendar', 'All tasks', 'Add list']) await tabTo(name)
+  for (const name of ['Calendar', 'Mail', 'Daily brief', 'All tasks', 'Add list']) await tabTo(name)
   await p.keyboard.press('Enter')
   await expect(dialog(p)).toBeVisible()
   await p.keyboard.press('Escape')

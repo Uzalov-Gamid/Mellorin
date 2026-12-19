@@ -110,7 +110,10 @@ export function suggestedMeeting(fields: Entry) {
 
 export function demoMeeting(link: MeetingLink) {
   const url = new URL(link.url)
-  return url.hostname === 'meet.google.com' && /^\/aaa-aaaa-aaa\/?$/i.test(url.pathname)
+  return (
+    (url.hostname === 'meet.google.com' && /^\/aaa-aaaa-aaa\/?$/i.test(url.pathname)) ||
+    (url.hostname === 'my.mts-link.ru' && /^\/j\/MellorinExample\/00000000000\/?$/i.test(url.pathname))
+  )
 }
 
 export function displayTitle(fields: Entry) {

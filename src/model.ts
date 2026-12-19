@@ -28,6 +28,7 @@ export type ListOptions = {
   completed?: boolean
   folded?: string[]
   timelineStart?: Day
+  timelineDays?: 7 | 14
   timelineLeft?: number
 }
 export type Section = { id: string; title: string }
@@ -181,6 +182,7 @@ export type Prefs = {
   onscreen: boolean
   showDone: boolean
   sidebar: boolean
+  listSidebar?: boolean
   drawer: boolean
   arrange?: Arrangement
   selectedList?: string

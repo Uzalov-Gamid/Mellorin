@@ -90,7 +90,8 @@ test('keyboard navigation selects a swatch, Escape dismisses only the palette, i
   await page.reload()
   await card(page, 'Workshop').click()
   await expect(color).toHaveAccessibleDescription('#1144AA')
-  await button(d, 'Duplicate').click()
+  await button(d, 'More actions').click()
+  await d.getByRole('menuitem', { name: 'Duplicate', exact: true }).click()
   await button(d, 'Note').click()
   await expect(button(d, 'Note color')).toHaveAccessibleDescription('#1144AA')
   await field(d, 'Title').fill('Workshop note')
@@ -276,8 +277,8 @@ test('classic fills keep exact colors and list stripes on completed cards', asyn
   await expect(subtle).toHaveAttribute('aria-pressed', 'true')
   await subtle.click()
   await page.keyboard.press('Escape')
-  const blue = 'rgb(174, 203, 235)',
-    pink = 'rgb(247, 191, 193)'
+  const blue = 'rgb(135, 177, 255)',
+    pink = 'rgb(237, 141, 175)'
   const inbox = 'rgb(112, 165, 236)',
     work = 'rgb(250, 133, 135)'
   async function check(item: Locator, fill: string, edge: string, completed = false) {

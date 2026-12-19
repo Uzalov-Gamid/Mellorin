@@ -68,6 +68,7 @@ export function example(anchor: Day, ru: boolean): Snapshot {
   const [week, design, brief, standup, slides, demo, draft, ideas] = s.tasks.filter(
     (v) => v.list === work.id,
   )
+  standup.meetingUrl = 'https://my.mts-link.ru/j/MellorinExample/00000000000'
   for (const entry of [design, standup, demo]) entry.section = 'sync'
   for (const entry of [brief, slides, draft]) entry.section = 'prep'
   week.rank = 2

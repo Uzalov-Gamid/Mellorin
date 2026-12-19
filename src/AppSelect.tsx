@@ -14,7 +14,7 @@ import {
   type RefObject,
 } from 'react'
 import { createPortal } from 'react-dom'
-import { Check, ChevronDown, ChevronRight } from 'lucide-react'
+import { Check, ChevronDown, ChevronRight, Search } from 'lucide-react'
 import { macWindow } from './windowChrome'
 import './choiceColumns.css'
 
@@ -106,13 +106,21 @@ type Pane = {
   pick: (index: number) => void
   point: (index: number) => void
 }
+type OptionFilter = {
+  label: string
+  query: string
+  empty: string
+  filter: (text: string) => void
+  keys: (e: KeyboardEvent<HTMLElement>) => void
+}
 type MenuProps = Pane & {
+  search?: OptionFilter
   anchor: RefObject<HTMLElement | null>
   submenu?: Submenu
   sub?: Pane
   close: () => void
 }
-function ChoicePopup({ anchor, close, sub, submenu, ...main }: MenuProps) {
+function ChoicePopup({ anchor, close, sub, submenu, search, ...main }: MenuProps) {
   const box = useRef<HTMLDivElement>(null)
   const target = anchor.current!
   const pointer = useRef<{ x: number; y: number }>(null)
@@ -169,14 +177,14 @@ function ChoicePopup({ anchor, close, sub, submenu, ...main }: MenuProps) {
         </div>
       </Fragment>
     ))
-  return createPortal(
+  const choices = (
     <div
-      ref={box}
+      ref={search ? undefined : box}
       id={main.id}
       role="listbox"
       className={'choice-popup' + (sub ? ' choice-columns' : '')}
-      style={sub ? { height: 36 + rows * 31 } : undefined}
-      popover="manual"
+      style={sub ? { height: 36 + rows * 30 } : undefined}
+      popover={search ? undefined : 'manual'}
       aria-label={label}
       onPointerDown={(e) => e.stopPropagation()}
       onMouseDown={(e) => {
@@ -202,21 +210,67 @@ function ChoicePopup({ anchor, close, sub, submenu, ...main }: MenuProps) {
       ) : (
         render(main)
       )}
-    </div>,
-    target.closest('dialog') ?? document.body,
+    </div>
   )
+  const popup = search ? (
+    <div
+      ref={box}
+      className="filtered-menu"
+      popover="manual"
+      onPointerDown={(e) => e.stopPropagation()}
+      onClick={(e) => e.stopPropagation()}
+    >
+      <label className="filter-choices">
+        <Search aria-hidden size={14} />
+        <input
+          type="search"
+          aria-label={search.label}
+          placeholder={search.label}
+          autoComplete="off"
+          value={search.query}
+          onChange={(e) => search.filter(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing) return
+            if (e.key === 'Escape' || e.key === 'Tab') {
+              e.stopPropagation()
+              if (e.key === 'Escape') e.preventDefault()
+              close()
+              target.focus({ preventScroll: true })
+            } else if (['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp', 'Enter'].includes(e.key)) {
+              e.stopPropagation()
+              if (!main.rows.length) {
+                e.preventDefault()
+                return
+              }
+              search.keys(e)
+            }
+          }}
+        />
+      </label>
+      {choices}
+      {!main.rows.length && <div role="status">{search.empty}</div>}
+    </div>
+  ) : (
+    choices
+  )
+  return createPortal(popup, target.closest('dialog') ?? document.body)
 }
 
 const fold = (str: string) => str.toLocaleLowerCase().replace(/^[^\p{L}\p{N}]+/u, '')
 function useMenu(
   anchor: RefObject<HTMLElement | null>,
-  entries: Item[],
+  source: Item[],
   value: string,
   change: (v: string) => void,
   editable = false,
   submenu?: Submenu,
+  search?: [string, string],
 ) {
   const id = useId()
+  const [query, filter] = useState('')
+  const term = query.trim().toLocaleLowerCase()
+  const entries =
+    search && term ? source.filter((item) => item.label.toLocaleLowerCase().includes(term)) : source
   const [cursor, setMain] = useState<number | null>(null)
   const [child, setChild] = useState(-1)
   const typed = useRef({ at: 0, text: '' })
@@ -229,7 +283,7 @@ function useMenu(
       : cursor !== null && entries[cursor] && !entries[cursor].disabled
         ? cursor
         : first
-  const open = cursor !== null && first >= 0
+  const open = cursor !== null && (first >= 0 || (!!search && !!term))
   const group = entries[parent]?.value
   const children = submenu?.options.get(group)
   const chosen =
@@ -246,6 +300,7 @@ function useMenu(
     else if (first >= 0) point(selected >= 0 && !entries[selected].disabled ? selected : first)
   }
   function close() {
+    filter('')
     setMain(null)
     setChild(-1)
     typed.current = { at: 0, text: '' }
@@ -276,6 +331,12 @@ function useMenu(
   function keydown(e: KeyboardEvent<HTMLElement>) {
     if (e.nativeEvent.isComposing || e.ctrlKey || e.metaKey) return
     const key = e.key
+    if (open && search && !inside && key === '/') {
+      e.preventDefault()
+      e.stopPropagation()
+      document.getElementById(id)?.parentElement?.querySelector('input')?.focus()
+      return
+    }
     if (key === 'Tab') {
       close()
       return
@@ -356,6 +417,20 @@ function useMenu(
       anchor={anchor}
       id={id}
       rows={entries}
+      search={
+        search
+          ? {
+              label: search[0],
+              empty: search[1],
+              query,
+              filter: (value) => {
+                filter(value)
+                point(0)
+              },
+              keys: keydown,
+            }
+          : undefined
+      }
       current={chosen >= 0 ? -1 : selected}
       active={parent}
       pick={pickParent}
@@ -381,6 +456,7 @@ type SelectProps = Omit<ComponentPropsWithRef<'button'>, 'type' | 'onChange' | '
   value: string | number
   onValueChange: (v: string) => void
   submenu?: Submenu
+  searchLabels?: [string, string]
   leading?: ReactNode
   suffix?: string
 }
@@ -390,6 +466,7 @@ export function AppSelect({
   children,
   onValueChange,
   submenu,
+  searchLabels,
   leading,
   suffix,
   className = '',
@@ -400,8 +477,8 @@ export function AppSelect({
   const anchor = useRef<HTMLButtonElement>(null)
   useImperativeHandle(ref, () => anchor.current!, [])
   const rows = choices(children)
-  const menu = useMenu(anchor, rows, String(value), onValueChange, false, submenu)
-  const selected = rows[menu.current] ?? rows[0]
+  const menu = useMenu(anchor, rows, String(value), onValueChange, false, submenu, searchLabels)
+  const selected = rows.find((row) => row.value === String(value)) ?? rows[0]
   return (
     <>
       <button

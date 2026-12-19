@@ -255,3 +255,32 @@ test('trackpad keeps the ruler fixed and accepts a new flick during the previous
     )
     .toBe(true)
 })
+
+test('hiding the window during a swipe drops noninteractive neighbours and keeps the selected week', async ({
+  page,
+}) => {
+  await btn(page, 'Hide hint').click()
+  const content = grid(page)
+  const first = content.locator('.period-strip > .day-cell').first()
+  const flick = (amount: number) =>
+    content.evaluate((el, dx) => {
+      const event = new WheelEvent('wheel', { deltaX: dx, cancelable: true, bubbles: true })
+      el.dispatchEvent(event)
+      return event.defaultPrevented
+    }, amount)
+  expect(await flick(90)).toBe(true)
+  await expect(first).toHaveAttribute('data-day', '2030-04-22')
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { value: true, configurable: true })
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  await expect(content.locator('.period-edge')).toHaveCount(0)
+  expect(await flick(-90)).toBe(true)
+  await expect(first).toHaveAttribute('data-day', '2030-04-15')
+  await expect(content.locator('.day-cell')).toHaveCount(7)
+  await page.evaluate(() => {
+    Reflect.deleteProperty(document, 'hidden')
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  await expect(first).toHaveAttribute('data-day', '2030-04-15')
+})

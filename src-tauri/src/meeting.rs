@@ -186,7 +186,7 @@ fn meeting_url(raw: &str) -> Option<tauri::Url> {
                 .all(|c| c.is_ascii_alphanumeric() || b"_=-".contains(&c))
             && digits(timestamp, 1, 20)
     } else if host == "my.mts-link.ru" {
-        mts_room(path)
+        !path.eq_ignore_ascii_case("/j/MellorinExample/00000000000") && mts_room(path)
     } else if matches!(
         host,
         "telemost.yandex.ru" | "telemost.yandex.com" | "telemost.yandex.by" | "telemost.yandex.kz"
@@ -284,6 +284,7 @@ mod tests {
 
     #[test]
     fn demo_invitation_cannot_reach_the_launcher() {
+        assert!(meeting_url("https://my.mts-link.ru/j/MellorinExample/00000000000").is_none());
         assert!(meeting_url("https://meet.google.com/aaa-aaaa-aaa").is_none());
         assert!(meeting_url("https://meet.google.com/AAA-AAAA-AAA/?hs=122").is_none());
     }

@@ -49,3 +49,62 @@
 .app-select > .choice-suffix + .choice-arrow {
   margin-left: auto;
 }
+
+.filtered-menu {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 4px;
+  max-width: calc(100vw - 16px);
+  width: max-content;
+  z-index: 1100;
+  color: var(--ink);
+  background: var(--menu-surface);
+  border: 1px solid var(--menu-border);
+  border-radius: var(--menu-radius);
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+.filtered-menu:popover-open {
+  display: flex;
+  flex-direction: column;
+}
+.filtered-menu .choice-popup {
+  position: relative;
+  border: none;
+  padding: 0;
+  min-height: 0;
+  max-width: min(390px, calc(100vw - 26px));
+  min-width: 100%;
+  border-radius: 0;
+  box-shadow: none;
+}
+.filtered-menu .choice-columns {
+  width: min(390px, calc(100vw - 26px));
+}
+.filtered-menu .filter-choices {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 2px 8px;
+  border-bottom: 1px solid var(--menu-border);
+  color: var(--quiet);
+  margin: 0 0 4px;
+}
+.filtered-menu .filter-choices input[type='search'] {
+  background: none;
+  color: var(--ink);
+  text-align: left;
+  min-height: 27px;
+  flex: 1;
+  width: 164px;
+  min-width: 0;
+  padding: 0 3px;
+  border: none;
+  font-size: 13px;
+}
+.filtered-menu [role='status'] {
+  padding: 6px 9px;
+  color: var(--quiet);
+  font-size: 13px;
+}

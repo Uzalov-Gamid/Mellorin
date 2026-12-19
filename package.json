@@ -1,7 +1,7 @@
 {
   "name": "mellorin-calendar",
   "private": true,
-  "version": "1.0.0-alpha.24",
+  "version": "1.0.0-alpha.25",
   "description": "Independent, local calendar for Mellorin",
   "type": "module",
   "scripts": {
@@ -27,6 +27,7 @@
     "@tauri-apps/plugin-notification": "^2.8.1",
     "ical.js": "^2.2.1",
     "lucide-react": "^0.577.0",
+    "postal-mime": "^4.2.1",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "rrule": "^2.8.1",

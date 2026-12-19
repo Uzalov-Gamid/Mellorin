@@ -223,6 +223,10 @@
   white-space: nowrap;
   max-width: 100%;
 }
+#list-day .day-entry small {
+  color: inherit;
+  font-weight: 450;
+}
 .day-entry-open strong {
   font-weight: 550;
 }

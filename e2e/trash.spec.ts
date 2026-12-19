@@ -55,7 +55,8 @@ async function seed(page: Page, fixture: 'tasks' | 'series' | 'ru') {
 
 async function remove(page: Page, title: string, scope?: string) {
   await card(page, title).click()
-  await button(dialog(page), 'Delete').click()
+  await button(dialog(page), 'More actions').click()
+  await dialog(page).getByRole('menuitem', { name: 'Move to Trash', exact: true }).click()
   await button(dialog(page), 'Delete entry').click()
   if (scope) await button(dialog(page), scope).click()
   await expect(page.getByRole('dialog')).toHaveCount(0)

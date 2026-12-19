@@ -1,0 +1,508 @@
+/* Each view keeps the same controls. Space is measured inside the list —
+   the day schedule and the task editor may change it independently. */
+main.list-workspace {
+  --pad: clamp(10px, 1.3vw, 20px);
+}
+.list-workspace .column-heading {
+  min-height: 36px;
+  gap: 4px;
+  padding-inline: 0;
+}
+.list-workspace .column-heading .collapse-section {
+  order: -1;
+  width: 22px;
+}
+.list-workspace .column-heading strong {
+  font-size: 13px;
+  font-weight: 530;
+  letter-spacing: -0.08px;
+}
+.list-workspace .column-heading .section-grip {
+  margin: 0;
+  width: 10px;
+}
+.list-workspace .column-heading .list-dot {
+  display: none;
+}
+.list-workspace > .list-capture.capture {
+  margin: 13px var(--pad) 7px;
+  min-height: 31px;
+  background: var(--panel);
+  border-color: var(--border);
+}
+.list-workspace > .list-capture.capture:focus-within {
+  border-color: var(--action-border);
+}
+.list-workspace .list-scroll.list .list-card {
+  padding: 5px 0;
+  align-items: center;
+  min-height: 39px;
+}
+.list-workspace .list .list-card .card-title {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  cursor: pointer;
+}
+.list-card .card-copy {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 2px;
+  max-width: 100%;
+  align-items: start;
+}
+.list-workspace .card-copy .card-line {
+  font-size: 13px;
+  font-weight: 460;
+  line-height: 18px;
+}
+.list-workspace .list .card-copy .card-notes {
+  -webkit-line-clamp: 1;
+  white-space: normal;
+}
+.list-workspace .list .list-card .card-attributes {
+  max-width: 100%;
+  justify-content: start;
+  margin-top: 1px;
+}
+.list-workspace .list-card .card-planning {
+  font-size: 11.5px;
+  line-height: 16px;
+  color: var(--muted);
+  gap: 7px;
+  display: flex;
+  align-items: center;
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  flex-wrap: wrap;
+}
+.list-workspace .list .card-planning {
+  justify-content: end;
+  max-width: 52%;
+  gap: 3px 14px;
+}
+.list-workspace .card-planning > span {
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+}
+.list-workspace .card-planning svg,
+.list-workspace .time-floating small svg {
+  width: 12px;
+  height: 12px;
+  flex: none;
+  stroke-width: 1.75;
+}
+.list-workspace .list .card-length {
+  min-width: 60px;
+}
+.list-workspace .card-date[data-late] {
+  color: var(--urgent);
+}
+.list-workspace .card-schedule.icon,
+.list-workspace .timeline .time-heading .icon {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  opacity: 1;
+  color: var(--muted);
+  padding: 4px;
+}
+.list-workspace .card-schedule.icon svg,
+.list-workspace .timeline .time-heading .icon svg {
+  width: 15px;
+  height: 15px;
+  stroke-width: 1.75;
+}
+.list-workspace .card-schedule.icon:is(:hover, :focus-visible) {
+  color: var(--ink);
+  background: var(--hover);
+}
+.list-workspace .list-card .tick {
+  color: color-mix(in srgb, var(--list-color) 44%, #fafafa);
+  color: oklch(from var(--list-color) max(0.7, l) c h);
+}
+:root[data-theme='light'] .list-workspace .list-card .tick {
+  color: color-mix(in srgb, var(--list-color) 48%, #000);
+  color: oklch(from var(--list-color) min(0.52, l) c h);
+}
+@container lists (max-width:620px) {
+  .list-workspace .list .list-card .card-title {
+    flex-direction: column;
+    align-items: start;
+    gap: 3px;
+  }
+  .list-workspace .list .card-planning {
+    justify-content: start;
+    max-width: 100%;
+    gap: 3px 8px;
+  }
+  .list-workspace .list .list-card {
+    gap: 3px;
+  }
+  .list-workspace .list .card-length {
+    min-width: 0;
+  }
+  .list-workspace .list .card-length:empty {
+    display: none;
+  }
+}
+
+/* Standard boards fit three columns. Manual widths retain their exact size
+   and all columns remain horizontally scrollable. */
+.list-workspace .list-scroll.board {
+  gap: 10px;
+  padding-inline: 14px;
+  padding-top: 6px;
+}
+.list-workspace .list-scroll.board[data-fit] .list-group {
+  width: clamp(222px, calc((100cqw - 48px) / 3), 352px);
+}
+.list-workspace .board .list-group + .list-group::before {
+  display: none;
+}
+.list-workspace .board .list-group .insert-section {
+  left: -15px;
+}
+.list-workspace .board .list-card {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  padding: 9px 10px 8px;
+  gap: 0;
+  min-height: 50px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--panel);
+  margin-bottom: 7px;
+}
+.list-workspace .board .list-card[data-meeting]:not(.marked) {
+  background: color-mix(in srgb, var(--list-color) 6%, var(--panel));
+  border-color: color-mix(in srgb, var(--list-color) 40%, var(--line));
+}
+.list-workspace .board .list-card:hover {
+  border-color: var(--action-border);
+}
+.list-workspace .board .list-card.marked {
+  background: var(--list-selection);
+  border-color: var(--list-accent);
+}
+.list-workspace .board .list-card > :is(.tick, .card-kind, input[type='checkbox']) {
+  position: absolute;
+  left: 5px;
+  top: 6px;
+  z-index: 1;
+}
+.list-workspace .board .list-card > .card-title {
+  padding: 0;
+  gap: 8px;
+  cursor: pointer;
+  min-height: 24px;
+  width: 100%;
+  align-self: center;
+}
+.list-workspace .board .card-copy {
+  gap: 6px;
+  width: 100%;
+}
+.list-workspace .board .card-line {
+  padding-inline: 22px 24px;
+  min-height: 18px;
+}
+.list-workspace .board .list-card:has(.fold-children) .card-line {
+  padding-right: 49px;
+}
+.list-workspace .board .card-notes {
+  -webkit-line-clamp: 3;
+  line-height: 17px;
+}
+.list-workspace .board .card-schedule {
+  position: absolute;
+  bottom: 3px;
+  right: 5px;
+}
+.list-workspace .board .list-card:not(:has(.card-planning)):has(.card-schedule) {
+  padding-bottom: 30px;
+}
+.list-workspace .board .list-card .card-planning {
+  padding-right: 25px;
+  min-height: 18px;
+  gap: 4px 8px;
+  font-size: 11px;
+  width: 100%;
+}
+.list-workspace .board .list-card > .card-more {
+  position: absolute;
+  top: 5px;
+  right: 4px;
+}
+.list-workspace .board .list-card > .fold-children {
+  position: absolute;
+  top: 5px;
+  right: 29px;
+}
+.list-workspace .board .list-card .card-tag {
+  padding: 1px 5px;
+  background: var(--hover);
+  border-radius: 4px;
+}
+.list-workspace .board .card-attributes progress {
+  appearance: none;
+  height: 3px;
+  width: 36px;
+  border: 0;
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--border);
+  accent-color: var(--muted);
+}
+.list-workspace .board .card-attributes progress::-webkit-progress-bar {
+  background: var(--border);
+}
+.list-workspace .board .card-attributes progress::-webkit-progress-value {
+  background: var(--muted);
+}
+.list-workspace .board .list-group .capture.list-capture:not(.expanded) {
+  min-height: 30px;
+  background: transparent;
+  border-color: var(--line);
+}
+.list-workspace .board .card-stream {
+  padding-top: 2px;
+}
+@container lists (max-width:680px) {
+  .list-workspace .list-scroll.board[data-fit] .list-group {
+    width: clamp(210px, 82cqw, 272px);
+  }
+}
+
+/* The name, duration and schedule control stay in view when days scroll. */
+.list-workspace .timeline {
+  --name-size: clamp(198px, 34cqw, 288px);
+}
+.list-workspace .timeline .timeline-controls {
+  min-height: 40px;
+  padding-block: 4px;
+}
+.list-workspace .timeline-controls .secondary {
+  border: none;
+  background: transparent;
+}
+.timeline-range {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+}
+.timeline-range button {
+  min-height: 28px;
+  padding: 4px 8px;
+  font-size: 12px;
+  color: var(--muted);
+  border: 1px solid transparent;
+  border-radius: 6px;
+}
+.timeline-range button[aria-pressed='true'] {
+  color: var(--ink);
+  border-color: var(--border);
+}
+.timeline-range button:hover {
+  background: var(--hover);
+}
+.list-workspace .time-scroll {
+  --day-width: 54px;
+}
+.list-workspace .time-scroll.long-hours {
+  --day-width: 68px;
+}
+.list-workspace .time-scroll :is(.time-axis, .time-row) {
+  grid-template-columns: var(--name-size) repeat(var(--timeline-days), minmax(var(--day-width), 1fr));
+  min-width: calc(var(--name-size) + var(--timeline-days) * var(--day-width));
+}
+.list-workspace .time-scroll .time-row > *:not(.time-bar) {
+  min-height: 34px;
+}
+.list-workspace .time-row .time-caption,
+.timeline .time-heading {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 4px;
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  background: var(--paper);
+  grid-column: 1;
+  padding-right: 4px;
+}
+.list-workspace .timeline .time-heading {
+  width: var(--name-size);
+  min-height: 31px;
+  z-index: 1;
+  gap: 6px;
+}
+.time-heading button:not(.icon) {
+  min-width: 0;
+  display: flex;
+  justify-content: start;
+  padding: 4px 0 4px 3px;
+  gap: 6px;
+  min-height: 28px;
+  flex: 1;
+}
+.time-heading button:not(.icon) svg {
+  width: 13px;
+  height: 13px;
+  color: var(--muted);
+  flex: none;
+}
+.time-heading strong {
+  font-size: 12.5px;
+  font-weight: 540;
+}
+.time-caption small,
+.time-heading small,
+.time-floating small {
+  font-size: 11.5px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.list-workspace .time-caption .time-name {
+  position: static;
+  flex: 1;
+  min-width: 0;
+  z-index: auto;
+  font-size: 12.5px;
+  gap: 7px;
+  padding: 5px 5px;
+  min-height: 32px;
+  background: transparent;
+}
+.list-workspace .time-row:hover .time-caption,
+.list-workspace .time-floating:hover {
+  background: var(--hover);
+}
+.list-workspace .time-row.marked .time-caption {
+  background: var(--list-selection);
+}
+.list-workspace .time-row .time-bar {
+  min-height: 23px;
+  margin-inline: 4px;
+  border-left-width: 2px;
+  color: color-mix(in srgb, var(--list-color) 55%, var(--ink));
+}
+:root[data-theme='light'] .list-workspace .time-row .time-bar {
+  color: var(--ink);
+}
+.list-workspace .time-axis button {
+  border-left: 1px solid var(--line);
+}
+.list-workspace .timeline .time-unscheduled > strong {
+  padding-left: 4px;
+  border-block: 1px solid var(--line);
+  font-size: 13px;
+}
+.time-floating {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.list-workspace .time-floating .side-btn {
+  flex: 1;
+  min-width: 0;
+  padding: 5px;
+  gap: 7px;
+}
+.time-floating .time-copy {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  text-align: left;
+}
+.time-floating small {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.time-floating .time-copy small {
+  display: block;
+}
+@container lists (max-width:550px) {
+  .list-workspace .timeline {
+    --name-size: 150px;
+  }
+  .list-workspace .time-row .time-caption {
+    gap: 0;
+    padding: 0;
+  }
+  .list-workspace .time-caption small {
+    display: none;
+  }
+  .list-workspace .time-caption .time-name {
+    gap: 4px;
+  }
+  .list-workspace .timeline-controls b {
+    order: 4;
+    flex-basis: 100%;
+  }
+}
+dialog:has(> form.list-time) {
+  width: min(336px, calc(100vw - 20px));
+}
+@media (min-width: 540px) {
+  dialog:has(> form.list-time) {
+    position: fixed;
+    inset: var(--time-top, 10px) auto auto var(--time-left, 10px);
+    margin: 0;
+  }
+}
+dialog .list-time .dialog-content {
+  gap: 11px;
+  padding: 10px 15px 14px;
+}
+.list-time .dialog-content strong {
+  font-size: 14px;
+  line-height: 19px;
+  font-weight: 520;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.list-time .dialog-content strong svg {
+  margin-right: 6px;
+}
+.list-time-days {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.list-time-days button.plain {
+  font-size: 12px;
+  padding: 4px 7px;
+  min-height: 28px;
+}
+.list-time-days button[aria-pressed='true'] {
+  background: var(--hover);
+  color: var(--ink);
+}
+.list-time .field-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 0.65fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 6px;
+}
+.list-time .field-pair :is(input, .date-field) {
+  width: 100%;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+.list-time .hint {
+  min-height: 18px;
+  font-variant-numeric: tabular-nums;
+}

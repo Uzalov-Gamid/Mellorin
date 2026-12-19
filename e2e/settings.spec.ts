@@ -75,6 +75,8 @@ test('desktop section navigation and shortcuts are reachable with arrow keys', a
   const d = dialog(p)
   await expect(field(d, 'Search settings')).toBeFocused()
   await field(d, 'Search settings').press('Tab')
+  await expect(btn(d, 'Profile')).toBeFocused()
+  await btn(d, 'Profile').press('Tab')
   await expect(btn(d, 'General')).toBeFocused()
   await p.keyboard.press('ArrowDown')
   await expect(btn(d, 'Calendar')).toHaveAttribute('aria-current', 'page')

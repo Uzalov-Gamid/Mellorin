@@ -344,7 +344,7 @@ it('includes the active tag, its view, and folder preferences in a full restore'
     selectedTag: 'Deep Work',
     savedTags: ['Deep Work'],
     listViews: {
-      'tag:deep work': { mode: 'timeline', timelineStart: day },
+      'tag:deep work': { mode: 'timeline', timelineStart: day, timelineDays: 7 },
       'folder:Books': { mode: 'board' },
     },
   })

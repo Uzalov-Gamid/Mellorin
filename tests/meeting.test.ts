@@ -17,6 +17,7 @@ describe('meeting detection', () => {
     for (const url of cases.rejected) expect(meetingLink(url), url).toBeUndefined()
     expect(meetingLink(zoom + 'x'.repeat(4096))).toBeUndefined()
     expect(demoMeeting(meetingLink(demo)!)).toBe(true)
+    expect(demoMeeting(meetingLink('https://my.mts-link.ru/j/MellorinExample/00000000000')!)).toBe(true)
     expect(demoMeeting(meetingLink(meet)!)).toBe(false)
   })
 

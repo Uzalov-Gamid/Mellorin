@@ -1,9 +1,9 @@
+import { Mail, ArrowUpRight } from 'lucide-react'
 import { DateField } from './DateField'
 import { SuggestInput, AppSelect, choiceOpen } from './AppSelect'
 import { TIME_BLOCKS_ENABLED } from './features'
 import { useState, useRef, useMemo, useLayoutEffect, type RefObject, type FormEvent } from 'react'
 import {
-  Bookmark,
   CalendarDays,
   Square,
   CheckSquare2,
@@ -15,7 +15,6 @@ import {
   ChevronRight,
   SlidersHorizontal,
   Circle,
-  Copy,
   FileText,
   ListEnd,
   PanelRightOpen,
@@ -51,6 +50,7 @@ import {
 import { type Zone } from './layout'
 import { completion, closed, representative } from './lists'
 import { useText, IconButton, Sheet, MarkSample, TaskTime } from './ui'
+import { EditorActions } from './editorActions'
 import { EditorSchedule } from './editorSchedule'
 import { ColorPicker } from './ColorPicker'
 import { TaskLocation } from './TaskLocation'
@@ -59,6 +59,7 @@ import { TemplateLibrary } from './editorTemplates'
 import { EditorDetails } from './editorDetails'
 import { EditorChecklist } from './editorChecklist'
 import { EditorSubtasks } from './editorSubtasks'
+import type { ChildAction } from './editorSubtaskMenu'
 import { MeetingText, useMeetingEditor } from './meetingEditor'
 import { displayTitle } from './meeting'
 import { position as windowPosition } from './windows'
@@ -140,6 +141,7 @@ export type EditorState = {
 }
 type EditorProps = Basic & {
   state: EditorState
+  sourceMail?: { title: string; open: () => void }
   initialPanel?: boolean
   add: (t: Task, related?: CardChanges) => void
   change: (edit: Edit, related?: CardChanges) => void
@@ -153,6 +155,7 @@ type EditorProps = Basic & {
 }
 
 type CardWindow = {
+  dock?: () => void
   title: (value: string) => void
   stored: (id: string) => boolean
   handlers: RefObject<{ close: () => void; outside: () => void }>
@@ -200,13 +203,19 @@ export function TaskEditor(props: EditorProps) {
     >
       <TaskForm
         {...props}
-        host={{ title: setTitle, handlers, stored: (id) => props.data.tasks.some((t) => t.id === id) }}
+        host={{
+          title: setTitle,
+          handlers,
+          dock: canDock && !docked ? () => setPreferPanel(true) : undefined,
+          stored: (id) => props.data.tasks.some((t) => t.id === id),
+        }}
       />
     </Sheet>
   )
 }
 
 function TaskForm({
+  sourceMail,
   data,
   state,
   close,
@@ -223,13 +232,20 @@ function TaskForm({
   host,
 }: EditorProps & {
   host: CardWindow
-  nested?: { title: string; done: (next: Snapshot, used?: CardChanges['usedDrafts']) => void }
+  nested?: {
+    title: string
+    action?: ChildAction
+    done: (next: Snapshot, used?: CardChanges['usedDrafts']) => void
+  }
 }) {
   const { t } = useText()
   const { task, instance, draft } = state
   const keepDraft = (value: EditorState | null) => remember(value, instance?.key)
   const prefs = data.settings[0]
-  const [fields, set] = useState<Fields>(() => draft?.fields ?? initialFields(task, instance))
+  const [fields, set] = useState<Fields>(() => {
+    const initial = draft?.fields ?? initialFields(task, instance)
+    return nested?.action === 'detach' ? { ...initial, parent: undefined } : initial
+  })
   // Keep the grid out of the typing path. Only changes to the occupied time
   // or its visual treatment should redraw the temporary selection.
   const previous = useRef(fields)
@@ -257,7 +273,7 @@ function TaskForm({
   const [schedule, setSchedule] = useState(false)
   const [more, setMore] = useState(state.expanded ?? !!(fields.checks.length && fields.tags.length))
   const [repeat, setRepeat] = useState(draft?.rule ?? task.rule)
-  const [isRemoving, setRemoving] = useState(false)
+  const [isRemoving, setRemoving] = useState(nested?.action === 'remove')
   const [templates, setTemplates] = useState(false)
   const [step, setStep] = useState(draft?.step || '')
   const [tags, setTags] = useState(draft?.tags ?? fields.tags.join(', '))
@@ -267,7 +283,12 @@ function TaskForm({
   const [error, setError] = useState('')
   const ref = useRef<HTMLInputElement>(null)
   const [child, showChild] = useState<EditorState>()
-  const [unlinked, setUnlinked] = useState<Task>()
+  const [childAction, setChildAction] = useState<ChildAction>()
+  const [unlinked, setUnlinked] = useState<Task | undefined>(() =>
+    nested?.action === 'detach'
+      ? data.tasks.find((row) => row.id === (draft?.fields ?? instance)?.parent)
+      : undefined,
+  )
   const [detachedChild, setDetachedChild] = useState<string>()
   const [scope, setScope] = useState<{ edit: Edit; related?: CardChanges }>()
   const [discard, setDiscard] = useState(false)
@@ -289,8 +310,11 @@ function TaskForm({
       target.focus({ preventScroll: true })
       content.scrollTop = saved.top
       if (description.current) description.current.scrollTop = saved.notes
+    } else if (nested?.action === 'rename') {
+      ref.current?.focus({ preventScroll: true })
+      ref.current?.select()
     } else if (inParent) content.focus({ preventScroll: true })
-  }, [child, description, inParent])
+  }, [child, description, inParent, nested?.action])
   const list = data.lists.find((l) => l.id === fields.list)
   const stale =
     useMemo(() => !!instance && changedTask(task, data), [instance, task, data]) || subtasks.conflict
@@ -323,7 +347,7 @@ function TaskForm({
   })
   const actions = fields.kind === 'task' && !!instance
   const result = () => cleanFields(withChecklist(fields, step, tags))
-  function openChild(item: Occurrence) {
+  function openChild(item: Occurrence, action?: ChildAction) {
     const row = subtasks.view.tasks.find((v) => v.id === item.id)
     if (!row || stale) return
     const invalid = form.current?.querySelector<HTMLInputElement>('.editor-schedule input:invalid')
@@ -338,6 +362,8 @@ function TaskForm({
     }
     const staged = changes?.rows.has(item.id) || changes?.usedDrafts?.has(item.key)
     const stashed = staged ? undefined : recalled(item.key)
+    if (action === 'panel') host.dock?.()
+    setChildAction(action)
     showChild(stashed ?? { task: row, instance: item })
   }
   function requestCancel() {
@@ -563,6 +589,7 @@ function TaskForm({
         remember={remember}
         recalled={recalled}
         nested={{
+          action: childAction,
           title: displayTitle(fields).trim() || t('New task', 'Новая задача'),
           done: (next, used) => {
             const drafts = new Map(used)
@@ -728,6 +755,22 @@ function TaskForm({
                   }}
                 />
               </MeetingText>
+              {sourceMail && !nested && (
+                <button
+                  type="button"
+                  className="editor-origin"
+                  onClick={() => {
+                    stash()
+                    sourceMail.open()
+                  }}
+                >
+                  <Mail size={14} />
+                  <span className="ellipsis">
+                    {t('Source', 'Источник')} · {sourceMail.title}
+                  </span>
+                  <ArrowUpRight size={14} />
+                </button>
+              )}
               <MeetingText
                 text={fields.notes}
                 preview={room.meeting?.preview}
@@ -781,6 +824,8 @@ function TaskForm({
                   accept={subtasks.accept}
                   toggle={subtasks.toggle}
                   open={openChild}
+                  canDock={!!host.dock}
+                  stored={host.stored}
                   disabled={stale}
                 />
               )}
@@ -951,37 +996,13 @@ function TaskForm({
             change={(color) => patch({ color })}
           />
           <TaskLocation lists={data.lists} original={instance?.list} fields={fields} patch={patch} />
-          <div className="editor-utilities">
-            <IconButton
-              tabIndex={0}
-              label={t('Templates', 'Шаблоны')}
-              disabled={room.invalid}
-              onClick={() => setTemplates(true)}
-            >
-              <Bookmark />
-            </IconButton>
-            {instance && (
-              <>
-                <IconButton
-                  tabIndex={0}
-                  className="remove"
-                  label={t('Delete', 'Удалить')}
-                  disabled={stale}
-                  onClick={() => setRemoving(true)}
-                >
-                  <Trash2 />
-                </IconButton>
-                <IconButton
-                  tabIndex={0}
-                  label={t('Duplicate', 'Дублировать')}
-                  disabled={room.invalid}
-                  onClick={() => leave(() => clone(duplicateTask(result())))}
-                >
-                  <Copy />
-                </IconButton>
-              </>
-            )}
-          </div>
+          <EditorActions
+            invalid={room.invalid}
+            stale={stale}
+            templates={() => setTemplates(true)}
+            duplicate={instance ? () => leave(() => clone(duplicateTask(result()))) : undefined}
+            remove={instance ? () => setRemoving(true) : undefined}
+          />
           <button type="button" tabIndex={0} className="plain editor-cancel" onClick={requestCancel}>
             {t('Cancel', 'Отмена')}
           </button>

@@ -6,12 +6,12 @@
   --action-focus: #dedee2;
   --control-radius: 6px;
   --panel: #1c1c1e;
-  --menu-surface: #222225;
-  --menu-border: #39393c;
+  --menu-surface: #252528;
+  --menu-border: #49494c;
   --menu-active: #343438;
   --menu-selected: #eeeef1;
   --menu-current: #fff;
-  --menu-radius: 9px;
+  --menu-radius: 8px;
   --task-check-radius: 4px;
   --completed-opacity: 0.78;
   --soft: #0e0e10;
@@ -58,7 +58,8 @@
   --bar-width: 3px;
   --active-day: #151517;
   --weekend: #141416;
-  --hour-half: #1d1d1e;
+  --hour-half: #19191b;
+  --hour-rule: #1e1e1e;
   --selected-range: #303035;
   --stripe: var(--tone);
   accent-color: var(--action);
@@ -119,6 +120,7 @@
   --active-day: #f1f6fe;
   --weekend: #f8f9fb;
   --hour-half: #edf0f4;
+  --hour-rule: var(--line);
   --selected-range: #dceafe;
   scrollbar-color: #acb5c3 transparent;
 }

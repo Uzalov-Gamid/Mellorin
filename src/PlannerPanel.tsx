@@ -4,7 +4,8 @@ import { useId, useLayoutEffect, useRef, useState, type CSSProperties, type Keyb
 import { CalendarDays, Clock3, Info, RotateCcw, X } from 'lucide-react'
 import { clock, mins, range, today, weekday, type Day, type List } from './model'
 import { listColor } from './colors'
-import { displayTitle } from './meeting'
+import { displayTitle, meetingFor, meetingName } from './meeting'
+import { MeetingIcon } from './meetingIcon'
 import { Sheet, IconButton, useText } from './ui'
 import { asDuration, ConfirmButtons, type Base, useTimeRange } from './deskShared'
 import { sameRecord } from './storage'
@@ -145,8 +146,17 @@ function AdjustTime({ item, props, close }: { item: Row; props: Props; close: ()
             <TimeInput data-focus required value={time} onTimeChange={setTime} />
           </label>
           {time && (
-            <p>
-              {spanLabel(mins(time), mins(time) + duration)} · {asDuration(duration, ru)}
+            <p className="planner-move-preview">
+              {slot && (slot.start !== mins(time) || slot.date !== date) && (
+                <span>
+                  {format(slot.date, { day: 'numeric', month: 'short' })} ·{' '}
+                  {spanLabel(slot.start, slot.end)} →
+                </span>
+              )}
+              <span>
+                {format(date, { day: 'numeric', month: 'short' })} ·{' '}
+                {spanLabel(mins(time), mins(time) + duration)} · {asDuration(duration, ru)}
+              </span>
             </p>
           )}
           {occ.date && (
@@ -220,7 +230,9 @@ function TaskGroup({
           const canAdjust =
             !skipped && !overdue && (!('reason' in row) || row.manual || row.reason === 'busy')
           const { key, occ, duration } = row
-          const title = displayTitle(occ)
+          const meeting = meetingFor(occ, false, ru)
+          const link = meeting?.links[0]
+          const title = meeting?.title || displayTitle(occ)
           const list = lists.get(occ.list)!
           const date = 'date' in row ? row.date : occ.date
           return (
@@ -233,13 +245,18 @@ function TaskGroup({
                 aria-label={t('Open task', 'Открыть задачу') + ' ' + title}
                 aria-describedby={description}
               >
-                <span
-                  className="planner-bullet"
-                  style={{ backgroundColor: occ.color || listColor(list) }}
-                />
+                {link ? (
+                  <MeetingIcon provider={link.provider} />
+                ) : (
+                  <span
+                    className="planner-bullet"
+                    style={{ backgroundColor: occ.color || listColor(list) }}
+                  />
+                )}
                 <span className="planner-content">
                   <span className="planner-name">{title}</span>
                   <span className="planner-tags" id={description}>
+                    {link && <span>{meetingName(link, ru)}</span>}
                     {date && (
                       <span>
                         <CalendarDays />
@@ -364,7 +381,6 @@ export function PlannerPanel(props: Props) {
       </div>
       <div className="planner-scroll">
         <div className="planner-card">
-          <div className="planner-ring" aria-hidden="true" />
           <h3>{t('Scheduling preview', 'Предпросмотр плана')}</h3>
           <p>
             {t(
@@ -374,7 +390,7 @@ export function PlannerPanel(props: Props) {
           </p>
           <button
             tabIndex={0}
-            className="planner-apply"
+            className="primary planner-apply"
             disabled={!slots.length || !!conflict}
             onClick={apply}
           >

@@ -3,6 +3,8 @@ import { windowDragRegion, macWindow } from './windowChrome'
 import { useEffect, useDeferredValue, useMemo, useRef, useState } from 'react'
 import {
   CalendarDays,
+  Mail,
+  Sparkles,
   Sun,
   Calendar,
   CalendarRange,
@@ -67,6 +69,8 @@ function sidebarWidth(width: number) {
 
 type Shared = { data: Snapshot; close: () => void }
 export function Sidebar({
+  section,
+  visit,
   data,
   anchor,
   days,
@@ -86,6 +90,8 @@ export function Sidebar({
   openTrash,
   close,
 }: Shared & {
+  section?: 'mail' | 'brief'
+  visit: (section: 'mail' | 'brief') => void
   anchor: Day
   days: Day[]
   choose: (d: Day) => void
@@ -132,7 +138,7 @@ export function Sidebar({
   const shown = (id: SidebarItem) => !prefs.hiddenSidebarItems?.includes(id)
   const tools = sidebarTools.filter(({ id }) => shown(id))
   const [toolsOpen, setToolsOpen] = useState(false)
-  const current = prefs.area || 'calendar'
+  const current = section ?? prefs.area ?? 'calendar'
   const inLists = current === 'lists'
   const activeList = inLists ? prefs.selectedList : ''
   const activeFolder = inLists ? prefs.selectedFolder : ''
@@ -464,6 +470,26 @@ export function Sidebar({
         <CalendarDays />
         {t('Calendar', 'Календарь')}
       </button>
+      {mobile && (
+        <>
+          <button
+            tabIndex={0}
+            className={'side-btn' + (section === 'mail' ? ' selected' : '')}
+            onClick={() => visit('mail')}
+          >
+            <Mail />
+            {t('Mail', 'Почта')}
+          </button>
+          <button
+            tabIndex={0}
+            className={'side-btn' + (section === 'brief' ? ' selected' : '')}
+            onClick={() => visit('brief')}
+          >
+            <Sparkles />
+            {t('Daily brief', 'Обзор дня')}
+          </button>
+        </>
+      )}
       {smartViews
         .filter(
           (smart) => shown(smart) && (smart === 'all' || inLists || (!shown('all') && !folders.length)),
@@ -496,16 +522,19 @@ export function Sidebar({
     <nav className="workspace-rail" aria-label={t('Quick navigation', 'Быстрая навигация')}>
       <div className="rail-drag" data-tauri-drag-region={windowDragRegion} />
       <div className="rail-buttons">
+        {!section && (
+          <IconButton
+            tabIndex={0}
+            label={t('Toggle sidebar', 'Боковая панель')}
+            aria-expanded={!railOnly}
+            onClick={toggle}
+          >
+            <PanelLeft />
+          </IconButton>
+        )}
         <IconButton
           tabIndex={0}
-          label={t('Toggle sidebar', 'Боковая панель')}
-          aria-expanded={!railOnly}
-          onClick={toggle}
-        >
-          <PanelLeft />
-        </IconButton>
-        <IconButton
-          tabIndex={0}
+          data-workspace="calendar"
           label={t('Open calendar workspace', 'Открыть календарь')}
           aria-current={current === 'calendar' ? 'page' : undefined}
           onClick={() => navigate('calendar')}
@@ -523,6 +552,24 @@ export function Sidebar({
             <ListTodo />
           </IconButton>
         )}
+        <IconButton
+          tabIndex={0}
+          label={t('Open mail', 'Открыть почту')}
+          aria-current={section === 'mail' ? 'page' : undefined}
+          onClick={() => visit('mail')}
+        >
+          <Mail />
+        </IconButton>
+        <IconButton
+          tabIndex={0}
+          data-workspace="brief"
+          label={t('Open daily brief', 'Открыть обзор дня')}
+          aria-current={section === 'brief' ? 'page' : undefined}
+          onClick={() => visit('brief')}
+        >
+          <Sparkles />
+        </IconButton>
+        <span className="rail-divider" />
         {tools.map(({ id, open, icon: Icon }) => (
           <IconButton
             key={id}

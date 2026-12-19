@@ -49,10 +49,10 @@ function recolor(
 describe('editor colors', () => {
   it('keeps the stripe on the source list while the card follows its own color', () => {
     const [inbox, work] = empty().lists
-    expect(eventColors(inbox)).toMatchObject({ '--card-fill': '#AECBEB', '--list-edge': '#70A5EC' })
-    expect(eventColors(work, '')).toMatchObject({ '--card-fill': '#F7BFC1', '--list-edge': '#FA8587' })
+    expect(eventColors(inbox)).toMatchObject({ '--card-fill': '#87B1FF', '--list-edge': '#70A5EC' })
+    expect(eventColors(work, '')).toMatchObject({ '--card-fill': '#ED8DAF', '--list-edge': '#FA8587' })
     expect(eventColors(work, '#70a5ec')).toMatchObject({
-      '--card-fill': '#AECBEB',
+      '--card-fill': '#87B1FF',
       '--list-edge': '#FA8587',
     })
   })

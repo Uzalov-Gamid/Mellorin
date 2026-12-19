@@ -60,10 +60,21 @@ async function checkPaint(p: Page, oldEdge?: number) {
       canvas.height = image.height
       const ctx = canvas.getContext('2d')!
       ctx.drawImage(image, 0, 0)
-      return xs.map((x) => {
-        const { data } = ctx.getImageData(Math.round(x * devicePixelRatio), 0, 1, image.height)
+      return xs.map((x, index) => {
+        // One period of the completed card's diagonal hatch. It shifts
+        // horizontally on each row. A leaking hour rule changes the base
+        // colour of the entire row, including the space between stripes.
+        const width = index === 2 ? Math.ceil(10 * devicePixelRatio) : 1
+        const { data } = ctx.getImageData(Math.round(x * devicePixelRatio), 0, width, image.height)
+        const base = (y: number, channel: number) => {
+          const values = Array.from({ length: width }, (_, col) => data[(y * width + col) * 4 + channel])
+          return values.sort((a, b) => a - b)[Math.floor(width / 2)]
+        }
         let delta = 0
-        for (let i = 4; i < data.length; i++) delta = Math.max(delta, Math.abs(data[i] - data[i % 4]))
+        for (let c = 0; c < 4; c++) {
+          const first = base(0, c)
+          for (let y = 1; y < image.height; y++) delta = Math.max(delta, Math.abs(base(y, c) - first))
+        }
         return delta
       })
     },

@@ -144,6 +144,10 @@ export function EditorDetails({ data, fields, patch, task, tags, setTags }: Deta
             <div className="editor-parent">
               <AppSelect
                 id="parent-task"
+                searchLabels={[
+                  t('Find a parent task', 'Найти родительскую задачу'),
+                  t('No matching tasks', 'Задачи не найдены'),
+                ]}
                 aria-label={t('Parent task', 'Родительская задача')}
                 value={fields.parent || ''}
                 onValueChange={chooseParent}

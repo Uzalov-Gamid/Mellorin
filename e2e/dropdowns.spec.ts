@@ -45,7 +45,7 @@ test('list menu separates the selected item from keyboard focus and Escape leave
   await field.press('Enter')
   await field.press('Tab')
   await expect(field).toHaveAttribute('aria-expanded', 'false')
-  await expect(button(d, 'Templates')).toBeFocused()
+  await expect(button(d, 'More actions')).toBeFocused()
   await page.keyboard.press('Tab')
   await expect(button(d, 'Cancel')).toBeFocused()
   await openChoices(field)

@@ -8,9 +8,14 @@ import { getCurrentWindow } from '@tauri-apps/api/window'
 
 async function waitFor(get, name) {
   const started = performance.now()
+  let reported = false
   while (performance.now() - started < 15000) {
     const value = await get()
     if (value) return value
+    if (!reported && performance.now() - started > 2500) {
+      reported = true
+      await emit('desktop-check-step', 'Waiting for ' + name)
+    }
     await new Promise((resolve) => setTimeout(resolve, 50))
   }
   throw new Error('Desktop check timed out at ' + name + ' (' + innerWidth + '×' + innerHeight + ')')
@@ -137,13 +142,16 @@ async function checkSubtasks(saved, relinking) {
 // samples. Return to the test task before the ordinary restart check.
 async function swipeCalendar(title) {
   const grid = await select('.grid-wrap')
-  const date = () => grid.querySelector('.day-cell')?.dataset.day
+  const date = () => grid.querySelector('.period-strip > .day-cell')?.dataset.day
   const start = date()
-  const step = grid.querySelectorAll('.day-cell').length
+  const step = grid.querySelectorAll('.period-strip > .day-cell').length
   const target = new Date(start + 'T00:00:00Z')
   target.setUTCDate(target.getUTCDate() + 3 * step)
+  let stamp = 0
   function flick(deltaX) {
-    for (const timeStamp of [0, 95, 190]) {
+    for (let i = 0; i < 3; i++) {
+      const timeStamp = stamp
+      stamp += 95
       const wheel = new WheelEvent('wheel', { deltaX, bubbles: true, cancelable: true })
       Object.defineProperty(wheel, 'timeStamp', { value: timeStamp })
       grid.dispatchEvent(wheel)
@@ -153,9 +161,27 @@ async function swipeCalendar(title) {
   flick(90)
   await waitFor(() => date() === target.toISOString().slice(0, 10), 'three forward swipes')
   flick(-90)
+  try {
+    await waitFor(() => date() === start, 'three backward swipes')
+  } catch (error) {
+    throw new Error(
+      String(error) +
+        ' expected ' +
+        start +
+        ', found ' +
+        date() +
+        ', mounted ' +
+        grid.isConnected +
+        ', visible ' +
+        document.visibilityState,
+    )
+  }
   await waitFor(
-    () => date() === start && showsTask(grid.querySelector('.all-item'), title),
-    'three backward swipes',
+    () =>
+      Array.from(grid.querySelectorAll('.period-strip > .all-cell .all-item')).some((el) =>
+        showsTask(el, title),
+      ),
+    'return to the scheduled task',
   )
 }
 
@@ -185,12 +211,29 @@ async function checkWorkspace() {
     throw new Error('Unstable desktop width ' + width + ', actual ' + innerWidth)
   }
   await resize(1180)
+  await emit('desktop-check-step', 'Calendar and daily brief')
   sample.click()
-  await select('.app-shell[data-demo="true"][data-soft-cards="true"]')
+  await select('.app-shell[data-demo="true"][data-soft-cards="false"]')
   const calendarDays = () =>
     Array.from(document.querySelectorAll('.grid-wrap .day-cell'), (el) => el.dataset.day).join(',')
   await select('.event[data-meeting="Google Meet"] .meeting-icon')
   const days = calendarDays()
+  // Only the disposable example may be used for native mail and agent tests.
+  const brief = await select('.workspace-rail button[data-workspace="brief"]')
+  brief.click()
+  const request = await select('.brief-letter .brief-ops button:last-child')
+  request.click()
+  await select('.mail-reader')
+  const ask = await select('.agent-chat.in-mail textarea')
+  input(ask, 'Draft a reply')
+  const send = await select('.agent-chat.in-mail .agent-input > button:last-child:not(:disabled)')
+  send.click()
+  await select('.agent-chat.in-mail .exchange')
+  const calendar = await select('.workspace-rail button[data-workspace="calendar"]')
+  calendar.click()
+  await select('.event[data-meeting="Google Meet"] .meeting-icon')
+  if (days !== calendarDays()) throw new Error('Mail changed the calendar range')
+  await emit('desktop-check-step', 'Planner')
   const arrange = await select('.arrange-trigger')
   arrange.click()
   const pending = await select('.drawer .capture input')
@@ -205,6 +248,7 @@ async function checkWorkspace() {
     throw new Error('Switching planners lost the draft or week')
   arrange.click()
   await waitFor(() => !document.querySelector('.drawer'), 'original calendar size')
+  await emit('desktop-check-step', 'Meeting editor')
   const meeting = await select('.event[data-meeting="Google Meet"] .event-body')
   meeting.click()
   const form = await select('dialog[open] .meeting-entry .meeting-join')
@@ -237,6 +281,12 @@ async function checkWorkspace() {
   const close = await select('dialog[open] .dialog-head button:last-child')
   close.click()
   await waitFor(() => !document.querySelector('dialog[open]'), 'closed editor')
+  await emit('desktop-check-step', 'Settings')
+  await resize(1180)
+  if (!document.querySelector('.sidebar')) {
+    const toggle = await select('.workspace-rail .rail-buttons button[aria-expanded]')
+    toggle.click()
+  }
   const settings = await select('.side-footer .side-btn')
   settings.click()
   const theme = await select('#setting-theme')
@@ -258,25 +308,32 @@ async function run() {
   if ((await getIdentifier()) !== __CHECK_ID__ || !__CHECK_ID__.startsWith('dev.mellorin.check-')) {
     throw new Error('Missing isolated test profile')
   }
+  await emit('desktop-check-step', 'WebView ready')
   const task = await storedTask()
   if (!task) await checkWorkspace()
   const relinking = task?.title === 'Reopened in Mellorin'
   const title = relinking ? 'Linked in Mellorin' : task ? 'Reopened in Mellorin' : 'Created in Mellorin'
+  await emit('desktop-check-step', 'Ordinary task')
   const first = await select(task ? '.all-item' : '.all-cell')
   if (!first.getBoundingClientRect().width || (task && !showsTask(first, task.title)))
     throw new Error('Unexpected initial calendar')
   first.click()
   const field = await select('dialog[open] .title-input')
   if (field.value !== (task?.title ?? '')) throw new Error('Task title did not survive restart')
+  await emit('desktop-check-step', 'Editor focus and labels')
   if (!relinking) await checkEditor(field, !!task)
+  await emit('desktop-check-step', 'Room links')
   await checkRooms(!!task)
   // Use the input, submit button and native storage used by a regular user.
   input(field, title)
+  await emit('desktop-check-step', 'Subtasks')
   await checkSubtasks(!!task, relinking)
   const submit = await select('dialog[open] button[type=submit].primary:not(:disabled)')
+  await emit('desktop-check-step', 'Save parent')
   submit.click()
   await waitFor(() => showsTask(document.querySelector('.all-item'), title), 'calendar update')
   await waitFor(async () => (await storedTask())?.title === title, 'SQLite commit')
+  await emit('desktop-check-step', 'Gesture navigation')
   await swipeCalendar(title)
   await getCurrentWindow().destroy()
 }

@@ -284,7 +284,7 @@
   .event[data-inline-join][data-room-lang='en'] :is(.event-body, .handle) {
     --join-reserve: 40px;
   }
-  .event[data-inline-join]:not([data-kind='task']) .event-body {
+  .event[data-meeting][data-inline-join]:not([data-kind='task'], .faded) .event-body {
     padding-right: calc(var(--join-reserve) + 10px);
   }
 }

@@ -11,6 +11,8 @@ import {
   Upload,
 } from 'lucide-react'
 import { ymd } from './model'
+import { listColor } from './colors'
+import './deskFocus.css'
 import { displayTitle } from './meeting'
 import { IconButton, Sheet, useText } from './ui'
 import {
@@ -195,6 +197,8 @@ export function FocusDesk({ data, actions }: Base) {
   }
   const match = !!active && active.mode === mode
   const current = active?.task || timer.task
+  const list = current?.list && data.lists.find((item) => item.id === current.list)
+  const clock = timerLabel(timer, now)
   const rooms = useMemo(
     () => new Map(data.tasks.filter((v) => v.meetingUrl).map((v) => [v.id, v.meetingUrl])),
     [data.tasks],
@@ -240,34 +244,47 @@ export function FocusDesk({ data, actions }: Base) {
             </IconButton>
           )}
         </div>
-        <button
-          className="desk-current-task"
-          disabled={!!active}
-          aria-label={t('Choose a task', 'Выбрать задачу')}
-          onClick={() => setForm('task')}
-        >
-          <span className="ellipsis">
-            {taskTitle(current) || t('Focus without a task', 'Без задачи')}
-          </span>
-          {!active && <ChevronDown />}
-        </button>
+        <div className="focus-target">
+          {list && (
+            <span className="focus-list">
+              <i style={{ backgroundColor: listColor(list) }} aria-hidden="true" />
+              <span className="ellipsis">{list.title}</span>
+            </span>
+          )}
+          <button
+            className="desk-current-task"
+            disabled={!!active}
+            aria-label={t('Choose a task', 'Выбрать задачу')}
+            onClick={() => setForm('task')}
+          >
+            <span className="ellipsis">
+              {taskTitle(current) || t('Focus without a task', 'Без задачи')}
+            </span>
+            {!active && <ChevronDown />}
+          </button>
+        </div>
         <div className="desk-clock-face">
           <svg viewBox="0 0 200 200" aria-hidden="true">
-            <circle cx="100" cy="100" r="96" fill="none" stroke="var(--line)" strokeWidth="2" />
+            <circle cx="100" cy="100" r="96" fill="none" stroke="var(--border)" strokeWidth="1.25" />
             <circle
               cx="100"
               cy="100"
               r="96"
               fill="none"
               stroke="var(--desk-highlight)"
-              strokeWidth="3"
+              strokeWidth="2"
+              strokeLinecap={ratio ? 'round' : 'butt'}
               pathLength="1"
               strokeDasharray={String(ratio) + ' 1'}
               transform="rotate(-90 100 100)"
             />
           </svg>
-          <time role="timer" aria-label={t('Focus timer', 'Таймер фокуса')}>
-            {timerLabel(timer, now)}
+          <time
+            role="timer"
+            data-long={clock.length > 6 || undefined}
+            aria-label={t('Focus timer', 'Таймер фокуса')}
+          >
+            {clock}
           </time>
           <small role="status">{status}</small>
         </div>
@@ -284,7 +301,7 @@ export function FocusDesk({ data, actions }: Base) {
             {label}
           </button>
           {match && (
-            <button className="secondary" onClick={() => apply({ type: 'finish', id: active.id })}>
+            <button className="plain" onClick={() => apply({ type: 'finish', id: active.id })}>
               <Square />
               {t('Finish', 'Завершить')}
             </button>

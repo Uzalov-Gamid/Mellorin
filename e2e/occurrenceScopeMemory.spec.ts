@@ -161,7 +161,8 @@ test('confirmed deletion removes only the chosen occurrence and undo restores it
 }) => {
   await separate(p)
   await body(p).click()
-  await button(dialog(p), 'Delete').click()
+  await button(dialog(p), 'More actions').click()
+  await dialog(p).getByRole('menuitem', { name: 'Move to Trash', exact: true }).click()
   await button(dialog(p), 'Delete entry').click()
   await check(p, null)
   await toolbar(p, 'Undo')

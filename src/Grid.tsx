@@ -357,7 +357,9 @@ export default function Grid(props: Props) {
     const el = wrap.current,
       target = props.reveal
     if (!el || !target || isMonth || !visible) return
-    const column = el.querySelector<HTMLElement>('.day-cell[data-day="' + target.date + '"]')
+    const column = el.querySelector<HTMLElement>(
+      '.period-strip > .day-cell[data-day="' + target.date + '"]',
+    )
     if (!column) return
     const area = el.getBoundingClientRect()
     const card = column.getBoundingClientRect()
@@ -467,7 +469,7 @@ export default function Grid(props: Props) {
       const delta = (ev.clientY - top - originY + initialTop) / scale
       let target = date
       if ((s || zone) && !edge) {
-        const cells = Array.from(el.querySelectorAll<HTMLElement>('.day-cell'))
+        const cells = Array.from(el.querySelectorAll<HTMLElement>('.period-strip > .day-cell'))
         const prev = cells.find((c) => c.dataset.day === last.current?.date)?.getBoundingClientRect()
         const over = cells.find((c) => {
           const r = c.getBoundingClientRect()

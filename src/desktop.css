@@ -55,7 +55,7 @@ dialog footer {
 .pop button {
   border-radius: 5px;
   padding-block: 5px;
-  min-height: 31px;
+  min-height: 30px;
 }
 .pop button.picked {
   color: var(--menu-selected);

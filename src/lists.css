@@ -621,7 +621,7 @@
   max-width: 100%;
   line-height: 16px;
 }
-.list-card .card-meta {
+.list-card .card-attributes {
   display: flex;
   gap: 3px 10px;
   flex-wrap: wrap;
@@ -631,7 +631,7 @@
   line-height: 15px;
   color: var(--muted);
 }
-.list-card .card-meta > span {
+.list-card .card-attributes > span {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -639,7 +639,7 @@
   max-width: 100%;
   overflow-wrap: anywhere;
 }
-.list-card .card-meta svg {
+.list-card .card-attributes svg {
   width: 12px;
   height: 12px;
   flex: none;
@@ -650,10 +650,10 @@
   height: 8px;
   border-width: 1.5px;
 }
-.card-meta .card-priority {
+.card-attributes .card-priority {
   font-weight: 600;
 }
-.card-meta .card-priority.p3 {
+.card-attributes .card-priority.p3 {
   color: var(--ink);
 }
 .list-card.finished:not(.marked),
@@ -749,7 +749,7 @@
 .board .card-line {
   font-size: 13px;
 }
-.board .card-meta {
+.board .card-attributes {
   gap: 3px 8px;
 }
 .board .card-stream .hint {
@@ -1021,7 +1021,7 @@ dialog:has(> .list-view-options) > footer button {
     justify-content: space-between;
     gap: 12px;
   }
-  .list .card-title:not(:has(.card-notes)) .card-meta {
+  .list .card-title:not(:has(.card-notes)) .card-attributes {
     justify-content: flex-end;
     max-width: 48%;
   }

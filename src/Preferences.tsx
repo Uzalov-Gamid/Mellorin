@@ -1,3 +1,6 @@
+import { Avatar, ImagePicker, type LocalProfile } from './Profile'
+import type { MailAccount } from './mail'
+import { UserRound, SlidersHorizontal, Mail } from 'lucide-react'
 import { AppSelect, choiceOpen } from './AppSelect'
 import { listColor } from './colors'
 import { TimeInput } from './TimeInput'
@@ -55,6 +58,7 @@ type Item = {
 }
 type Group = { title: Label; items: Item[]; help?: Label; right?: boolean }
 export type PreferenceSection =
+  | 'profile'
   | 'general'
   | 'calendar'
   | 'tasks'
@@ -72,6 +76,9 @@ type Props = {
   editList: (list: List) => void
   sources: () => void
   example: () => void
+  profile: LocalProfile
+  accounts: MailAccount[]
+  manageMail: () => void
   initialSection?: PreferenceSection
 }
 
@@ -142,6 +149,9 @@ export function Preferences({
   editList,
   sources,
   example,
+  profile,
+  accounts,
+  manageMail,
   initialSection = 'general',
 }: Props) {
   const { t } = useText()
@@ -519,8 +529,8 @@ export function Preferences({
             toggle(
               'sidebar',
               ['Show sidebar', 'Показывать боковую панель'],
-              prefs.sidebar,
-              (sidebar) => change({ sidebar }),
+              prefs.area === 'lists' ? (prefs.listSidebar ?? prefs.sidebar) : prefs.sidebar,
+              (sidebar) => change(prefs.area === 'lists' ? { listSidebar: sidebar } : { sidebar }),
               [
                 'On small screens, use the sidebar button.',
                 'На узком экране панель открывается кнопкой.',
@@ -1075,8 +1085,97 @@ export function Preferences({
     },
   ]
 
-  const current = sections.find((section) => section.id === selected) || sections[0]
-  const results = text ? resultSections(sections, text) : [current]
+  const profileSection: Section = {
+    id: 'profile',
+    title: ['Profile', 'Профиль'],
+    icon: UserRound,
+    groups: [
+      {
+        title: ['Personal details', 'Личные данные'],
+        items: [
+          {
+            key: 'avatar',
+            kind: 'action',
+            title: ['Profile image', 'Фотография'],
+            help: [profile.name || 'On this device', profile.name || 'На этом устройстве'],
+            control: (
+              <>
+                <Avatar profile={profile} />
+                <ImagePicker profile={profile} />
+              </>
+            ),
+          },
+          {
+            key: 'profile-name',
+            title: ['Display name', 'Отображаемое имя'],
+            control: (
+              <input
+                id="setting-profile-name"
+                aria-label={t('Display name', 'Отображаемое имя')}
+                autoComplete="off"
+                maxLength={100}
+                value={profile.name}
+                placeholder={t('Your name', 'Ваше имя')}
+                onChange={(e) => profile.change({ name: e.target.value })}
+              />
+            ),
+          },
+          {
+            key: 'device-zone',
+            kind: 'value',
+            title: ['Time zone', 'Часовой пояс'],
+            help: ['Follows your device settings.', 'Как в настройках устройства.'],
+            control: <span>{deviceZone}</span>,
+          },
+        ],
+      },
+      {
+        title: ['Connected mail accounts', 'Подключённые ящики'],
+        items: accounts
+          .filter((a) => !a.localOnly)
+          .map((a): Item => ({
+            key: a.id,
+            kind: 'action',
+            title: [a.address, a.address],
+            help: same(
+              a.provider === 'google' ? 'Google' : a.provider === 'microsoft' ? 'Microsoft' : 'IMAP',
+            ),
+            control: (
+              <button className="pref-secondary" type="button" onClick={() => finish(manageMail)}>
+                <SlidersHorizontal size={15} />
+                {t('Manage', 'Управление')}
+              </button>
+            ),
+          })),
+        help: accounts.some((a) => !a.localOnly)
+          ? undefined
+          : ['No mail accounts connected.', 'Почтовые ящики пока не подключены.'],
+      },
+      {
+        title: ['Mail', 'Почта'],
+        items: [
+          {
+            key: 'mail-accounts',
+            kind: 'command',
+            title: ['Mail settings', 'Настройки почты'],
+            help: [
+              'Connect a mailbox and choose a sending address.',
+              'Подключите ящик и выберите адрес отправки.',
+            ],
+            control: (
+              <button className="pref-secondary" type="button" onClick={() => finish(manageMail)}>
+                <Mail size={15} />
+                {t('Open', 'Открыть')}
+              </button>
+            ),
+          },
+        ],
+      },
+    ],
+  }
+  const allSections = [profileSection, ...sections]
+  const current = allSections.find((section) => section.id === selected) || sections[0]
+  const results = text ? resultSections(allSections, text) : [current]
   const badInput = badDuration || badHours || invalidName !== -1
   const warning = badDuration
     ? t('Enter a whole number from 5 to 240.', 'Введите целое число от 5 до 240.')
@@ -1106,6 +1205,7 @@ export function Preferences({
   }
   function navigateKeys(e: KeyboardEvent<HTMLElement>) {
     if (e.altKey || e.metaKey || e.ctrlKey || e.nativeEvent.isComposing) return
+    if ((e.target as HTMLElement).closest('.profile-entry')) return
     const index = sections.indexOf(current)
     const next =
       e.key === 'Home'
@@ -1141,7 +1241,7 @@ export function Preferences({
         key={id}
         data-section={id}
         aria-current={selected === id && !text ? 'page' : undefined}
-        tabIndex={selected === id ? 0 : -1}
+        tabIndex={selected === id || (selected === 'profile' && id === 'general') ? 0 : -1}
         onClick={() => navigate(id)}
       >
         <Icon aria-hidden="true" />
@@ -1196,6 +1296,24 @@ export function Preferences({
             )}
             onKeyDown={navigateKeys}
           >
+            <button
+              type="button"
+              className="profile-entry"
+              tabIndex={0}
+              aria-label={t('Profile', 'Профиль')}
+              aria-current={selected === 'profile' && !text ? 'page' : undefined}
+              onClick={() => navigate('profile')}
+            >
+              <Avatar profile={profile} />
+              <span>
+                <b>{profile.name.trim() || t('Profile', 'Профиль')}</b>
+                <small>
+                  {accounts.find((a) => !a.localOnly)?.address ||
+                    t('On this device', 'На этом устройстве')}
+                </small>
+              </span>
+              <ChevronRight size={14} />
+            </button>
             <h3>{t('Preferences', 'Параметры')}</h3>
             {sectionLinks(sections.slice(0, 5))}
             <h3>{t('Workspace', 'Рабочее пространство')}</h3>
@@ -1213,7 +1331,7 @@ export function Preferences({
                   {t('Search results', 'Результаты поиска')}
                 </option>
               )}
-              {sections.map(({ id, title }) => (
+              {allSections.map(({ id, title }) => (
                 <option key={id} value={id}>
                   {t(...title)}
                 </option>

@@ -1,0 +1,112 @@
+/* One work surface, with a quiet vertical split between timer and history. */
+@container (min-width:781px) {
+  .desk-scroll > .desk-focus {
+    grid-template-columns: minmax(0, 1.58fr) minmax(330px, 1fr);
+    gap: clamp(16px, 2.4vw, 36px);
+    min-height: 100%;
+  }
+  .desk-focus .desk-clock {
+    padding-top: 12px;
+  }
+  .desk-focus .desk-history {
+    padding-left: clamp(20px, 2.4vw, 32px);
+  }
+  .desk-focus .focus-target {
+    margin-top: clamp(0px, calc(15dvh - 74px), 64px);
+  }
+}
+.calendar-desk .desk-focus .desk-clock-options .segmented {
+  background: transparent;
+  padding: 0;
+  border-radius: 0;
+  box-shadow: none;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  gap: 15px;
+}
+.calendar-desk .desk-focus .desk-clock-options .segmented button {
+  background: transparent;
+  color: var(--muted);
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  padding: 6px 4px;
+  font-size: 13px;
+  font-weight: 400;
+  min-height: 31px;
+  margin-bottom: -1px;
+  border-bottom: 1px solid transparent;
+}
+.calendar-desk .desk-focus .desk-clock-options .segmented button.on {
+  color: var(--ink);
+  border-bottom-color: currentColor;
+}
+.desk-focus .focus-target {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-width: 0;
+}
+.desk-focus .focus-list {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--muted);
+  max-width: 100%;
+}
+.desk-focus .focus-list i {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 50%;
+}
+.desk-focus .desk-current-task {
+  font-size: clamp(16px, 2.15cqi, 20px);
+  letter-spacing: -0.4px;
+  font-weight: 550;
+  min-height: 32px;
+}
+.desk-focus .desk-clock-face {
+  width: min(95%, 320px, 40dvh);
+}
+.desk-focus .desk-clock-face time {
+  font-size: clamp(24px, 21cqi, 68px);
+  letter-spacing: -0.055em;
+  font-weight: 450;
+  font-variant-numeric: tabular-nums;
+}
+.desk-focus .desk-clock-face time[data-long] {
+  font-size: clamp(20px, 13cqi, 44px);
+}
+.desk-focus .desk-clock-options .primary {
+  min-width: 84px;
+}
+.desk-focus .desk-history h3,
+.desk-focus .desk-history h2 {
+  font-size: 16px;
+  font-weight: 520;
+  letter-spacing: -0.25px;
+}
+.desk-focus .desk-stats dd {
+  font-weight: 500;
+  margin-top: 6px;
+}
+.desk-focus .desk-history h4 {
+  font-weight: 450;
+}
+.desk-focus .desk-session {
+  padding-block: 11px;
+  gap: 9px;
+}
+.desk-focus .desk-history > div:has(+ div > .desk-session:first-child) > .desk-session {
+  border-bottom: 1px solid var(--line);
+}
+.desk-focus .desk-session b {
+  font-weight: 500;
+}
+.desk-focus .desk-session > span {
+  color: var(--muted);
+}

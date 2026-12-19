@@ -48,6 +48,7 @@ const view = z.object({
   width: z.number().min(160).max(600).optional(),
   folded: z.array(z.string()).optional(),
   timelineStart: date.optional(),
+  timelineDays: z.union([z.literal(7), z.literal(14)]).optional(),
   timelineLeft: z.number().min(0).optional(),
   input: z.boolean().optional(),
   details: z.boolean().optional(),
@@ -217,6 +218,7 @@ const schema = z.object({
           ]),
           onscreen: z.boolean(),
           sidebar: z.boolean(),
+          listSidebar: z.boolean().optional(),
           drawer: z.boolean(),
           showDone: z.boolean(),
           arrange: z

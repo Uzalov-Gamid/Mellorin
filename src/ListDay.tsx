@@ -23,7 +23,12 @@ type Props = { data: Snapshot; actions: TaskActions }
 const hour = 84
 const hours = Array.from({ length: 24 }, (_, h) => h * 60)
 
-export function ListDay({ data, actions, expanded }: Props & { expanded: boolean }) {
+export function ListDay({
+  data,
+  actions,
+  expanded,
+  onDayChange,
+}: Props & { expanded: boolean; onDayChange?: (day: Day | undefined) => void }) {
   const { t } = useText()
   const dock = useRef<HTMLDivElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
@@ -47,7 +52,9 @@ export function ListDay({ data, actions, expanded }: Props & { expanded: boolean
     resize.observe(host, { box: 'border-box' })
     return () => resize.disconnect()
   }, [])
-  const open = requested ?? (expanded && width >= 1040)
+  const open = requested ?? width >= (expanded ? 1040 : 1130)
+  const shownDay = open && width >= 846 ? date : undefined
+  useEffect(() => onDayChange?.(shownDay), [shownDay, onDayChange])
   const dismiss = () => {
     setRequested(false)
     trigger.current?.focus({ preventScroll: true })

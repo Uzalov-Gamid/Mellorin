@@ -1,6 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { ChevronRight, CornerDownLeft, Link2, Plus, Repeat2, Search, Square, X } from 'lucide-react'
+import { Ellipsis, CornerDownLeft, Link2, Plus, Repeat2, Search, Square, X } from 'lucide-react'
 import { closed, searchKey } from './lists'
+import { SubtaskMenu, type ChildAction } from './editorSubtaskMenu'
 import { displayTitle } from './meeting'
 import type { Occurrence, Task } from './model'
 import { ChoiceSearch } from './AppSelect'
@@ -111,7 +112,9 @@ type SubtasksProps = LinkProps & {
   setPending: (title?: string) => void
   accept: () => void
   toggle: (item: Occurrence) => void
-  open: (item: Occurrence) => void
+  open: (item: Occurrence, action?: ChildAction) => void
+  canDock: boolean
+  stored: (id: string) => boolean
   disabled: boolean
 }
 
@@ -123,6 +126,8 @@ export function EditorSubtasks({
   accept,
   toggle,
   open,
+  canDock,
+  stored,
   disabled,
   ...links
 }: SubtasksProps) {
@@ -131,6 +136,11 @@ export function EditorSubtasks({
   const input = useRef<HTMLInputElement>(null)
   const fromList = useRef<HTMLButtonElement>(null)
   const [choosing, choose] = useState(false)
+  const [menu, showMenu] = useState<{ id: string; target: HTMLButtonElement }>()
+  function actions(id: string, row: HTMLElement) {
+    const target = row.querySelector<HTMLButtonElement>('.subtask-actions')
+    if (target && !disabled) showMenu({ id, target })
+  }
   const focus = useRef<string | null>(null)
   const typing = pending !== undefined
   const wasTyping = useRef(typing)
@@ -181,7 +191,22 @@ export function EditorSubtasks({
             : ''
         const schedule = [date, item.start !== null && time(item.start)].filter(Boolean).join(' · ')
         return (
-          <div className="editor-subtask" key={item.id}>
+          <div
+            className="editor-subtask"
+            key={item.id}
+            onContextMenu={(e) => {
+              e.preventDefault()
+              e.stopPropagation()
+              actions(item.id, e.currentTarget)
+            }}
+            onKeyDown={(e) => {
+              if ((e.key === 'F10' && e.shiftKey) || e.key === 'ContextMenu') {
+                e.preventDefault()
+                e.stopPropagation()
+                actions(item.id, e.currentTarget)
+              }
+            }}
+          >
             <label>
               <input
                 type="checkbox"
@@ -198,14 +223,37 @@ export function EditorSubtasks({
               className="editor-child"
               aria-label={title}
               data-child={item.id}
+              aria-keyshortcuts="Shift+F10"
               disabled={disabled}
               onClick={() => open(item)}
             >
               <span className={done ? 'editor-finished' : ''}>{title}</span>
               {item.recurring && <Repeat2 aria-label={t('Repeating task', 'Повторяющаяся задача')} />}
               {schedule && <small>{schedule}</small>}
-              <ChevronRight aria-hidden="true" />
             </button>
+            <IconButton
+              tabIndex={-1}
+              className="subtask-actions"
+              label={t('Subtask actions', 'Действия с подзадачей') + ' · ' + title}
+              disabled={disabled}
+              aria-haspopup="menu"
+              aria-expanded={menu?.id === item.id}
+              onClick={(e) =>
+                showMenu(menu?.id === item.id ? undefined : { id: item.id, target: e.currentTarget })
+              }
+            >
+              <Ellipsis size={15} />
+            </IconButton>
+            {!disabled && menu?.id === item.id && (
+              <SubtaskMenu
+                target={menu.target}
+                title={title}
+                dock={canDock}
+                stored={stored(item.id)}
+                close={() => showMenu(undefined)}
+                choose={(action) => open(item, action)}
+              />
+            )}
           </div>
         )
       })}

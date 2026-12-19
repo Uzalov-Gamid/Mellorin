@@ -31,7 +31,9 @@ Click a list name to open its list, board or timeline. The eye controls visibili
 
 For interface work, `npm run dev` runs an isolated browser preview. See [development and tests](CONTRIBUTING.md), the [feature guide](docs/calendar-status.md) and the [Obsidian migration guide](docs/port.md).
 
-This alpha uses local SQLite. Keep a separate JSON backup before trying recovery. A one-time import creates local copies. A selected Obsidian calendar snapshot can be previewed and added once. There is no TickTick connection. Reminders require an open main window. Choose a dark or light theme in **Settings → General**. Account sync and AI lessons are future work.
+This alpha uses local SQLite. Keep a separate JSON backup before trying recovery. A one-time import creates local copies. A selected Obsidian calendar snapshot can be previewed and added once. There is no TickTick connection. Reminders require an open main window. Choose a dark or light theme in **Settings → General**. Calendar sync across devices and AI lessons are future work.
+
+The example week includes a mail conversation, a meeting and a related task. Open **Daily brief** or **Mail** in the left rail. For real accounts, see [mail setup and limits](docs/mail.md). Calendar JSON backups exclude mail, drafts and local profile settings.
 
 ## What we are building
 

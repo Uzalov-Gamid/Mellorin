@@ -49,7 +49,7 @@ export function periodMotion(grid: HTMLElement, reduceMotion: boolean, edges: Pe
   const strips = grid.matches('.month')
     ? [grid]
     : Array.from(grid.querySelectorAll<HTMLElement>('.period-strip'))
-  const enabled = () => !reduceMotion && !reduced.matches
+  const enabled = () => !document.hidden && !reduceMotion && !reduced.matches
   let playing: Animation[] = []
   let origin = 0
   let offset = 0
@@ -187,6 +187,12 @@ export function periodMotion(grid: HTMLElement, reduceMotion: boolean, edges: Pe
     const changed = previous.some((width, i) => Math.abs(width - widths[i]) > 0.1)
     settle(from, widths, changed ? previous : undefined)
   }
+  // A hidden WKWebView may stop animation callbacks while the user
+  // switches applications. Never leave the neighbouring rows attached.
+  function visibility() {
+    if (document.hidden) stop()
+  }
+  document.addEventListener('visibilitychange', visibility)
   reduced.addEventListener('change', stop)
   return {
     follow,
@@ -197,6 +203,7 @@ export function periodMotion(grid: HTMLElement, reduceMotion: boolean, edges: Pe
     pan,
     dispose() {
       stop()
+      document.removeEventListener('visibilitychange', visibility)
       reduced.removeEventListener('change', stop)
     },
   }

@@ -57,6 +57,9 @@ writeFileSync(
     setup +
       `
             use tauri::Listener;
+            app.listen("desktop-check-step", |event| {
+                eprintln!("Desktop check: {}", event.payload());
+            });
             app.listen("desktop-check-failure", |event| {
                 eprintln!("Desktop check failed: {}", event.payload());
                 std::process::exit(1);
@@ -66,6 +69,9 @@ writeFileSync(
 )
 const config = JSON.parse(readFileSync('src-tauri/tauri.conf.json', 'utf8'))
 config.identifier = id
+// A test window may be behind other applications while running the native
+// check. Keep animation frames and timer-based assertions active in this fixture.
+config.app.windows[0].backgroundThrottling = 'disabled'
 config.productName = 'Mellorin Check'
 config.plugins['deep-link'].desktop.schemes = ['mellorin-check']
 writeFileSync(join(app, 'tauri.conf.json'), JSON.stringify(config))
@@ -105,7 +111,7 @@ const executable = join(target, 'debug', host === 'win32' ? 'mellorin-check.exe'
 let previous
 for (const expected of ['Created in Mellorin', 'Reopened in Mellorin', 'Linked in Mellorin']) {
   const start = performance.now()
-  execFileSync(executable, [], { stdio: 'inherit', timeout: 50000, cwd: root })
+  execFileSync(executable, [], { stdio: 'inherit', timeout: 90000, cwd: root })
   const db = new DatabaseSync(file, { readOnly: true })
   try {
     assert.equal(db.prepare('PRAGMA integrity_check').get().integrity_check, 'ok')

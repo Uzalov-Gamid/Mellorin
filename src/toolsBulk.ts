@@ -1,6 +1,7 @@
 import { collectDeleted } from './trashModel'
 import {
   type Day,
+  type Layer,
   type Occurrence,
   type Snapshot,
   type Task,
@@ -37,6 +38,8 @@ export type BulkSchedule = {
   to?: Day
   start?: number
   end?: number
+  // Elapsed minutes from the list picker, independent of civil clock transitions.
+  duration?: number
   noEnd?: boolean
   allDay?: boolean
   zone?: string
@@ -50,6 +53,7 @@ export type BulkAction =
   | { kind: 'shift'; minutes: number }
   | ({ kind: 'drag'; fields?: Omit<Patch, 'date' | 'start' | 'rule'> } & BulkDrag)
   | { kind: 'priority'; value: number }
+  | { kind: 'layer'; value: Layer }
   | { kind: 'list'; list: string; section?: string }
   | { kind: 'tags'; add: string[]; remove: string[] }
   | { kind: 'parent'; parent?: string }
@@ -156,21 +160,38 @@ function wallStamp(day: Day, minute: number, zone: string) {
 // The form projection and the saved patch share the same overnight and duration rules.
 export function scheduleValues(o: Occurrence, change: BulkSchedule) {
   const date = change.from ?? o.date
+  if (change.duration !== undefined)
+    requireTrue(
+      Number.isInteger(change.duration) &&
+        change.duration >= 0 &&
+        change.duration <= 1440 * 366 &&
+        change.start !== undefined &&
+        !change.allDay &&
+        !change.noEnd &&
+        change.end === undefined &&
+        !change.to,
+      'Check the duration.',
+      'Проверьте длительность.',
+    )
   const allDay =
     change.allDay ??
     (change.start === undefined && change.end === undefined && !change.noEnd && o.start === null)
   const start = allDay ? null : (change.start ?? o.start ?? 540)
   const noEnd =
     !allDay &&
-    (change.noEnd ?? (!o.duration && o.start !== null && change.end === undefined && !change.to))
+    (change.duration !== undefined
+      ? change.duration === 0
+      : (change.noEnd ?? (!o.duration && o.start !== null && change.end === undefined && !change.to)))
   if (noEnd) return { date, start, end: null, to: null }
-  const duration = allDay
-    ? o.start === null
-      ? Math.max(o.duration, 1440)
-      : 1440
-    : !o.duration || (o.start === null && o.duration >= 1440)
-      ? 60
-      : o.duration
+  const duration =
+    change.duration ??
+    (allDay
+      ? o.start === null
+        ? Math.max(o.duration, 1440)
+        : 1440
+      : !o.duration || (o.start === null && o.duration >= 1440)
+        ? 60
+        : o.duration)
   const finish = (start ?? 0) + duration
   const end = start === null ? null : (change.end ?? finish % 1440)
   const days =
@@ -204,7 +225,8 @@ export function timing(o: Occurrence, change: BulkSchedule): Patch {
       patch.remindBefore = 0
       if (change.to) patch.duration = distance(date, dateOK(change.to)) * 1440
       else if (o.start !== null) patch.duration = o.duration ? 1440 : 60
-    } else if (end === null) patch.duration = 0
+    } else if (change.duration !== undefined) patch.duration = change.duration
+    else if (end === null) patch.duration = 0
     else if (change.to || change.end !== undefined) {
       patch.duration = (wallStamp(dateOK(to!), minuteOK(end), zone) - stamp) / 60000
     } else if (!o.duration || (o.start === null && o.duration >= 1440)) patch.duration = 60
@@ -285,6 +307,9 @@ export function bulkPatch(o: Occurrence, action: BulkAction, first: Day, day = t
       const slot = minutes ? shiftTime(o, minutes) : {}
       return action.kind === 'drag' && action.fields ? { ...action.fields, ...slot } : slot
     }
+    case 'layer':
+      requireTrue([1, 2, 3].includes(action.value), 'Choose a layer.', 'Выберите слой.')
+      return { layer: action.value }
     case 'priority':
       requireTrue([0, 1, 2, 3].includes(action.value), 'Check the priority.', 'Проверьте приоритет.')
       return { priority: action.value }

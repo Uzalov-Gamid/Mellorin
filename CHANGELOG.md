@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### 1.0.0-alpha.25
+
+- Open the calendar with a compact navigation rail on a new desktop profile. Switch to Lists for the list tree. Pin the day beside the editor on a wide screen and schedule from List, Board or Timeline. Choose a week or two weeks per list.
+- Search for lists and parents, enter a duration, manage subtasks in their own editor and inspect the selection before a bulk edit. Change the date, visibility of completed tasks and all-day row from the calendar toolbar.
+- Add a local name and photo under Profile. Connect an account on macOS, import a local EML, review a thread and confirm a reply. See [mail setup and limits](docs/mail.md) for credentials, client registration and local-only operations.
+- Open Daily brief for the next event and requests from selected mailboxes. Open a source message, propose a reply or create a linked task. Built-in summaries work offline. A local Ollama model is optional.
+- Try synthetic mail and calls in the example week without contacting providers. Its example calls cannot be joined.
+
 ### 1.0.0-alpha.24
 
 - Use the compact calendar toolbar to return to Today or select multiple tasks. The right edge of a wide calendar groups the task panel, planner, layers, search and quick creation.

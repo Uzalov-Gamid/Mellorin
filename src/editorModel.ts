@@ -57,6 +57,14 @@ export function changeRule(rule: string, part: 'INTERVAL' | 'UNTIL' | 'BYDAY', v
   if (value && !(part === 'INTERVAL' && value === '1')) base.push(part + '=' + value)
   return base.join(';')
 }
+// Keep the end and interval when changing only the frequency. Existing
+// imported rules are opaque, including their property order and exceptions.
+export function repeatPreset(rule: string, preset: string) {
+  const { choice, editable } = repeated(rule)
+  if (preset === choice || !presets.includes(preset)) return rule
+  if (!preset || !editable) return preset
+  return [preset, ...rule.split(';').filter((part) => /^(INTERVAL|UNTIL)=/.test(part))].join(';')
+}
 export function toggleWeekday(rule: string, day: string) {
   const { days } = repeated(rule)
   const wanted = new Set(days)
