@@ -1,0 +1,53 @@
+.mail-requests h2 {
+  font-size: 20px;
+  letter-spacing: -0.3px;
+  margin: 4px 0;
+}
+.mail-requests h3,
+.mail-request-hidden,
+.mail-request-hint {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  justify-content: space-between;
+  margin: 28px 0 14px;
+}
+.mail-requests h3 {
+  flex-wrap: wrap;
+  padding-bottom: 9px;
+  font-size: 14px;
+  border-bottom: 1px solid var(--line);
+}
+.mail-requests h3 small {
+  font-weight: 400;
+}
+.mail-requests blockquote {
+  margin: 0 0 14px;
+  color: var(--muted);
+  line-height: 1.55;
+  white-space: pre-wrap;
+}
+.mail-requests .agent-linked {
+  background: var(--faint);
+}
+.mail-requests .agent-linked:hover {
+  background: var(--hover);
+}
+.mail-requests .agent-linked .meta {
+  gap: 4px;
+  font-size: 12px;
+}
+.mail-requests .brief-ops {
+  gap: 4px;
+}
+.mail-requests .brief-ops button {
+  padding-inline: 8px;
+}
+.mail-request-hidden button {
+  flex: none;
+}
+.mail-request-hint {
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+  justify-content: flex-start;
+}

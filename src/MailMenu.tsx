@@ -5,7 +5,14 @@ import { IconButton } from './ui'
 import { useAnchoredPopup } from './useAnchoredPopup'
 import { macWindow } from './windowChrome'
 
-type Item = { icon: LucideIcon; label: string; press: () => void; danger?: boolean }
+type Item = {
+  icon: LucideIcon
+  label: string
+  press: () => void
+  danger?: boolean
+  detail?: string
+  disabled?: boolean
+}
 
 function position(el: HTMLDivElement, target: HTMLElement) {
   const rect = target.getBoundingClientRect()
@@ -21,11 +28,15 @@ function Menu({
   items,
   close,
   label,
+  caption,
+  note,
 }: {
   target: HTMLElement
   items: Item[]
   close: () => void
   label: string
+  caption?: string
+  note?: string
 }) {
   const ref = useRef<HTMLDivElement>(null)
   useAnchoredPopup(ref, target, close, position, true)
@@ -40,7 +51,7 @@ function Menu({
       leave()
       return
     }
-    const rows = [...e.currentTarget.querySelectorAll('button')]
+    const rows = [...e.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')]
     const index = rows.findIndex((row) => row === document.activeElement)
     const next =
       e.key === 'ArrowDown'
@@ -59,17 +70,20 @@ function Menu({
   return createPortal(
     <div
       ref={ref}
-      className="mail-menu"
+      className={'mail-menu' + (caption ? ' mail-remove-menu' : '')}
       role="menu"
       aria-label={label}
       popover="manual"
       onKeyDown={keyboard}
     >
-      {items.map(({ label, icon: Icon, press, danger }, i) => (
+      {caption && <p>{caption}</p>}
+      {items.map(({ label, icon: Icon, press, danger, detail, disabled }, i) => (
         <button
           key={label}
           type="button"
           role="menuitem"
+          disabled={disabled}
+          aria-label={label}
           className={danger ? 'mail-danger' : ''}
           tabIndex={i === 0 ? 0 : -1}
           onClick={() => {
@@ -78,9 +92,17 @@ function Menu({
           }}
         >
           <Icon aria-hidden="true" />
-          {label}
+          {detail ? (
+            <span>
+              {label}
+              <small>{detail}</small>
+            </span>
+          ) : (
+            label
+          )}
         </button>
       ))}
+      {note && <p>{note}</p>}
     </div>,
     target.closest('dialog') ?? document.body,
   )
@@ -90,10 +112,16 @@ export function MailMenu({
   items,
   label,
   disabled,
+  icon: Icon = Ellipsis,
+  caption,
+  note,
 }: {
   items: Item[]
   label: string
   disabled?: boolean
+  icon?: LucideIcon
+  caption?: string
+  note?: string
 }) {
   const [target, setTarget] = useState<HTMLElement>()
   return (
@@ -111,9 +139,18 @@ export function MailMenu({
           }
         }}
       >
-        <Ellipsis />
+        <Icon />
       </IconButton>
-      {target && <Menu items={items} target={target} label={label} close={() => setTarget(undefined)} />}
+      {target && (
+        <Menu
+          items={items}
+          caption={caption}
+          note={note}
+          target={target}
+          label={label}
+          close={() => setTarget(undefined)}
+        />
+      )}
     </>
   )
 }

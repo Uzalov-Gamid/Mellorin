@@ -12,7 +12,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{Arc, Mutex, MutexGuard, TryLockError},
 };
-use tauri::State;
+use tauri::{Manager, State};
 use tempfile::NamedTempFile;
 use zeroize::Zeroizing;
 
@@ -162,7 +162,8 @@ impl Account {
             .create(true)
             .truncate(false)
             .open(dir.join("owner.lock"))?;
-        lock.try_lock().map_err(|_| io::Error::other(BUSY))?;
+        lock.try_lock()
+            .map_err(|_| io::Error::new(io::ErrorKind::WouldBlock, BUSY))?;
         let path = dir.join("profile.json");
         let profile = match fs::symlink_metadata(&path) {
             Ok(meta) if meta.is_file() && meta.len() <= 4096 => {
@@ -282,9 +283,61 @@ pub(crate) fn allowed(account: &Account) -> bool {
         .is_ok_and(|p| matches!(*p, Profile::Legacy | Profile::Owner { active: true, .. }))
 }
 
+// Opening a profile can fail while a volume is unavailable or another
+// process is holding the lock. Keep the shell alive so "Try again" can
+// retry the same profile. Do not publish the owner until SQLite is ready.
+#[derive(Default)]
+pub(crate) struct Startup(Mutex<()>);
+
+fn open_workspace(folder: &Path) -> Result<(Account, crate::CalendarDb), &'static str> {
+    fs::create_dir_all(folder).map_err(|_| STORAGE)?;
+    let db = folder.join("calendar.sqlite3");
+    let account = Account::open(folder, &db).map_err(|err| {
+        if err.kind() == io::ErrorKind::WouldBlock {
+            BUSY
+        } else {
+            STORAGE
+        }
+    })?;
+    let signup = matches!(*account.profile()?, Profile::Signup);
+    let mut flags = OpenFlags::SQLITE_OPEN_READ_WRITE;
+    // Never "recover" an existing owner into a blank calendar if the
+    // database was moved or temporarily cannot be read.
+    if !signup {
+        if !existing_calendar(&db).map_err(|_| STORAGE)? {
+            return Err(STORAGE);
+        }
+    } else {
+        flags |= OpenFlags::SQLITE_OPEN_CREATE;
+    }
+    let conn = Connection::open_with_flags(db, flags).map_err(|_| STORAGE)?;
+    crate::init(&conn).map_err(|_| STORAGE)?;
+    Ok((account, crate::CalendarDb(Mutex::new(conn))))
+}
+
+pub(crate) fn profile_folder(app: &tauri::AppHandle) -> Result<PathBuf, &'static str> {
+    let folder = app.path().app_local_data_dir().map_err(|_| STORAGE)?;
+    #[cfg(debug_assertions)]
+    let folder = folder.join("development");
+    Ok(folder)
+}
+
 #[tauri::command]
-pub(crate) fn account_status(account: State<'_, Account>) -> Response {
-    Ok(account.profile()?.status())
+pub(crate) async fn account_status(app: tauri::AppHandle) -> Response {
+    tauri::async_runtime::spawn_blocking(move || {
+        let startup = app.state::<Startup>();
+        let _init = startup.0.lock().map_err(|_| STORAGE)?;
+        if let Some(account) = app.try_state::<Account>() {
+            return Ok(account.profile()?.status());
+        }
+        let (account, db) = open_workspace(&profile_folder(&app)?)?;
+        let status = account.profile()?.status();
+        app.manage(db);
+        app.manage(account);
+        Ok(status)
+    })
+    .await
+    .map_err(|_| STORAGE)?
 }
 
 async fn authenticate(
@@ -463,6 +516,36 @@ mod tests {
         assert!(Account::open(home.path(), &db).is_err());
         fs::rename(&path, home.path().join("damaged")).unwrap();
         assert!(Account::open(home.path(), &db).is_err());
+    }
+
+    #[test]
+    fn unavailable_calendar_retries_without_creating_a_blank_replacement() {
+        let home = tempdir().unwrap();
+        let db = home.path().join("calendar.sqlite3");
+        let open = || open_workspace(home.path());
+        let (account, calendar) = open().unwrap();
+        assert_eq!(open().err(), Some(BUSY));
+        account.authenticate(true, EMAIL, PASSWORD).unwrap();
+        let revision = 27;
+        calendar
+            .0
+            .lock()
+            .unwrap()
+            .execute("UPDATE meta SET revision = ?1", [revision])
+            .unwrap();
+        drop((account, calendar));
+
+        let unavailable = home.path().join("held");
+        fs::rename(&db, &unavailable).unwrap();
+        assert_eq!(open().err(), Some(STORAGE));
+        assert!(!db.exists());
+        fs::rename(&unavailable, &db).unwrap();
+        let (owner, calendar) = open().unwrap();
+        assert_eq!(status(&owner).phase, "active");
+        assert_eq!(
+            crate::revision(&calendar.0.lock().unwrap()).unwrap(),
+            revision
+        );
     }
 
     #[test]

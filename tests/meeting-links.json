@@ -1,5 +1,7 @@
 {
   "accepted": {
+    "https://edu.livedigital.space/room/FakeDemo12": "LiveDigital",
+    "https://edu.livedigital.space/room/Fake_d3-01/": "LiveDigital",
     "https://meet.google.com/abc-defg-hij": "Google Meet",
     "https://MEET.GOOGLE.COM/abc-defg-hij/?authuser=1&hs=122": "Google Meet",
     "https://zoom.us/j/1234567890": "Zoom",
@@ -33,6 +35,9 @@
     "https://meet.jit.si/studio-workshop-12345678": "Jitsi Meet"
   },
   "rejected": [
+    "https://edu.livedigital.space.example.org/room/FakeDemo12",
+    "https://edu.livedigital.space/room/FakeDemo12?next=abc",
+    "https://edu.livedigital.space/room/short",
     "",
     "http://meet.google.com/abc-defg-hij",
     "file:///tmp/meet.google.com/abc-defg-hij",

@@ -35,5 +35,7 @@ export function calendarFill(color: string) {
 export function eventColors(list?: List, override?: string) {
   const edge = listColor(list)
   const tint = override || edge
-  return { '--list-edge': edge, '--tone': tint, '--card-fill': calendarFill(tint) } as CSSProperties
+  return { '--list-edge': edge, '--tone': tint, '--card-fill': calendarFill(tint) } as CSSProperties & {
+    '--card-fill': string
+  }
 }

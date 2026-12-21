@@ -12,11 +12,12 @@ const second = 'home@example.net'
 const reply = 'Please reserve fifteen minutes on Thursday.'
 const paths: string[] = []
 
-test.beforeEach(async ({ page }) => {
+test.beforeEach(async ({ page, baseURL }) => {
+  const appOrigin = new URL(baseURL!).origin
   paths.length = 0
   await page.route('**/*', (route) => {
     const url = new URL(route.request().url())
-    if (url.origin === 'http://127.0.0.1:1433') return route.continue()
+    if (url.origin === appOrigin) return route.continue()
     paths.push(url.protocol)
     return route.abort()
   })
@@ -213,7 +214,7 @@ test('mail-only preferences, access refusal and disconnect confirmation', async 
   await expect(button(page, 'Account options · ' + account)).toBeVisible()
 })
 
-test('imports .eml as inert text, keeps a local draft through restart and never sends from a file', async ({
+test('imports .eml in isolation, keeps a local draft through restart and never sends from a file', async ({
   page,
 }) => {
   await open(page, false)
@@ -239,8 +240,17 @@ test('imports .eml as inert text, keeps a local draft through restart and never 
   await input.setInputFiles([file, file])
   await expect(threads(page)).toHaveCount(1)
   await threads(page).first().click()
+  const reader = page.frameLocator('.mail-frame iframe')
+  await expect(reader.locator('body')).toContainText('Review my summary')
+  await expect(reader.locator('script, [src], [onload], a[href], iframe')).toHaveCount(0)
+  await expect(workspace(page).locator('.mail-content iframe')).toHaveAttribute(
+    'sandbox',
+    'allow-same-origin',
+  )
+  await button(page, 'Plain text').click()
   await expect(page.locator('.mail-body')).toContainText('Review my summary')
-  await expect(workspace(page).locator('.mail-body :is(img,iframe,script,a)')).toHaveCount(0)
+  await expect(page.locator('.mail-body')).not.toContainText('document.body')
+  await button(page, 'Original layout').click()
   await button(page, 'Reply').click()
   await expect(page.locator('.mail-composer')).toContainText('request@example.org')
   await field(page, 'Reply text').fill(reply)

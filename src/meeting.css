@@ -20,18 +20,6 @@
   margin-inline-end: -3px;
 }
 
-/* Keep the selected list fill. A fine perimeter, circular service mark and
-   separate Join target distinguish a call even without colour. */
-:is(.grid-wrap, .month) :is(.event, .all-item)[data-meeting] {
-  --card: var(--card-fill);
-  --card-hover: color-mix(in srgb, var(--card-fill) 90%, white);
-  --card-border: color-mix(in srgb, var(--tone) 56%, #20212b);
-  box-shadow: inset 0 0 0 1.5px var(--card-border);
-  border-radius: 6px;
-}
-:is(.grid-wrap, .month) :is(.event, .all-item)[data-meeting]::before {
-  content: none;
-}
 :is(.grid-wrap, .month) .all-item[data-meeting] {
   padding-left: 4px;
 }
@@ -69,12 +57,8 @@
   width: 16px;
   height: 16px;
 }
-.event[data-meeting][data-kind='task'] .event-body {
+.event[data-meeting]:has(> .tick) .event-body {
   padding-right: 26px;
-}
-.event[data-meeting] > .tick {
-  left: auto;
-  right: 2px;
 }
 .event[data-meeting]:not([data-nesting='host']) .event-time {
   width: calc(100% + 17px);
@@ -288,13 +272,6 @@
     padding-right: calc(var(--join-reserve) + 10px);
   }
 }
-@container meeting (min-width: 61px) {
-  .day-cell .event[data-meeting][data-kind='task']:not([data-nesting='host']) > .handle.upper,
-  .day-cell .event.brief[data-meeting][data-kind='task']:not([data-nesting='host']) > .handle.lower {
-    left: 0;
-    right: 27px;
-  }
-}
 @container meeting (min-width: 172px) and (height < 37px) {
   .day-cell
     .event.brief[data-inline-join][data-meeting]:not([data-nesting='host'])
@@ -310,8 +287,5 @@
     left: 3px;
     width: 14px;
     height: 14px;
-  }
-  .event[data-meeting][data-kind='task'] .event-title {
-    visibility: hidden;
   }
 }

@@ -34,14 +34,13 @@ describe('brief entries within a longer interval', () => {
     expect(host.width).toBe(0.5)
     expect(host.nesting?.type).toBe('host')
     expect(brief.nesting).toEqual({ type: 'inset', parent: 'Lecture' })
-    expect(brief.left).toBeGreaterThan(host.left)
-    expect(brief.left + brief.width).toBeLessThan(host.left + host.width)
+    expect(brief).toMatchObject({ left: host.left, width: host.width })
   })
-  it('keeps partially overlapping, long, other-layer and other-frame entries separate', () => {
+  it('keeps crossing, equal, other-layer and other-frame entries separate', () => {
     const host = event('Main', 540, 90)
     for (const child of [
       event('Cross', 625, 10),
-      event('Long', 550, 31),
+      event('Equal', 540, 90),
       event('Other layer', 550, 20, 2),
     ]) {
       const { cards } = schedulePositions([host, child], [], 16)
@@ -56,19 +55,56 @@ describe('brief entries within a longer interval', () => {
     expect(same.cards[0].width).toBe(1)
     expect(same.cards[1].nesting?.type).toBe('inset')
   })
-  it('requires at least an hour and three times the short duration', () => {
+  it('fits a contained meeting even at a shared end and keeps neighbouring classes separate', () => {
+    const work = event('Work', 885, 120)
+    const meeting = event('Review', 960, 45)
+    meeting.occ.list = 'study'
+    meeting.occ.meetingUrl = 'https://calls.example.org/room/design'
+    for (const zoom of [36, 64, 96, 152]) {
+      const scale = zoom / 60
+      for (const items of [
+        [work, meeting],
+        [meeting, work],
+      ]) {
+        const [host, child] = schedulePositions(items, [], 26 / scale).cards
+        expect(host.width).toBe(1)
+        expect(child.nesting).toEqual({ type: 'inset', parent: work.occ.key })
+        expect(child.insetRect!.top + child.insetRect!.height).toBeLessThan(1005 * scale - 1)
+      }
+    }
+    const college = event('College', 915, 210)
+    const first = event('First', 960, 60)
+    const second = event('Second', 1035, 60)
+    const [main, a, b] = schedulePositions([first, second, college], [], 26).cards
+    expect(main.width).toBe(1)
+    expect(a.nesting).toEqual({ type: 'inset', parent: 'College' })
+    expect(b.nesting).toEqual(a.nesting)
+    expect(a.left).toEqual(b.left)
+    expect(a.width).toEqual(b.width)
+  })
+  it('only nests strictly contained intervals with room for a host, including a common start', () => {
     for (const [duration, short, expected] of [
-      [59, 10, false],
-      [60, 20, true],
-      [60, 21, false],
-      [89, 30, false],
-      [90, 30, true],
+      [15, 5, false],
+      [45, 10, true],
+      [60, 30, true],
+      [90, 45, true],
+      [90, 90, false],
     ] as const) {
-      const { cards } = schedulePositions([event('Main', 500, duration), event('Brief', 500, short)], [])
+      const { cards } = schedulePositions(
+        [event('Main', 500, duration), event('Brief', 500, short)],
+        [],
+        26,
+      )
       expect(!!cards[1].nesting).toBe(expected)
     }
   })
-  it('keeps adjacent tiny entries separate and protects the next task from an extended hit area', () => {
+  it('does not infer containment when an interval crosses the end of day', () => {
+    const main = event('Evening', 1320, 120)
+    const late = event('Late', 1410, 60)
+    late.end = 1440
+    expect(schedulePositions([main, late], [], 26).cards.every((c) => !c.nesting)).toBe(true)
+  })
+  it('keeps adjacent tiny insets in the same lane and the following task full width', () => {
     const host = event('Main', 540, 180)
     const { cards } = schedulePositions(
       [host, event('One', 708, 3), event('Two', 711, 9), event('Next', 720, 5)],
@@ -76,47 +112,86 @@ describe('brief entries within a longer interval', () => {
       16,
     )
     const [main, a, b, next] = cards
-    expect(a.left + a.width).toBeLessThanOrEqual(b.left)
-    expect(b.left + b.width).toBeLessThan(next.left)
-    expect(main.width).toBe(0.5)
+    expect(a).toMatchObject({ left: b.left, width: b.width })
+    expect(next).toMatchObject({ left: 0, width: 1 })
+    expect(main.width).toBe(1)
     expect(nestingStyle(main.nesting, 1, 0)).toMatchObject({
       '--caption-top': '0px',
-      '--caption-width': '100%',
+      '--resize-start': '27px',
     })
   })
-  it('protects only edges occupied by a rendered inset, independently of caption placement', () => {
-    const host = event('Main', 840, 360)
-    const style = (...insets: Segment[]) => {
-      const { cards } = schedulePositions([host, ...insets], [], 26)
-      return nestingStyle(cards.find((card) => card.item === host)!.nesting, 1, 0)
+  it('gives both cards the same lane even with just eight minutes before a call', () => {
+    const host = event('Work', 1005, 60)
+    const call = event('Meeting', 1013, 45)
+    const prior = event('Prior', 945, 60)
+    const next = event('Next', 1065, 30)
+    for (const zoom of [36, 44, 60, 64, 96, 120, 144, 152]) {
+      const scale = zoom / 60
+      const [, main, child] = schedulePositions([host, prior, call, next], [], 26 / scale).cards
+      expect(child).toMatchObject({ left: 0, width: 1, nesting: { type: 'inset', parent: 'Work' } })
+      const outer = main.insetRect!
+      const inner = child.insetRect!
+      expect(outer.top).toBeGreaterThanOrEqual(host.start * scale)
+      const style = nestingStyle(main.nesting, scale, 0)
+      const caption = parseFloat(style['--caption-height']!)
+      expect(caption).toBeGreaterThanOrEqual(16)
+      expect(inner.top).toBeGreaterThanOrEqual(outer.top + caption)
+      expect(inner.top + inner.height).toBeLessThanOrEqual(outer.top + outer.height - 3 + 1e-6)
+      expect(inner.height).toBeGreaterThan(0)
     }
-    const middle = event('Break', 1065, 15)
-    expect(style(middle)).toMatchObject({ '--reserve-start': '0%', '--reserve-end': '0%' })
-    expect(style(event('Brief', 855, 5))).toMatchObject({
-      '--reserve-start': '0%',
-      '--reserve-end': '0%',
-    })
-    expect(style(event('First', 840, 5))).toMatchObject({
-      '--reserve-start': '85%',
-      '--reserve-end': '0%',
-    })
-    expect(style(middle, event('Tiny', 1170, 1))).toMatchObject({ '--reserve-end': '85%' })
-    expect(style(middle, event('Earlier', 1164, 30), event('Later', 1165, 2))).toMatchObject({
-      '--reserve-end': '85%',
-    })
   })
-  it('moves an early caption below an inset and reserves a side strip when all minutes are full', () => {
+  it('keeps resize edges exposed and moves a tiny end task up into spare space', () => {
+    const main = event('Work', 540, 90)
+    for (const entry of [event('First', 540, 5), event('Last', 625, 5)]) {
+      const [host, child] = schedulePositions([main, entry], [], 26).cards
+      const a = host.insetRect!,
+        b = child.insetRect!
+      expect(b.top).toBeGreaterThanOrEqual(a.top + 6)
+      expect(b.top + b.height).toBeLessThanOrEqual(a.top + a.height - 6)
+      expect(b.height).toBeGreaterThanOrEqual(16)
+    }
+  })
+  it('uses a horizontal heading even if successive tasks fill the entire interval', () => {
     const main = event('Main', 540, 60)
-    const a = event('One', 540, 20),
-      b = event('Two', 560, 20),
-      c = event('Three', 580, 20)
-    const early = schedulePositions([main, a], [], 16).cards
-    expect(nestingStyle(early[0].nesting, 1, 0)).toMatchObject({
-      '--caption-top': '20px',
-      '--caption-height': '38px',
-    })
-    const packed = schedulePositions([main, a, b, c], [], 16).cards
-    expect(nestingStyle(packed[0].nesting, 1, 0)).toMatchObject({ '--caption-width': '50%' })
-    for (const entry of packed.slice(1)) expect(entry.left).toBeGreaterThan(0.5)
+    const children = [540, 560, 580].map((t) => event(String(t), t, 20))
+    const [host, ...packed] = schedulePositions([main, ...children], [], 16).cards
+    const caption = nestingStyle(host.nesting, 26 / 16, 0)
+    let bottom = host.insetRect!.top + parseFloat(caption['--caption-height']!)
+    for (const child of packed) {
+      expect(child).toMatchObject({ left: 0, width: 1 })
+      const { top, height } = child.insetRect!
+      expect(top).toBeGreaterThanOrEqual(bottom - 1e-6)
+      expect(height).toBeGreaterThanOrEqual(15)
+      bottom = top + height
+    }
+    expect(bottom).toBeLessThanOrEqual(host.insetRect!.top + host.insetRect!.height)
   })
+  it('splits the inner lane only between genuinely concurrent siblings', () => {
+    const [main, a, b, c] = schedulePositions(
+      [event('Main', 540, 180), event('One', 555, 45), event('Two', 580, 40), event('Three', 620, 30)],
+      [],
+      26,
+    ).cards
+    expect(main.width).toBe(1)
+    expect(a.width).toBe(0.5)
+    expect(b.left).toBe(0.5)
+    expect(c.width).toBe(1)
+  })
+})
+
+it('packs consecutive five-minute tasks inside their host at its lower edge', () => {
+  const host = event('Class', 540, 60)
+  for (const zoom of [36, 44, 64, 96, 152]) {
+    const scale = zoom / 60
+    const a = event('Check', 590, 5)
+    const b = event('Break', 595, 5)
+    const { cards } = schedulePositions([host, a, b], [], 26 / scale)
+    const first = cards.find((c) => c.item === a)!.insetRect!
+    const second = cards.find((c) => c.item === b)!.insetRect!
+    expect(first.height).toBeGreaterThanOrEqual(15)
+    expect(second.height).toBeGreaterThanOrEqual(15)
+    expect(first.top).toBeGreaterThanOrEqual(540 * scale)
+    expect(first.top + first.height).toBeLessThanOrEqual(second.top)
+    expect(second.top + second.height).toBeLessThanOrEqual(600 * scale)
+  }
 })

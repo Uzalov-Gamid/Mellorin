@@ -5,8 +5,7 @@ import { TIME_BLOCKS_ENABLED } from './features'
 import { useState, useRef, useMemo, useLayoutEffect, type RefObject, type FormEvent } from 'react'
 import {
   CalendarDays,
-  Square,
-  CheckSquare2,
+  CircleCheck,
   ListTodo,
   ChevronDown,
   ChevronLeft,
@@ -31,6 +30,7 @@ import {
   type Layer,
   type Fields,
   type Edit,
+  type Patch,
   type Scope,
   type Mark,
   MARKS,
@@ -50,6 +50,7 @@ import {
 import { type Zone } from './layout'
 import { completion, closed, representative } from './lists'
 import { useText, IconButton, Sheet, MarkSample, TaskTime } from './ui'
+import { WorkSessions } from './WorkSessions'
 import { EditorActions } from './editorActions'
 import { EditorSchedule } from './editorSchedule'
 import { ColorPicker } from './ColorPicker'
@@ -273,6 +274,7 @@ function TaskForm({
   const [schedule, setSchedule] = useState(false)
   const [more, setMore] = useState(state.expanded ?? !!(fields.checks.length && fields.tags.length))
   const [repeat, setRepeat] = useState(draft?.rule ?? task.rule)
+  const [showSessions, setShowSessions] = useState(false)
   const [isRemoving, setRemoving] = useState(nested?.action === 'remove')
   const [templates, setTemplates] = useState(false)
   const [step, setStep] = useState(draft?.step || '')
@@ -525,13 +527,14 @@ function TaskForm({
     }
     return true
   }
-  function submit(e?: FormEvent, status?: 'done' | 'open' | 'abandoned') {
+  function submit(e?: FormEvent, status?: 'done' | 'open' | 'abandoned', work?: Patch) {
     e?.preventDefault()
-    const value = result()
+    const value = { ...result(), ...work }
     if (!valid(value)) return
     const related = subtasks.append()
     if (instance) {
       const diff = difference(instance, value)
+      if (work?.workHistory) diff.workHistory = work.workHistory
       if (rule !== task.rule) diff.rule = rule
       if (status) Object.assign(diff, completion({ ...instance, ...value }, status))
       if (!Object.keys(diff).length && !related) {
@@ -652,7 +655,7 @@ function TaskForm({
                   if (form.current?.reportValidity()) submit(undefined, closed(fields) ? 'open' : 'done')
                 }}
               >
-                {closed(fields) ? <CheckSquare2 /> : <Square />}
+                {closed(fields) ? <CircleCheck /> : <Circle />}
               </IconButton>
             )
           }
@@ -1000,6 +1003,13 @@ function TaskForm({
             invalid={room.invalid}
             stale={stale}
             templates={() => setTemplates(true)}
+            sessions={
+              actions && !instance.recurring && !rule && !task.source && !nested && !closed(fields)
+                ? () => {
+                    if (form.current?.reportValidity() && valid(result())) setShowSessions(true)
+                  }
+                : undefined
+            }
             duplicate={instance ? () => leave(() => clone(duplicateTask(result()))) : undefined}
             remove={instance ? () => setRemoving(true) : undefined}
           />
@@ -1016,6 +1026,18 @@ function TaskForm({
           </button>
         </footer>
       </form>
+      {showSessions && (
+        <WorkSessions
+          task={{ ...task, ...result() }}
+          sessions={data.sessions}
+          stale={stale}
+          close={() => setShowSessions(false)}
+          save={(work, done) => {
+            setShowSessions(false)
+            submit(undefined, done ? 'done' : undefined, work)
+          }}
+        />
+      )}
       {scope && (
         <ScopeEditor
           edit={scope.edit}

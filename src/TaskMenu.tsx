@@ -5,6 +5,7 @@ import {
   CalendarX2,
   CalendarSearch,
   Check,
+  CircleCheck,
   ChevronRight,
   Copy,
   CopyPlus,
@@ -315,7 +316,7 @@ export function TaskMenu({
           <hr />
           {item.kind === 'task' && (
             <button role="menuitem" onClick={() => go(() => a.complete(item))}>
-              <Check />
+              <CircleCheck />
               {closed(item) ? t('Reopen', 'Вернуть') : t('Complete', 'Завершить')}
             </button>
           )}

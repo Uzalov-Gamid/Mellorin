@@ -1,3 +1,5 @@
+import { workedCalendar } from './workLog'
+import { cardsFor, cardScope, cardPaint } from './cardAppearance'
 import { createPortal } from 'react-dom'
 import { createEdges } from './periodMotion'
 import { choiceOpen } from './AppSelect'
@@ -42,6 +44,7 @@ import {
   type Zone,
   forLayer,
   schedulePositions,
+  timedCardRects,
   cardHitSize,
   cardPitch,
   nestingStyle,
@@ -51,6 +54,7 @@ import {
   backdropBands,
 } from './layout'
 import './nesting.css'
+import './compactCards.css'
 import { fitDayWidths } from './dayWidths'
 import { restorePosition } from './viewState'
 import { asDuration } from './deskShared'
@@ -152,6 +156,10 @@ export default function Grid(props: Props) {
   const scale = zoom / 60
   const { trackDays, trackItems } = props
   const byDay = useMemo(() => splitDays(trackItems, trackDays), [trackItems, trackDays])
+  const worked = useMemo(
+    () => workedCalendar(data, trackDays),
+    [data.tasks, data.sessions, data.lists, data.settings[0].showDone, trackDays],
+  )
   const meetings = useMemo(() => {
     const result = new Map<string, NonNullable<ReturnType<typeof meetingFor>>>()
     for (const occ of trackItems) {
@@ -179,9 +187,19 @@ export default function Grid(props: Props) {
     () =>
       new Map(
         trackDays.map((date) => {
-          const { front, back } = forLayer(byDay.get(date)!.timed, layer, (v) => v.occ.layer)
+          const timed = byDay.get(date)!.timed
+          const history = worked.byDay.get(date)!.timed
+          const { front, back } = forLayer(
+            history.length ? [...timed, ...history] : timed,
+            layer,
+            (v) => v.occ.layer,
+          )
           const blocks = forLayer(zones.get(date)!, layer, (v) => v.layer)
-          const { groups, cards } = schedulePositions(front, blocks.front, cardPitch / scale)
+          // A planner preview shares the painted timeline with real bookings.
+          // Keep the proposed times untouched for dragging and scheduling.
+          const proposed = props.suggestions?.filter((v) => v.date === date)
+          const rects = timedCardRects(proposed?.length ? [...front, ...proposed] : front, scale)
+          const { groups, cards } = schedulePositions(front, blocks.front, cardPitch / scale, rects)
           const bands = backdropBands(blocks.front, front, cardPitch / scale)
           const compactHeads = new Set<string>()
           let minWidth = 0
@@ -208,22 +226,52 @@ export default function Grid(props: Props) {
             group
               ? (inherited.get(group.id) || 0) + 5 + (compactHeads.has(group.id) ? cardHitSize : 0)
               : 2
-          for (const { group, width } of cards) {
-            if (group || width < 0.92) {
-              const needed = cardIndent(group) + (group ? 5 : 3) + 66
+          for (const { group, width, nesting } of cards) {
+            if (group || width < 0.92 || nesting?.type === 'inset') {
+              // Inset cards lose a four-pixel gutter on both sides.
+              const needed =
+                cardIndent(group) + (group ? 5 : 3) + 66 + (nesting?.type === 'inset' ? 8 : 0)
               minWidth = Math.max(minWidth, Math.min(64000, Math.ceil(needed / width)))
             }
           }
           return [
             date,
-            { front, back, blocks, groups, cards, bands, compactHeads, minWidth, inherited, cardIndent },
+            {
+              front,
+              back,
+              blocks,
+              groups,
+              cards,
+              rects,
+              bands,
+              compactHeads,
+              minWidth,
+              inherited,
+              cardIndent,
+            },
           ]
         }),
       ),
-    [byDay, zones, layer, scale, trackDays],
+    [byDay, worked, zones, layer, scale, trackDays, props.suggestions],
   )
   const lists = useMemo(() => new Map(data.lists.map((l) => [l.id, l])), [data.lists])
-  const colors = (o: { list: string; color?: string }) => eventColors(lists.get(o.list), o.color)
+  const appearance = cardsFor(prefs, mode === 'month' ? 'month' : 'calendar')
+  const scope = cardScope(appearance)
+  const colors = (o: { list: string; color?: string }) => {
+    const paint = eventColors(lists.get(o.list), o.color)
+    return { ...paint, ...cardPaint(appearance, paint['--card-fill']) }
+  }
+  function cardTime(start: number, duration: number, short = false) {
+    if (appearance.time === 'hidden') return null
+    if (appearance.time === 'duration') return duration ? asDuration(duration, ru) : null
+    if (short || appearance.time === 'start' || !duration) return gridTime(start)
+    return (
+      <>
+        {gridTime(start)}
+        <span> → {gridTime(start + duration)}</span>
+      </>
+    )
+  }
   const mark = (key: string) => lists.get(key)?.mark || 'solid'
   const isMonth = mode === 'month'
   const [monthSlots, setMonthSlots] = useState(2)
@@ -624,6 +672,7 @@ export default function Grid(props: Props) {
           (movingKeys.has(occ.key) ? ' moving' : '')
         }
         data-key={occ.key}
+        data-card-pattern={occ.done ? appearance.completed : appearance.planned}
         data-meeting={provider}
         aria-description={provider}
         aria-pressed={props.selection.has(occ.key)}
@@ -654,7 +703,9 @@ export default function Grid(props: Props) {
       >
         {provider && <MeetingIcon provider={provider} />}
         {occ.kind === 'task' && <span className={'marker' + (occ.done ? ' filled' : '')} />}
-        {occ.start !== null && mode === 'month' && <small>{time(occ.start)}</small>}
+        {occ.start !== null && mode === 'month' && appearance.time !== 'hidden' && (
+          <small>{cardTime(occ.start, occ.duration)}</small>
+        )}
         <span>{meeting?.title ?? occ.title}</span>
       </button>
     )
@@ -721,7 +772,7 @@ export default function Grid(props: Props) {
   }
   if (isMonth)
     return (
-      <div className="month" ref={wrap}>
+      <div className="month" ref={wrap} {...scope}>
         {days.slice(0, 7).map((d) => (
           <div key={d} className="month-head">
             {format(d, { weekday: 'short' })}
@@ -805,7 +856,8 @@ export default function Grid(props: Props) {
       data-step={step}
       className={'grid-wrap' + (props.editMode ? ' selecting' : '')}
       data-hour-format={prefs.hourFormat}
-      style={sizes}
+      {...scope}
+      style={{ ...scope.style, ...sizes }}
       onDragLeave={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget as Node)) setDrop(null)
       }}
@@ -923,8 +975,18 @@ export default function Grid(props: Props) {
           </div>
           {strip(2, (date, index) => {
             const compression = Math.min(1, widths[index] / Math.max(1, lanes.get(date)!.minWidth))
-            const { front, back, blocks, groups, cards, bands, compactHeads, inherited, cardIndent } =
-              lanes.get(date)!
+            const {
+              front,
+              back,
+              blocks,
+              groups,
+              cards,
+              rects,
+              bands,
+              compactHeads,
+              inherited,
+              cardIndent,
+            } = lanes.get(date)!
             const parts = visibleParts(previews, date)
             const dropTime = (e: React.DragEvent<HTMLDivElement>) =>
               clamp(quarter((e.clientY - e.currentTarget.getBoundingClientRect().top) / scale), 0, 1425)
@@ -1021,7 +1083,8 @@ export default function Grid(props: Props) {
                   />
                 ))}
                 {back.map((s) => {
-                  const frame = { top: s.start * scale, height: (s.end - s.start) * scale }
+                  const height = (s.end - s.start) * scale
+                  const frame = { top: s.start * scale, height }
                   const meeting = meetings.get(s.occ.key)
                   return (
                     <Fragment key={s.occ.key}>
@@ -1031,7 +1094,11 @@ export default function Grid(props: Props) {
                         className="event faded"
                         data-meeting={meeting?.links[0].provider}
                         data-mark={mark(s.occ.list)}
-                        style={{ ...colors(s.occ), ...frame }}
+                        style={{
+                          ...colors(s.occ),
+                          ...frame,
+                          paddingBlock: Math.min(5, Math.max(0, (height - 15) / 2)),
+                        }}
                       >
                         {meeting && <MeetingIcon provider={meeting.links[0].provider} />}
                         {meeting?.title ?? s.occ.title}
@@ -1100,7 +1167,7 @@ export default function Grid(props: Props) {
                     </div>
                   )
                 })}
-                {cards.map(({ item: s, left, width, group, nesting }) => {
+                {cards.map(({ item: s, left, width, group, nesting, insetRect }) => {
                   const o = s.occ
                   const meeting = meetings.get(o.key)
                   const provider = meeting?.links[0].provider
@@ -1111,31 +1178,76 @@ export default function Grid(props: Props) {
                       ? t('Meeting links', 'Ссылки на встречу') + ' · ' + meeting.links.length
                       : meetingName(meeting.links[0], ru))
                   const header = group ? Math.max(0, cardPitch - (s.start - group.start) * scale) : 0
-                  const full = (s.end - s.start) * scale
-                  const inset = group && !compactHeads.has(group.id) ? header : 0
-                  const short = full - inset < 40
+                  const inset =
+                    group && !compactHeads.has(group.id) && nesting?.type !== 'inset' ? header : 0
                   const label =
                     title +
                     ' · ' +
                     time(o.start!) +
                     (o.duration ? '–' + time(o.start! + o.duration) : '')
-                  const indent = cardIndent(group) * compression
+                  const gutter = nesting?.type === 'inset' ? 4 : 0
+                  const indent = cardIndent(group) * compression + gutter
+                  const rect = insetRect ?? rects.get(s)!
+                  const available = rect.height - inset
+                  const short = insetRect ? available < 38 : (s.end - s.start) * scale - inset < 40
+                  const compact = available < cardHitSize
                   const frame = {
-                    top: s.start * scale + inset + 1,
-                    height: Math.max(cardHitSize, full - inset - 2),
+                    top: rect.top + inset,
+                    height: rect.height - inset,
                     left: 'calc(' + left * 100 + '% + ' + indent + 'px)',
-                    width: 'calc(' + width * 100 + '% - ' + (indent + (group ? 5 : 3)) + 'px)',
+                    width: 'calc(' + width * 100 + '% - ' + (indent + gutter + (group ? 5 : 3)) + 'px)',
                   }
+                  // A containing meeting may share its lower half with another
+                  // task. Use only its clear caption area for the Join action.
+                  const host = nesting?.type === 'host' ? nesting : undefined
+                  const headingOnly = host && (host.end - host.start) * scale < 38
+                  const source = worked.source.get(o.key)
+                  if (source)
+                    return (
+                      <div
+                        key={o.key}
+                        data-work-session={source.id}
+                        className={
+                          'event work-session ' +
+                          (short ? 'brief ' : '') +
+                          (compact ? 'compressed ' : '')
+                        }
+                        data-card-pattern={appearance.completed}
+                        data-nesting={nesting?.type}
+                        style={{
+                          ...colors(o),
+                          ...nestingStyle(nesting, scale, inset),
+                          ...(compact && { '--compact-height': frame.height + 'px' }),
+                          ...frame,
+                        }}
+                      >
+                        <button
+                          className="event-body"
+                          disabled={props.editMode}
+                          aria-label={t('Worked', 'Отработано') + ' · ' + label}
+                          onPointerDown={(e) => e.stopPropagation()}
+                          onClick={() => open(source)}
+                        >
+                          <span className="event-title">{title}</span>
+                          {!short && !headingOnly && (
+                            <span className="event-time">
+                              {t('Worked', 'Отработано')} {cardTime(o.start!, o.duration)}
+                            </span>
+                          )}
+                        </button>
+                      </div>
+                    )
                   const join =
                     meeting?.links.length === 1 &&
                     !props.editMode &&
-                    nesting?.type !== 'host' &&
+                    (!host || (host.end - host.start) * scale >= 76) &&
                     frame.height >= 28
                       ? meeting.links[0]
                       : undefined
                   const card = (
                     <div
                       data-key={o.key}
+                      data-card-pattern={o.done ? appearance.completed : appearance.planned}
                       onContextMenu={(e) => {
                         e.preventDefault()
                         props.actions.menu(o, e.clientX, e.clientY)
@@ -1144,20 +1256,24 @@ export default function Grid(props: Props) {
                         'event ' +
                         (props.selection.has(o.key) ? 'picked ' : '') +
                         (short ? 'brief ' : '') +
+                        (compact ? 'compressed ' : '') +
                         (o.done ? 'completed ' : '') +
                         (movingKeys.has(o.key) ? 'moving ' : '') +
-                        (full - inset <= cardPitch ? 'tiny ' : '') +
-                        (full - inset >= 58 ? 'tall ' : '')
+                        (available <= cardHitSize ? 'tiny ' : '') +
+                        (available >= 56 ? 'tall ' : '')
                       }
+                      data-preview={compact || short || headingOnly ? label : undefined}
                       data-mark={mark(o.list)}
                       data-kind={o.kind}
                       data-meeting={provider}
                       data-inline-join={join && frame.height < 61 ? '' : undefined}
                       data-room-lang={meeting ? (ru ? 'ru' : 'en') : undefined}
                       data-nesting={nesting?.type}
+                      data-heading-only={headingOnly || undefined}
                       style={{
                         ...colors(o),
                         ...nestingStyle(nesting, scale, inset),
+                        ...(compact && { '--compact-height': frame.height + 'px' }),
                         ...frame,
                       }}
                     >
@@ -1182,17 +1298,20 @@ export default function Grid(props: Props) {
                         }}
                       >
                         {provider && <MeetingIcon provider={provider} />}
-                        <span className="event-title">
-                          {!meeting && o.kind === 'task' && <i />}
-                          {title}
-                        </span>
-                        {!short && (
-                          <span className="event-time">
-                            {gridTime(o.start!)}
-                            {o.duration > 0 && <span> → {gridTime(o.start! + o.duration)}</span>}
-                            {o.recurring && <Repeat2 size={11} />}
+                        <span className="event-title">{title}</span>
+                        {(compact || headingOnly) && !meeting && appearance.time !== 'hidden' && (
+                          <span className="brief-start" aria-hidden="true">
+                            <span>{cardTime(o.start!, o.duration, true)}</span>
                           </span>
                         )}
+                        {!short &&
+                          !headingOnly &&
+                          (appearance.time !== 'hidden' || o.showRepeatIcon) && (
+                            <span className="event-time">
+                              {cardTime(o.start!, o.duration)}
+                              {o.showRepeatIcon && <Repeat2 size={11} />}
+                            </span>
+                          )}
                         {service && !short && nesting?.type !== 'host' && service !== title && (
                           <span className="meeting-service" aria-hidden="true">
                             {service}
@@ -1200,7 +1319,7 @@ export default function Grid(props: Props) {
                         )}
                       </button>
                       {join && <JoinMeeting link={join} grid />}
-                      {o.kind === 'task' && (
+                      {o.kind === 'task' && appearance.completion !== 'hidden' && frame.height >= 16 && (
                         <button
                           type="button"
                           className={'tick' + (o.done ? ' done' : '')}
@@ -1243,6 +1362,16 @@ export default function Grid(props: Props) {
                   .map((slot) => {
                     const { occ, start, end, duration, key } = slot
                     const title = displayTitle(occ)
+                    const rect = rects.get(slot)!
+                    const compact = rect.height < cardHitSize
+                    const label =
+                      t('Proposed time', 'Предложенное время') +
+                      ' · ' +
+                      title +
+                      ' · ' +
+                      time(start) +
+                      '–' +
+                      time(end)
                     const s: Segment = {
                       date,
                       start,
@@ -1255,27 +1384,22 @@ export default function Grid(props: Props) {
                         key={key}
                         className={
                           'event proposal ' +
-                          (duration * scale < 42 ? 'brief ' : '') +
+                          (rect.height < 40 ? 'brief ' : '') +
+                          (compact ? 'compressed ' : '') +
                           (movingKeys.has(key) ? 'moving' : '')
                         }
+                        data-preview={compact ? label : undefined}
+                        data-card-pattern={appearance.suggested}
                         data-kind="task"
                         style={{
                           ...colors(occ),
-                          top: start * scale + 1,
-                          height: Math.max(cardHitSize, duration * scale - 2),
+                          ...(compact && { '--compact-height': rect.height + 'px' }),
+                          ...rect,
                         }}
                       >
                         <button
                           className="event-body"
-                          aria-label={
-                            t('Proposed time', 'Предложенное время') +
-                            ' · ' +
-                            title +
-                            ' · ' +
-                            time(start) +
-                            '–' +
-                            time(end)
-                          }
+                          aria-label={label}
                           onPointerDown={(e) => {
                             e.stopPropagation()
                             startDrag(e, { s, date })
@@ -1293,11 +1417,8 @@ export default function Grid(props: Props) {
                             )
                           }}
                         >
-                          {duration * scale >= 42 && (
-                            <span className="event-time">
-                              {gridTime(start)}
-                              <span> → {gridTime(end)}</span>
-                            </span>
+                          {rect.height >= 40 && appearance.time !== 'hidden' && (
+                            <span className="event-time">{cardTime(start, duration)}</span>
                           )}
                           <span className="event-title">{title}</span>
                         </button>

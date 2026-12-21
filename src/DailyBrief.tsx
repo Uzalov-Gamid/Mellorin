@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowUpRight,
   Check,
@@ -23,6 +23,7 @@ import { windowDragRegion } from './windowChrome'
 import { AgentChat } from './AgentChat'
 import './dailyBrief.css'
 
+const CalendarRequests = lazy(() => import('./CalendarRequests'))
 export function DailyBrief(props: CommunicationProps) {
   const { data, mail, visit, open } = props
   const { t, ru, time, format } = useText()
@@ -30,6 +31,7 @@ export function DailyBrief(props: CommunicationProps) {
   const day = today(),
     now = nowMins()
   const [updated, refresh] = useState(Date.now)
+  const [request, start] = useState<string>()
   const [more, setMore] = useState(false)
   const [sources, show] = useState(false)
   const control = useRef<HTMLDivElement>(null)
@@ -85,174 +87,199 @@ export function DailyBrief(props: CommunicationProps) {
     visit('mail', { threadId: thread.id, mode }, agent ? thread.id : undefined)
   }
   return (
-    <main className="daily-brief">
-      <header className="brief-head" data-tauri-drag-region={windowDragRegion}>
-        <h1>{t('Daily brief', 'Обзор дня')}</h1>
-        <small>
-          {t('Updated at ', 'Обновлено в ')}
-          {time(changed.getHours() * 60 + changed.getMinutes())}
-        </small>
-        <IconButton
-          label={t('Refresh brief', 'Обновить обзор')}
-          disabled={mail.busy}
-          onClick={async () => {
-            const accounts = mail.accounts.filter((a) => activeIds.includes(a.id) && !a.localOnly)
-            let ok = true
-            for (const a of accounts)
-              if (!(await mail.refresh(a.id))) {
-                ok = false
-                break
-              }
-            if (ok) refresh(Date.now())
-          }}
-        >
-          <RefreshCw />
-        </IconButton>
-        <div ref={control} className="brief-source">
+    <>
+      {request !== undefined && (
+        <CalendarRequests {...props} initial={request} dismiss={() => start(undefined)} />
+      )}
+      <main
+        className="daily-brief"
+        hidden={request !== undefined}
+        style={request !== undefined ? { display: 'none' } : undefined}
+      >
+        <header className="brief-head" data-tauri-drag-region={windowDragRegion}>
+          <h1>{t('Daily brief', 'Обзор дня')}</h1>
+          <small>
+            {t('Updated at ', 'Обновлено в ')}
+            {time(changed.getHours() * 60 + changed.getMinutes())}
+          </small>
           <IconButton
-            label={t('Daily brief sources', 'Источники обзора')}
-            aria-expanded={sources}
-            onClick={() => show(!sources)}
+            label={t('Refresh brief', 'Обновить обзор')}
+            disabled={mail.busy}
+            onClick={async () => {
+              const accounts = mail.accounts.filter((a) => activeIds.includes(a.id) && !a.localOnly)
+              let ok = true
+              for (const a of accounts)
+                if (!(await mail.refresh(a.id))) {
+                  ok = false
+                  break
+                }
+              if (ok) refresh(Date.now())
+            }}
           >
-            <SlidersHorizontal />
+            <RefreshCw />
           </IconButton>
-          {sources && (
-            <div className="brief-choices" role="group" aria-label={t('Mail sources', 'Почтовые ящики')}>
-              <b>{t('Daily brief sources', 'Источники обзора')}</b>
-              {mail.accounts.map((a) => {
-                const enabled = activeIds.includes(a.id)
-                return (
-                  <button
-                    key={a.id}
-                    aria-pressed={enabled}
-                    onClick={() =>
-                      mail.updateSettings({
-                        briefAccountIds: enabled
-                          ? activeIds.filter((id) => id !== a.id)
-                          : [...activeIds, a.id],
-                      })
-                    }
-                  >
-                    <span className="ellipsis">{a.address}</span>
-                    {enabled && <Check />}
-                  </button>
-                )
-              })}
-              <button onClick={() => visit('mail', { mode: 'accounts' })}>
-                <MailPlus />
-                {t('Manage accounts', 'Управление ящиками')}
-              </button>
-            </div>
-          )}
-        </div>
-        <button className="brief-open" onClick={() => visit('mail', { mode: 'inbox' })}>
-          <Mail />
-          {t('Open mail', 'К почте')}
-        </button>
-      </header>
-      <div className="brief-scroll">
-        <article className="brief-inner">
-          <h2>{date}</h2>
-          <p>
-            {desc}{' '}
-            {attention.length > 0 &&
-              t('Messages to review', 'Разобрать писем') + ' · ' + attention.length}
-          </p>
-          {mail.error && <p role="alert">{mail.error}</p>}
-          {meeting && (
-            <div className="brief-meet">
-              {link ? (
-                <MeetingIcon provider={link.provider} />
-              ) : (
-                <i
-                  style={{
-                    background:
-                      meeting.occ.color || listColor(data.lists.find((l) => l.id === meeting.occ.list)),
-                  }}
-                />
-              )}
-              <div>
-                <b className="ellipsis">{meet?.title ?? displayTitle(meeting.occ)}</b>
-                <small>
-                  {time(meeting.start)} – {time(meeting.end)}
-                  {link ? ' · ' + meetingName(link, ru) : ''}
-                </small>
-              </div>
-              <button className="brief-view" onClick={() => open(meeting.occ)}>
-                {t('View task', 'Открыть')}
-              </button>
-              {link && <JoinMeeting link={link} grid />}
-            </div>
-          )}
-          <h3>{t('Needs your attention', 'Требует внимания')}</h3>
-          {attention.slice(0, more ? undefined : 2).map((thread) => {
-            const msg = thread.messages.at(-1)!
-            const when = new Date(msg.date)
-            return (
-              <div key={thread.id} className="brief-letter">
-                <Mail />
-                <div>
-                  <button className="brief-read" onClick={() => go(thread, 'message')}>
-                    <strong className="ellipsis">{thread.subject}</strong>
-                    <ArrowUpRight />
-                  </button>
-                  <small>
-                    {msg.fromName} · {time(when.getHours() * 60 + when.getMinutes())}
-                  </small>
-                  <p>{excerpt(msg.body)}</p>
-                  <div className="brief-ops">
-                    <button className="primary" onClick={() => go(thread, 'reply')}>
-                      <Reply />
-                      {thread.draft
-                        ? t('Open draft', 'Открыть черновик')
-                        : t('Draft reply', 'Черновик ответа')}
+          <div ref={control} className="brief-source">
+            <IconButton
+              label={t('Daily brief sources', 'Источники обзора')}
+              aria-expanded={sources}
+              onClick={() => show(!sources)}
+            >
+              <SlidersHorizontal />
+            </IconButton>
+            {sources && (
+              <div
+                className="brief-choices"
+                role="group"
+                aria-label={t('Mail sources', 'Почтовые ящики')}
+              >
+                <b>{t('Daily brief sources', 'Источники обзора')}</b>
+                {mail.accounts.map((a) => {
+                  const enabled = activeIds.includes(a.id)
+                  return (
+                    <button
+                      key={a.id}
+                      aria-pressed={enabled}
+                      onClick={() =>
+                        mail.updateSettings({
+                          briefAccountIds: enabled
+                            ? activeIds.filter((id) => id !== a.id)
+                            : [...activeIds, a.id],
+                        })
+                      }
+                    >
+                      <span className="ellipsis">{a.address}</span>
+                      {enabled && <Check />}
                     </button>
-                    {mail.settings.chatEnabled && (
-                      <button onClick={() => go(thread, 'message', true)}>
-                        <Sparkles />
-                        {t('Ask agent', 'Спросить агента')}
-                      </button>
-                    )}
-                  </div>
-                </div>
+                  )
+                })}
+                <button onClick={() => visit('mail', { mode: 'accounts' })}>
+                  <MailPlus />
+                  {t('Manage accounts', 'Управление ящиками')}
+                </button>
               </div>
-            )
-          })}
-          {attention.length > 2 && (
-            <button className="brief-link" onClick={() => setMore(!more)}>
-              {more
-                ? t('Show less', 'Свернуть')
-                : t('Show all', 'Показать все') + ' · ' + attention.length}
+            )}
+          </div>
+          {!mail.demo && (
+            <button
+              className="brief-open brief-requests"
+              aria-label={t('Calendar requests', 'Запросы к календарю')}
+              title={t('Calendar requests', 'Запросы к календарю')}
+              onClick={() => start('')}
+            >
+              <Sparkles />
+              <span>{t('Calendar requests', 'Запросы к календарю')}</span>
             </button>
           )}
-          {!attention.length &&
-            (!activeIds.length ? (
-              <button
-                className="brief-link"
-                onClick={() => (mail.accounts.length ? show(true) : visit('mail', { mode: 'inbox' }))}
-              >
-                <MailPlus />
-                {mail.accounts.length
-                  ? t('Choose mail sources', 'Выбрать почту для обзора')
-                  : t('Connect a mailbox', 'Подключить почту')}
-              </button>
-            ) : (
-              <p>
-                {t(
-                  'No pending requests found in the selected inboxes.',
-                  'В выбранных ящиках не найдено новых просьб.',
+          <button className="brief-open" onClick={() => visit('mail', { mode: 'inbox' })}>
+            <Mail />
+            {t('Open mail', 'К почте')}
+          </button>
+        </header>
+        <div className="brief-scroll">
+          <article className="brief-inner">
+            <h2>{date}</h2>
+            <p>
+              {desc}{' '}
+              {attention.length > 0 &&
+                t('Messages to review', 'Разобрать писем') + ' · ' + attention.length}
+            </p>
+            {mail.error && <p role="alert">{mail.error}</p>}
+            {meeting && (
+              <div className="brief-meet">
+                {link ? (
+                  <MeetingIcon provider={link.provider} />
+                ) : (
+                  <i
+                    style={{
+                      background:
+                        meeting.occ.color ||
+                        listColor(data.lists.find((l) => l.id === meeting.occ.list)),
+                    }}
+                  />
                 )}
-              </p>
-            ))}
-          <h3>{t('Later today', 'Планы на сегодня')}</h3>
-          {allDay.map((o) => row(o))}
-          {later.map((s) => row(s.occ, s.start))}
-          {!allDay.length && !later.length && (
-            <p>{t('No other items today.', 'Других дел на сегодня нет.')}</p>
-          )}
-        </article>
-      </div>
-      <AgentChat {...props} />
-    </main>
+                <div>
+                  <b className="ellipsis">{meet?.title ?? displayTitle(meeting.occ)}</b>
+                  <small>
+                    {time(meeting.start)} – {time(meeting.end)}
+                    {link ? ' · ' + meetingName(link, ru) : ''}
+                  </small>
+                </div>
+                <button className="brief-view" onClick={() => open(meeting.occ)}>
+                  {t('View task', 'Открыть')}
+                </button>
+                {link && <JoinMeeting link={link} grid />}
+              </div>
+            )}
+            <h3>{t('Needs your attention', 'Требует внимания')}</h3>
+            {attention.slice(0, more ? undefined : 2).map((thread) => {
+              const msg = thread.messages.at(-1)!
+              const when = new Date(msg.date)
+              return (
+                <div key={thread.id} className="brief-letter">
+                  <Mail />
+                  <div>
+                    <button className="brief-read" onClick={() => go(thread, 'message')}>
+                      <strong className="ellipsis">{thread.subject}</strong>
+                      <ArrowUpRight />
+                    </button>
+                    <small>
+                      {msg.fromName} · {time(when.getHours() * 60 + when.getMinutes())}
+                    </small>
+                    <p>{excerpt(msg.body)}</p>
+                    <div className="brief-ops">
+                      <button className="primary" onClick={() => go(thread, 'reply')}>
+                        <Reply />
+                        {thread.draft
+                          ? t('Open draft', 'Открыть черновик')
+                          : t('Draft reply', 'Черновик ответа')}
+                      </button>
+                      {mail.settings.chatEnabled && (
+                        <button onClick={() => go(thread, 'message', true)}>
+                          <Sparkles />
+                          {t('Ask agent', 'Спросить агента')}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )
+            })}
+            {attention.length > 2 && (
+              <button className="brief-link" onClick={() => setMore(!more)}>
+                {more
+                  ? t('Show less', 'Свернуть')
+                  : t('Show all', 'Показать все') + ' · ' + attention.length}
+              </button>
+            )}
+            {!attention.length &&
+              (!activeIds.length ? (
+                <button
+                  className="brief-link"
+                  onClick={() => (mail.accounts.length ? show(true) : visit('mail', { mode: 'inbox' }))}
+                >
+                  <MailPlus />
+                  {mail.accounts.length
+                    ? t('Choose mail sources', 'Выбрать почту для обзора')
+                    : t('Connect a mailbox', 'Подключить почту')}
+                </button>
+              ) : (
+                <p>
+                  {t(
+                    'No pending requests found in the selected inboxes.',
+                    'В выбранных ящиках не найдено новых просьб.',
+                  )}
+                </p>
+              ))}
+            <h3>{t('Later today', 'Планы на сегодня')}</h3>
+            {allDay.map((o) => row(o))}
+            {later.map((s) => row(s.occ, s.start))}
+            {!allDay.length && !later.length && (
+              <p>{t('No other items today.', 'Других дел на сегодня нет.')}</p>
+            )}
+          </article>
+        </div>
+        <AgentChat {...props} startRequest={start} />
+      </main>
+    </>
   )
 }

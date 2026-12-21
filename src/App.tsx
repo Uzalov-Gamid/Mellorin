@@ -1,7 +1,9 @@
+import { cardsFor, changeCards } from './cardAppearance'
 import { useLocalProfile } from './Profile'
 import { useMail } from './useMail'
 import type { MailFocus, MailThread } from './mail'
 import { latestIncoming } from './mailData'
+import { draftKey, sourceFor } from './mailTaskLinks'
 import { Communication } from './Communication'
 import { restoreTrashed } from './trashModel'
 import { DateField, MonthPicker } from './DateField'
@@ -76,7 +78,16 @@ import {
   clamp,
   id,
 } from './model'
-import { native, load, save, mergeLocalChange, sameRecord, windowView, type Store } from './storage'
+import {
+  native,
+  load,
+  save,
+  saveReviewed,
+  mergeLocalChange,
+  sameRecord,
+  windowView,
+  type Store,
+} from './storage'
 import { type Zone, updateZone } from './layout'
 import { example } from './example'
 import { restorePosition, useViewState } from './viewState'
@@ -97,6 +108,7 @@ import {
 import { Sidebar } from './Panels'
 import { sidebarTools } from './sidebar'
 import { ArrangeTasksIcon } from './ArrangeTasksIcon'
+import { RightPanelDivider } from './RightPanelDivider'
 import { Preferences, type PreferenceSection } from './Preferences'
 import { UiPreferences, PopupOrigin, type PopupPoint } from './ui'
 import { macWindow, windowDragRegion } from './windowChrome'
@@ -227,6 +239,10 @@ export default function App({ initial }: { initial: Store }) {
   const saved = useRef(initial)
   const queue = useRef(Promise.resolve())
   const failed = useRef(false)
+  const shown = useRef(demo || data)
+  useLayoutEffect(() => {
+    shown.current = demo || data
+  }, [demo, data])
   useEffect(() => {
     if (!native) return
     // Let the last SQLite transaction finish before closing the native window.
@@ -313,6 +329,57 @@ export default function App({ initial }: { initial: Store }) {
     document.documentElement.dataset.reduceMotion = String(!!reduceMotion)
     document.documentElement.dataset.dimCompleted = String(dimCompleted !== false)
   }, [lang, reduceMotion, dimCompleted, theme])
+  // Reviewed actions share the ordinary save queue and close barrier. Keep
+  // the old calendar visible until the safety copy and the transaction finish.
+  const strictWrite: ReviewedWrite = async (base, next, protect) => {
+    if (shown.current !== base) throw Error('stale')
+    if (demo) {
+      setDemo(next)
+      return
+    }
+    const reviewedRevision = saved.current.revision
+    setPending((n) => n + 1)
+    const result = queue.current
+      .then(async () => {
+        if (failed.current) throw Error('storage-failed')
+        const prior = saved.current
+        if (shown.current !== base || prior.revision !== reviewedRevision) throw Error('stale')
+        try {
+          const updated = await saveReviewed(prior, base, next, !!position, protect)
+          saved.current = updated
+          setData((active) => (active === base ? (position ? next : updated.data) : active))
+          if (updated.revision !== prior.revision) shareRevision(updated.revision)
+        } catch (reason) {
+          if (String(reason).includes('stale')) {
+            // A different process may have committed without a window event.
+            const latest = await load(base.settings[0].language === 'ru')
+            if (latest.revision > prior.revision) {
+              saved.current = latest
+              setRefresh((n) => n + 1)
+              setData((active) =>
+                active === base
+                  ? {
+                      ...latest.data,
+                      settings: [
+                        {
+                          ...latest.data.settings[0],
+                          ...windowView(base.settings[0], latest.data.lists),
+                        },
+                      ],
+                    }
+                  : active,
+              )
+            }
+          }
+          throw reason
+        }
+      })
+      .finally(() => setPending((n) => n - 1))
+    // The calling dialog owns the error. A rejected review must never poison
+    // the queue or turn subsequent calendar edits into unsaved changes.
+    queue.current = result.catch(() => {})
+    await result
+  }
   function persist(next: Snapshot) {
     if (demo) {
       setDemo(next)
@@ -387,15 +454,17 @@ export default function App({ initial }: { initial: Store }) {
           key={demo ? 'demo' : 'saved'}
           data={demo || data}
           write={persist}
+          strictWrite={strictWrite}
           flushView={flushView}
           demo={!!demo}
           exampleMode={() => {
             if (demo) return setDemo(null)
             const sample = example(today(), lang === 'ru')
             sample.settings[0].theme = theme
-            const { sidebar, listSidebar, sidebarWidth, softCards } = data.settings[0]
+            const { sidebar, listSidebar, sidebarWidth, softCards, cardAppearance } = data.settings[0]
             Object.assign(sample.settings[0], {
               softCards,
+              cardAppearance,
               ...(native ? { sidebar, listSidebar, sidebarWidth } : {}),
             })
             setDemo(sample)
@@ -408,9 +477,15 @@ export default function App({ initial }: { initial: Store }) {
     </Language.Provider>
   )
 }
+type ReviewedWrite = (
+  base: Snapshot,
+  next: Snapshot,
+  protect?: (current: Snapshot) => Promise<void>,
+) => Promise<void>
 function Calendar({
   data,
   write,
+  strictWrite,
   demo,
   exampleMode,
   flushView,
@@ -420,6 +495,7 @@ function Calendar({
 }: {
   data: Snapshot
   write: (s: Snapshot) => void
+  strictWrite: ReviewedWrite
   flushView: React.RefObject<() => void>
   demo: boolean
   exampleMode: () => void
@@ -514,7 +590,7 @@ function Calendar({
   const mail = useMail(demo, area === 'mail')
   const profile = useLocalProfile(demo)
   const mailDrafts = useRef(new Map<string, EditorState>())
-  const pendingMail = useRef(new Map<string, string>())
+  const pendingMail = useRef(new Map<string, { threadId: string; requestId?: string; key: string }>())
   function visit(section: 'mail' | 'brief', focus?: MailFocus, chat?: string) {
     close()
     dismissPanels()
@@ -524,9 +600,10 @@ function Calendar({
     setExtra(section)
   }
   function mailSource(id: string) {
-    const thread = mail.threads.find(
-      (item) => item.taskId === id || pendingMail.current.get(id) === item.id,
-    )
+    const pending = pendingMail.current.get(id)
+    const thread = pending
+      ? mail.threads.find((item) => item.id === pending.threadId)
+      : sourceFor(mail.threads, id)
     if (thread)
       return {
         title: thread.subject,
@@ -544,15 +621,23 @@ function Calendar({
         ),
       )
   }
-  function fromMail(thread: MailThread) {
-    if (thread.taskId && data.tasks.some((task) => task.id === thread.taskId))
-      return openAssociated(thread.taskId)
-    const last = latestIncoming(thread) ?? thread.messages.at(-1)!
-    const existing = mailDrafts.current.get(thread.id)
-    const task = newTask(defaultList.id, null, null, thread.subject.slice(0, 500), prefs.layer || 1)
+  function fromMail(thread: MailThread, requestId?: string, title?: string) {
+    const linked = requestId ? thread.requestTasks?.[requestId] : thread.taskId
+    if (linked) return openAssociated(linked)
+    const last = latestIncoming(thread) ?? thread.messages.at(-1)
+    if (!last || thread.originalThreadId) return
+    const key = draftKey(thread.id, requestId)
+    const existing = mailDrafts.current.get(key)
+    const task = newTask(
+      defaultList.id,
+      null,
+      null,
+      (title?.trim() || thread.subject).slice(0, 500),
+      prefs.layer || 1,
+    )
     task.notes = [last.fromName + ' <' + last.from + '>', last.body].join('\n\n').slice(0, 5000)
     const item = existing ?? { task }
-    pendingMail.current.set(item.task.id, thread.id)
+    pendingMail.current.set(item.task.id, { threadId: thread.id, requestId, key })
     dialog({ type: 'task', item })
   }
   const [carrying, carry] = useState(false)
@@ -581,6 +666,8 @@ function Calendar({
   const [exportMessage, setExportMessage] = useState('')
   const [windowWidth, setWindowWidth] = useState(window.innerWidth)
   const small = windowWidth < 980
+  // Leave the calendar enough room for its toolbar even with the navigation rail.
+  const calendarSpace = windowWidth - (small ? 0 : 64)
   const focusTaskPanel = useRef(false)
   const [sideOpen, setSideOpen] = useState(false)
   const sidebarTrigger = useRef<HTMLButtonElement | null>(null)
@@ -727,12 +814,7 @@ function Calendar({
     if ('defaultDuration' in p) setSuggestions((d) => ({ ...d, defaultMinutes: undefined }))
     write({ ...data, settings: [{ ...prefs, ...p }] })
   }
-  function commit(
-    next: Snapshot,
-    info: string,
-    source?: 'replace' | 'import',
-    listDestination?: string,
-  ) {
+  function commit(next: Snapshot, info: string, source?: 'import', listDestination?: string) {
     if (error) return
     if (sheet && typeof sheet === 'object' && sheet.type === 'bulk') endSelection()
     if (sheet && typeof sheet === 'object' && sheet.type === 'task' && sheet.item.instance) {
@@ -750,10 +832,7 @@ function Calendar({
     }
     const normal = normaliseTree(next)
     const result = source ? normal : recordChanges(data, normal)
-    setHistory((h) => [
-      ...h.slice(-39),
-      { before: data, after: result, restore: source === 'replace', listDestination },
-    ])
+    setHistory((h) => [...h.slice(-39), { before: data, after: result, listDestination }])
     setFuture([])
     write(result)
     if (info) notify(info)
@@ -1044,9 +1123,9 @@ function Calendar({
     if (error || cardConflict(data, related)) return
     const originThread = pendingMail.current.get(task.id)
     if (originThread) {
-      mail.linkTask(originThread, task.id)
+      mail.linkTask(originThread.threadId, task.id, originThread.requestId)
       pendingMail.current.delete(task.id)
-      mailDrafts.current.delete(originThread)
+      mailDrafts.current.delete(originThread.key)
     }
     const source = withCardChanges({ ...data, tasks: [...data.tasks, task] }, related)
     const v = extra ? source : showTarget(task.date, task.list, task.layer, source)
@@ -1391,7 +1470,8 @@ function Calendar({
     ) : null
   const isEmpty = !data.tasks.length && (!TIME_BLOCKS_ENABLED || !data.blocks.length)
   const focusMode = prefs.layer !== 0
-  const softCards = prefs.softCards !== false
+  const currentCards = prefs.mode === 'month' ? 'month' : 'calendar'
+  const softCards = cardsFor(prefs, currentCards).fill === 'muted'
   return (
     <div
       className={'app-shell' + (macWindow ? ' mac-window' : '') + (plan ? ' planning' : '')}
@@ -1514,10 +1594,24 @@ function Calendar({
               data={data}
               visit={visit}
               createTask={fromMail}
+              canSave={!error && !pending}
+              saveRequest={async (base, next) => {
+                if (error || pending || demo || base !== data) throw Error('stale')
+                const result = recordChanges(base, next)
+                await strictWrite(base, result)
+                setHistory((h) => [...h.slice(-39), { before: base, after: result }])
+                setFuture([])
+              }}
+              showDay={(date, layer) => {
+                setAnchor(date)
+                setExtra(undefined)
+                setPrefs({ area: 'calendar', ...(prefs.layer ? { layer } : {}) })
+              }}
               openTask={openAssociated}
               open={open}
               chatId={conversation}
               setChat={setConversation}
+              manageAgents={() => openSettings('agents')}
               narrow={small}
               backToCalendar={() => navigate('calendar')}
               editorOpen={!!sheet && typeof sheet === 'object' && sheet.type === 'task'}
@@ -1798,7 +1892,12 @@ function Calendar({
                   <button
                     tabIndex={0}
                     aria-pressed={softCards}
-                    onClick={() => setPrefs({ softCards: !softCards })}
+                    onClick={() =>
+                      setPrefs({
+                        softCards: !softCards,
+                        ...changeCards(prefs, currentCards, { fill: softCards ? 'solid' : 'muted' }),
+                      })
+                    }
                   >
                     <Palette aria-hidden />
                     {t('Subtle card colors', 'Приглушить цвета карточек')}
@@ -2118,6 +2217,18 @@ function Calendar({
         )}
         {area === 'calendar' && prefs.drawer && (
           <aside id="arrange-tasks" className="drawer" hidden={!!plan}>
+            {windowWidth >= 820 && (
+              <RightPanelDivider
+                host="#arrange-tasks"
+                controls="arrange-tasks"
+                label={t('Arrange tasks width', 'Ширина панели «Разобрать задачи»')}
+                initial={340}
+                minimum={264}
+                maximum={Math.min(640, calendarSpace - 552, Math.floor(calendarSpace * 0.45))}
+                value={prefs.arrangeWidth}
+                save={(arrangeWidth) => setPrefs({ arrangeWidth })}
+              />
+            )}
             <Suspense fallback={null}>
               <Arrange
                 data={data}
@@ -2161,6 +2272,10 @@ function Calendar({
         {sheet === 'trash' && (
           <Trash
             data={data}
+            mail={mail}
+            openMessage={(threadId) => visit('mail', { threadId, mode: 'message' })}
+            reconnect={(reconnectId) => visit('mail', { reconnectId, mode: 'setup' })}
+            openTask={openAssociated}
             close={close}
             restore={(entryId) => {
               const next = restoreTrashed(data, entryId)
@@ -2187,18 +2302,20 @@ function Calendar({
           <Suspense fallback={<div className="toast">…</div>}>
             <Sources
               {...common}
-              save={(v, replacing) => {
-                if (replacing) {
-                  drafts.current.clear()
-                  keepDraft(null)
-                }
-                commit(
-                  v,
-                  replacing
-                    ? t('Backup restored', 'Копия восстановлена')
-                    : t('Imported', 'Данные добавлены'),
-                  replacing ? 'replace' : 'import',
-                )
+              demo={demo}
+              saving={!!pending}
+              save={(v) => {
+                commit(v, t('Imported', 'Данные добавлены'), 'import')
+                close()
+              }}
+              replace={async (v, protect) => {
+                const next = normaliseTree(v)
+                await strictWrite(data, next, protect)
+                drafts.current.clear()
+                keepDraft(null)
+                setHistory((h) => [...h.slice(-39), { before: data, after: next, restore: true }])
+                setFuture([])
+                notify(t('Backup restored', 'Копия восстановлена'))
                 close()
               }}
             />
@@ -2230,11 +2347,11 @@ function Calendar({
               open={open}
               recalled={(key) => drafts.current.get(key)}
               remember={(value, key) => {
-                const threadId = pendingMail.current.get(sheet.item.task.id)
-                if (!key && threadId) {
-                  if (value) mailDrafts.current.set(threadId, value)
+                const mailKey = pendingMail.current.get(sheet.item.task.id)?.key
+                if (!key && mailKey) {
+                  if (value) mailDrafts.current.set(mailKey, value)
                   else {
-                    mailDrafts.current.delete(threadId)
+                    mailDrafts.current.delete(mailKey)
                     pendingMail.current.delete(sheet.item.task.id)
                   }
                 } else if (!key) keepDraft(value)
@@ -2289,7 +2406,8 @@ function Calendar({
                   <button
                     className="primary"
                     onClick={() => {
-                      const { key, original, recurring, source, ...fields } = sheet.edit.occ
+                      const { key, original, recurring, showRepeatIcon, source, ...fields } =
+                        sheet.edit.occ
                       const task = {
                         ...newTask(fields.list),
                         ...fields,

@@ -1,3 +1,4 @@
+import { CardAppearanceSettings } from './CardAppearanceSettings'
 import { AccountContext, ProfileAccess } from './Account'
 import { Avatar, ImagePicker, type LocalProfile } from './Profile'
 import type { MailAccount } from './mail'
@@ -176,6 +177,7 @@ export function Preferences({
   const account = useContext(AccountContext)
   const prefs = data.settings[0]
   const [selected, setSelected] = useState(initialSection)
+  const [showCards, setShowCards] = useState(false)
   const [query, setQuery] = useState('')
   const [durationDraft, setDurationDraft] = useState<string>()
   const [draftHours, setDraftHours] = useState<[string, string] | null>(null)
@@ -203,7 +205,7 @@ export function Preferences({
 
   useLayoutEffect(() => {
     if (panel.current) panel.current.scrollTop = 0
-  }, [selected, text])
+  }, [selected, text, showCards])
 
   function adjust(patch: Partial<Arrangement>) {
     change({ arrange: { ...arrange, ...patch } })
@@ -231,6 +233,7 @@ export function Preferences({
     next()
   }
   function navigate(id: PreferenceSection) {
+    setShowCards(false)
     setSelected(id)
     setQuery('')
   }
@@ -793,6 +796,25 @@ export function Preferences({
                 'Действует, если у задачи нет своего правила отсчёта.',
               ],
               'повторы повторение завершение recurrence',
+            ),
+          ],
+        },
+        {
+          title: ['Appearance', 'Внешний вид'],
+          items: [
+            action(
+              'cards',
+              ['Card appearance', 'Карточки задач'],
+              [
+                'Customize colors, patterns, type and details for each view.',
+                'Цвет, узоры, шрифт и детали для каждого вида.',
+              ],
+              ['Customize', 'Настроить'],
+              () => {
+                navigate('tasks')
+                setShowCards(true)
+                requestAnimationFrame(() => panel.current?.focus())
+              },
             ),
           ],
         },
@@ -1386,7 +1408,19 @@ export function Preferences({
         <div className="pref-body">
           <div className="pref-heading" data-tauri-drag-region={windowDragRegion}>
             <h3 id="pref-heading">
-              {text ? t('Search results', 'Результаты поиска') : t(...current.title)}
+              {text ? (
+                t('Search results', 'Результаты поиска')
+              ) : showCards && selected === 'tasks' ? (
+                <span className="appearance-trail">
+                  <button type="button" onClick={() => navigate('tasks')}>
+                    {t(...current.title)}
+                  </button>
+                  <ChevronRight size={14} aria-hidden />
+                  {t('Card appearance', 'Карточки задач')}
+                </span>
+              ) : (
+                t(...current.title)
+              )}
             </h3>
             <span className="sr" role="status">
               {text
@@ -1415,7 +1449,9 @@ export function Preferences({
                 {id === 'profile' && !text && !demo && account && (
                   <ProfileAccess account={account} ru={ru} disabled={saving} />
                 )}
-                {id === 'agents' ? (
+                {id === 'tasks' && showCards && !text ? (
+                  <CardAppearanceSettings prefs={prefs} change={change} />
+                ) : id === 'agents' ? (
                   !text && (
                     <Suspense fallback={<div role="status">…</div>}>
                       <AgentSettings demo={demo} />

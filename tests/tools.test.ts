@@ -6,6 +6,7 @@ import {
   empty,
   occurrence,
   localOccurrence,
+  inDeviceTime,
   expand,
   today,
   sumDays,
@@ -110,6 +111,28 @@ describe('group editing and postponing', () => {
       timing(row, { from: '2026-03-08', start: 90, end: 210, zone: 'America/New_York' }),
     ).toMatchObject({ duration: 60 })
     expect(() => timing(row, { zone: 'invalid/location' })).toThrow('Unknown time zone')
+  })
+  it('sets the chosen wall time across series from different zones without shifting their history', () => {
+    const rule = 'FREQ=DAILY;COUNT=5'
+    const all: Task = { ...timed('First'), rule, timeZone: 'UTC', skip: { [day]: { done: true } } }
+    const future = { ...timed('Second'), rule, timeZone: 'Pacific/Honolulu' }
+    const one = { ...timed('Third'), rule, timeZone: 'Europe/London' }
+    const s = agenda(all, future, one)
+    const zone = 'Asia/Tokyo'
+    const changed = applyBulk(
+      s,
+      s.tasks.map((t) => localOccurrence(t, next)),
+      { kind: 'schedule', changes: { from: next, start: 600, zone } },
+      { [all.id]: 'all', [future.id]: 'following', [one.id]: 'one' },
+    )
+    const [whole, head, exception, tail] = changed.tasks
+    expect(whole).toMatchObject({ date: day, start: 600, timeZone: zone })
+    expect(localOccurrence(whole, day)).toMatchObject({ ...inDeviceTime(day, 540, 'UTC'), done: true })
+    expect(head).toMatchObject({ date: day, start: 540, timeZone: future.timeZone, until: day })
+    expect(tail).toMatchObject({ date: next, start: 600, timeZone: zone })
+    expect(exception).toMatchObject({ date: day, start: 540, timeZone: one.timeZone })
+    for (const t of [whole, tail, exception])
+      expect(localOccurrence(t, next)).toMatchObject(inDeviceTime(next, 600, zone))
   })
   it('previews the same overnight end the editor saves, including newly scheduled rows', () => {
     const row = occurrence(floating('Night'))
@@ -312,6 +335,82 @@ describe('tags, task trees and status', () => {
       ['second', 'alpha', 'brief'],
     ])
     expect(s.tasks[0].tags).toEqual(['first', 'brief'])
+  })
+  it('updates tags per series and per exception without rewriting closed history', () => {
+    const first: Task = { ...timed('First'), rule: 'FREQ=DAILY', tags: ['first', 'old'] }
+    const second: Task = { ...timed('Second'), rule: 'FREQ=DAILY', tags: ['second', 'old'] }
+    first.skip[day] = { done: true }
+    first.skip[next] = { tags: ['special', 'old'], start: 660, single: true }
+    first.skip['2030-04-17'] = null
+    second.skip[next] = { tags: ['local'] }
+    second.skip['2030-04-17'] = { tags: ['frozen', 'old'], abandoned: true }
+    const s = agenda(first, second)
+    const changed = applyBulk(
+      s,
+      [occurrence(first, day), occurrence(second, next)],
+      { kind: 'tags', add: ['new'], remove: ['old'] },
+      { [first.id]: 'all', [second.id]: 'following' },
+    )
+    const [all, head, tail] = changed.tasks
+    expect(all.tags).toEqual(['first', 'new'])
+    expect(all.skip[next]).toEqual({ tags: ['special', 'new'], start: 660, single: true })
+    expect(occurrence(all, day).tags).toEqual(['first', 'old'])
+    expect(all.skip['2030-04-17']).toBeNull()
+    expect(head.tags).toEqual(['second', 'old'])
+    expect(tail.tags).toEqual(['second', 'new'])
+    expect(occurrence(tail, next).tags).toEqual(['local', 'new'])
+    expect(occurrence(tail, '2030-04-17').tags).toEqual(['frozen', 'old'])
+    expect(first.skip[next]?.tags).toEqual(['special', 'old'])
+    expect(second.skip[next]?.tags).toEqual(['local'])
+  })
+  it.each(['one', 'following'] as const)(
+    'refuses a parent move or recursive deletion that would widen the child scope %s',
+    (scope) => {
+      const parent = timed('Parent')
+      const child = { ...timed('Child'), parent: parent.id, rule: 'FREQ=DAILY' }
+      const sibling = { ...floating('Sibling'), parent: parent.id }
+      const s = agenda(parent, child, sibling)
+      const original = structuredClone(s)
+      const rows = [occurrence(child, next), occurrence(parent)]
+      const move = { kind: 'list' as const, list: 'study' }
+      const remove = { kind: 'remove' as const, children: true }
+      const scopes = { [child.id]: scope }
+      expect(() => applyBulk(s, rows, remove, scopes)).toThrow('Include subtasks')
+      expect(() => applyBulk(s, rows, move, scopes)).toThrow('subtask')
+      expect(s).toEqual(original)
+      const individual = applyBulk(s, [rows[0]], move, scopes)
+      expect(occurrence(individual.tasks[1], day).list).toBe('work')
+      expect(individual.tasks[0]).toEqual(parent)
+      const kept = applyBulk(s, rows, { kind: 'remove' }, scopes)
+      expect(kept.tasks.map((t) => t.id)).toEqual([child.id, sibling.id])
+      expect(kept.trash.find((entry) => entry.task.id === child.id)?.scope).toBe(scope)
+      const whole = { [child.id]: 'all' as const }
+      expect(applyBulk(s, rows, move, whole).tasks.every((t) => t.list === 'study')).toBe(true)
+      expect(applyBulk(s, rows, remove, whole).tasks).toHaveLength(0)
+    },
+  )
+  it('only considers descendants of a parent actually removed, including nested branches', () => {
+    const root = { ...timed('Root'), rule: 'FREQ=DAILY' }
+    const parent = { ...timed('Parent'), parent: root.id }
+    const child = { ...timed('Child'), parent: parent.id, rule: 'FREQ=DAILY' }
+    const s = agenda(root, parent, child)
+    const rows = [occurrence(root), occurrence(child)]
+    const remove = { kind: 'remove' as const, children: true }
+    expect(() => applyBulk(s, rows, remove, { [root.id]: 'all' })).toThrow('Include subtasks')
+    const partial = applyBulk(s, rows, remove)
+    expect(partial.tasks).toHaveLength(3)
+    expect(partial.trash.map((e) => e.scope)).toEqual(['one', 'one'])
+  })
+  it('allows a single child occurrence when a parent move leaves its own section intact', () => {
+    const parent = { ...timed('Parent'), section: 'a' }
+    const child = { ...timed('Child'), parent: parent.id, section: 'b', rule: 'FREQ=DAILY' }
+    const s = agenda(parent, child)
+    s.lists.find((l) => l.id === 'work')!.sections = ['a', 'b', 'c'].map((id) => ({ id, title: id }))
+    const moved = applyBulk(s, occ(s.tasks), { kind: 'list', list: 'work', section: 'c' })
+    expect(moved.tasks[0].section).toBe('c')
+    expect(moved.tasks[1].section).toBe('b')
+    expect(occurrence(moved.tasks[1], day).section).toBe('c')
+    expect(occurrence(moved.tasks[1], next).section).toBe('b')
   })
   it('prevents parent cycles, moves branches once and deletes only confirmed descendants', () => {
     const parent = floating('Parent'),

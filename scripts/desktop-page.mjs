@@ -70,6 +70,7 @@ async function checkRooms(saved) {
     for (const address of [
       'https://my.mts-link.ru/j/123456789/12345678901',
       'https://telemost.yandex.ru/j/12345678901234',
+      'https://edu.livedigital.space/room/FakeDemo12',
       'https://salutejazz.ru/calls/r0om42?psw=FakeExample',
     ]) {
       input(notes, content + '\n' + address)
@@ -325,6 +326,7 @@ async function run() {
         if (error !== 'account-locked') throw error
       },
     )
+    ;(await select('[data-account-create]')).click()
     input(await select('#account-email'), 'test@example.org')
     input(await select('#account-password'), 'test-profile-only')
     input(await select('#account-confirm'), 'test-profile-only')
@@ -357,6 +359,33 @@ async function run() {
   await waitFor(async () => (await storedTask())?.title === title, 'SQLite commit')
   await emit('desktop-check-step', 'Gesture navigation')
   await swipeCalendar(title)
-  await getCurrentWindow().destroy()
+  // A locked Mac suspends the display link even with background throttling
+  // disabled. Only during teardown, settle finite transitions in a hidden
+  // WebView. Visible windows still exercise the actual animation and paint.
+  const grid = document.querySelector('.grid-wrap')
+  await waitFor(() => {
+    const running = grid
+      .getAnimations({ subtree: true })
+      .filter(
+        (animation) =>
+          animation.playState === 'running' &&
+          animation.effect?.getComputedTiming().endTime !== Infinity,
+      )
+    if (document.hidden) {
+      for (const animation of running) animation.finish()
+    }
+    return running.length === 0
+  }, 'calendar animations to settle')
+  if (!document.hidden) {
+    await new Promise((resolve) => {
+      function settled() {
+        document.removeEventListener('visibilitychange', settled)
+        resolve()
+      }
+      document.addEventListener('visibilitychange', settled)
+      requestAnimationFrame(() => requestAnimationFrame(settled))
+    })
+  }
+  await getCurrentWindow().close()
 }
 run().catch((error) => emit('desktop-check-failure', String(error)))

@@ -103,7 +103,7 @@ test('planner removal stays readable on subtle proposals and on hover in either 
 
 for (const subtle of [true, false]) {
   test(
-    'preserves task contrast and list stripes with ' + (subtle ? 'subtle' : 'bright') + ' fills',
+    'preserves task contrast without list stripes with ' + (subtle ? 'subtle' : 'bright') + ' fills',
     async ({ page }) => {
       await page.evaluate(
         async ({ model, storage }) => {
@@ -137,16 +137,12 @@ for (const subtle of [true, false]) {
         cards.evaluateAll((items) =>
           items.map((el) => [
             getComputedStyle(el).backgroundColor,
-            getComputedStyle(el, '::before').backgroundColor,
+            getComputedStyle(el, '::before').content,
           ]),
         )
       const original = await palette()
-      expect(original.map(([, stripe]) => stripe)).toEqual([
-        'rgb(250, 133, 135)',
-        'rgb(112, 165, 236)',
-        'rgb(169, 161, 239)',
-        'rgb(250, 133, 135)',
-      ])
+      expect(original.map(([, stripe]) => stripe)).toEqual(Array(4).fill('none'))
+      expect(new Set(original.map(([fill]) => fill)).size).toBe(4)
       async function checkCards() {
         for (const card of await cards.all()) {
           await expectContrast(card.locator('.event-title'), card)

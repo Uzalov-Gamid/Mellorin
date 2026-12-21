@@ -6,16 +6,43 @@
 }
 .day-cell .event[data-nesting='inset'] {
   z-index: 5;
-  box-shadow:
-    inset 0 0 0 1px var(--card-border),
-    0 0 0 1px var(--paper);
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 24%, transparent);
+}
+[data-card-style='muted'] .day-cell .event[data-nesting='inset']:not(.picked, .moving, :hover) {
+  background-color: color-mix(in srgb, var(--card) 88%, var(--tone));
+}
+[data-card-style='solid'] .day-cell .event[data-nesting='inset']:not(.picked, .moving, :hover) {
+  background-color: color-mix(in srgb, var(--card) 80%, white);
+}
+.day-cell .event[data-nesting='inset'][data-meeting] {
+  box-shadow: inset 0 0 0 1px var(--card-border);
+}
+.day-cell .event[data-heading-only]:not([data-meeting]) > .event-body {
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  padding-block: 0;
+}
+.day-cell .event[data-heading-only]:not([data-meeting]) .event-title {
+  width: auto;
+  max-width: calc(100% - 20px);
+}
+.day-cell .event[data-heading-only] .brief-start {
+  font-size: 11px;
+}
+.day-cell .event[data-heading-only][data-meeting] > .event-body > .meeting-icon {
+  top: 50%;
+  transform: translateY(-50%);
+  width: 15px;
+  height: 15px;
 }
 .day-cell .event[data-nesting='host'] > .event-body {
   position: absolute;
   container-type: inline-size;
   top: var(--caption-top);
   height: var(--caption-height);
-  width: var(--caption-width);
+  width: 100%;
   padding-block: var(--caption-padding) 0;
   overflow: visible;
 }
@@ -25,7 +52,7 @@
   top: calc(-1 * var(--caption-top));
   left: 0;
   height: var(--host-height);
-  width: var(--host-width);
+  width: 100%;
 }
 .day-cell .event[data-nesting='host'] .event-time {
   display: var(--caption-time);
@@ -35,6 +62,11 @@
   white-space: nowrap;
 }
 .day-cell .event[data-nesting='host'] > .tick {
-  top: calc(var(--caption-top) + var(--caption-padding) - 4px);
-  transform: none;
+  top: var(--caption-top);
+  right: 2px;
+  height: min(24px, var(--caption-height));
+}
+.day-cell .event[data-nesting='host'] > .meeting-join {
+  top: calc(var(--caption-top) + var(--caption-height) - 30px);
+  bottom: auto;
 }

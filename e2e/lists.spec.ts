@@ -20,6 +20,7 @@ async function capture(p: Page, title: string, label = 'Quick add') {
 async function addSection(p: Page, title: string, action = 'Add section') {
   await btn(p, action).click()
   await field(dlg(p), 'Section name').fill(title)
+  if (action === 'Add section') await choose(field(dlg(p), 'Position'), { label: 'At start' })
   await btn(dlg(p), 'Save').click()
   await ready(p)
 }

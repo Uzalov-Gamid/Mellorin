@@ -176,11 +176,13 @@ pub(super) fn get(service: &str, account: &Account) -> Result<Login> {
 }
 
 pub(super) fn set(service: &str, account: &Account, login: &Login) -> Result<()> {
+    super::native::invalidate(service, account);
     let data = Zeroizing::new(serde_json::to_vec(login).map_err(|_| "mail-keychain")?);
     set_generic_password(service, &account.id, &data).map_err(|_| "mail-keychain")
 }
 
 pub(super) fn remove(service: &str, account: &Account) -> Result<()> {
+    super::native::invalidate(service, account);
     match delete_generic_password(service, &account.id) {
         Ok(()) => Ok(()),
         Err(e) if e.code() == NOT_FOUND => Ok(()),

@@ -312,3 +312,33 @@ details.mail-help[open] > ol {
 .gmail-fallback button:hover {
   background: var(--hover);
 }
+
+.mail-password-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  margin: 6px 0 0 23px;
+  padding: 4px 0;
+  white-space: normal;
+  text-align: left;
+  color: var(--ink);
+  font-size: 12px;
+}
+
+.mail-read-mode {
+  --pref-ink: var(--ink);
+  --pref-border: var(--mail-sub);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  cursor: pointer;
+}
+.mail-read-mode:has(input:disabled) {
+  cursor: default;
+  opacity: 0.7;
+}
+.mail-step form > .mail-read-mode {
+  margin-top: 16px;
+}

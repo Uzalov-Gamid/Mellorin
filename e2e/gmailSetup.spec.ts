@@ -43,7 +43,7 @@ test.beforeEach(async ({ page, baseURL }) => {
           if (command === 'mail_status')
             return { supported: true, google: false, microsoft: false, accounts: [] }
           if (!command.startsWith('mail_')) return
-          if (command === 'mail_open_google_setup') {
+          if (command === 'mail_open_provider_setup') {
             calls.push('help/' + args.target)
             return
           }
@@ -63,7 +63,7 @@ test.beforeEach(async ({ page, baseURL }) => {
           )
             return { id: 'test-google', email, provider: 'google' }
           if (command === 'mail_inbox' && ['test-google', 'test-imap'].includes(args.accountId ?? ''))
-            return []
+            return { messages: [], readOnly: false }
           if (command === 'mail_connect_imap') {
             const c = args.config
             if (
@@ -74,7 +74,8 @@ test.beforeEach(async ({ page, baseURL }) => {
               c.smtpHost === 'smtp.gmail.com' &&
               c.smtpPort === 465
             ) {
-              if (++attempts === 1) throw 'mail-auth'
+              if (args.accountId && args.accountId !== 'test-imap') throw 'mail-account'
+              if (!args.accountId && ++attempts === 1) throw 'mail-auth'
               return { id: 'test-imap', email, provider: 'imap' }
             }
           }
@@ -151,4 +152,63 @@ test('Gmail app password validates locally, uses fixed mail servers and clears t
     'mail_connect_imap',
     'mail_inbox',
   ])
+})
+
+test('Workspace reconnect remembers the Google form after a restart without caching the password', async ({
+  page,
+}) => {
+  await button(page, 'Use an app password instead').click()
+  const email = page.getByLabel('Email address', { exact: true })
+  const password = page.getByLabel('App password', { exact: true })
+  const submit = button(page, 'Connect Gmail')
+  await email.fill(address)
+  // First sign-in fails in the fixture. Retry, then simulate closing the app.
+  await password.fill('abcdefghijklmnop')
+  await submit.click()
+  await expect(page.getByRole('alert')).toContainText('Sign-in failed')
+  await password.fill('abcdefghijklmnop')
+  await submit.click()
+  await expect(page.locator('.mail-filter')).toContainText(address)
+  await expect
+    .poll(() =>
+      page.evaluate(async () => {
+        const record = await new Promise<unknown>((resolve, reject) => {
+          const db = indexedDB.open('mellorin-mail')
+          db.onsuccess = () => {
+            const req = db.result.transaction('mailboxes').objectStore('mailboxes').get('local')
+            req.onsuccess = () => {
+              db.result.close()
+              resolve(req.result)
+            }
+            req.onerror = () => reject(req.error)
+          }
+        })
+        const text = JSON.stringify(record ?? null)
+        return text.includes('"gmailAppPassword":true') && !text.includes('abcdefghijklmnop')
+      }),
+    )
+    .toBe(true)
+  await page.reload()
+  await button(page, 'Open mail').click()
+  await button(page, 'Manage accounts').click()
+  await button(page, 'Account options · ' + address).click()
+  await page.getByRole('menuitem', { name: 'Reconnect' }).click()
+  await expect(email).toHaveValue(address)
+  await expect(email).toHaveJSProperty('readOnly', true)
+  await expect(password).toHaveValue('')
+  await password.fill('abcd efgh ijkl mnop')
+  await submit.click()
+  await expect(page.locator('.mail-filter')).toContainText(address)
+  expect(await calls(page)).toEqual(['mail_connect_imap', 'mail_inbox'])
+})
+
+test('Mail.ru shows the official app password shortcut on the IMAP form', async ({ page }) => {
+  await button(page, 'Back').click()
+  await page.locator('.mail-provider').filter({ hasText: 'IMAP' }).click()
+  const address = page.getByLabel('Email address', { exact: true })
+  await address.fill('reader@bk.ru')
+  await expect(page.getByLabel('Incoming mail · IMAP')).toHaveValue('imap.mail.ru')
+  await expect(page.getByLabel('Outgoing mail · SMTP')).toHaveValue('smtp.mail.ru')
+  await button(page, 'Open Mail.ru app passwords').click()
+  expect(await calls(page)).toEqual(['help/mailRuPassword'])
 })

@@ -579,6 +579,46 @@ mod tests {
     }
 
     #[test]
+    fn browser_callback_on_an_ephemeral_port_returns_without_echoing_secrets() {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let addr = listener.local_addr().unwrap();
+        let host = addr.to_string();
+        let state = CsrfToken::new("one-use-state".into());
+        for (target, expected, status) in [
+            ("/?state=stale&code=sample", None, "400 Bad Request"),
+            (
+                "/?state=one-use-state&code=c%2B1",
+                Some(Ok("c+1".into())),
+                "200 OK",
+            ),
+            (
+                "/?state=one-use-state&error=access_denied",
+                Some(Err("mail-cancelled")),
+                "200 OK",
+            ),
+        ] {
+            let mut browser = TcpStream::connect_timeout(&addr, Duration::from_secs(2)).unwrap();
+            browser
+                .set_read_timeout(Some(Duration::from_secs(2)))
+                .unwrap();
+            write!(
+                browser,
+                "GET {target} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n"
+            )
+            .unwrap();
+            let (mut stream, peer) = listener.accept().unwrap();
+            assert!(peer.ip().is_loopback());
+            assert_eq!(receive(&mut stream, &host, &state), expected);
+            drop(stream);
+            let mut response = String::new();
+            browser.read_to_string(&mut response).unwrap();
+            assert!(response.starts_with(&format!("HTTP/1.1 {status}")));
+            assert!(response.contains("Cache-Control: no-store"));
+            assert!(!response.contains("one-use-state") && !response.contains("code="));
+        }
+    }
+
+    #[test]
     fn expired_grant_and_missing_registration_return_only_safe_error_codes() {
         let c = client(Provider::Google, GOOGLE, |_| Ok(None)).unwrap();
         for (error, expected) in [

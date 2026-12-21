@@ -4,8 +4,11 @@ mod custom_meeting;
 mod files;
 mod links;
 mod mail;
+mod mail_image;
+mod mail_link;
 mod meeting;
 mod providers;
+mod recovery;
 #[cfg(test)]
 mod volume;
 #[cfg(target_os = "macos")]
@@ -240,18 +243,10 @@ pub fn run() {
     let builder = builder.plugin(tauri_plugin_deep_link::init());
     builder
         .manage(links::TaskLinks::default())
+        .manage(account::Startup::default())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
         .setup(|app| {
-            let folder = app.path().app_local_data_dir()?;
-            #[cfg(debug_assertions)]
-            let folder = folder.join("development");
-            std::fs::create_dir_all(&folder)?;
-            let db = folder.join("calendar.sqlite3");
-            app.manage(account::Account::open(&folder, &db)?);
-            let conn = Connection::open(db)?;
-            init(&conn)?;
-            app.manage(CalendarDb(Mutex::new(conn)));
             #[cfg(desktop)]
             links::install(app)?;
             Ok(())
@@ -265,10 +260,11 @@ pub fn run() {
                 invoke.resolver.reject("account-windows");
                 return true;
             }
-            if !matches!(
-                command,
-                "account_status" | "account_register" | "account_login"
-            ) && !account::allowed(&view.state::<account::Account>())
+            if command != "account_status"
+                && !view.try_state::<account::Account>().is_some_and(|account| {
+                    matches!(command, "account_register" | "account_login")
+                        || account::allowed(&account)
+                })
             {
                 invoke.resolver.reject("account-locked");
                 return true;
@@ -280,11 +276,14 @@ pub fn run() {
                 account::account_logout,
                 providers::agents_status,
                 providers::agent_check_cli,
+                providers::agent_sign_in_codex,
+                providers::agent_open_terminal,
+                providers::agent_check_api,
                 providers::agent_connect,
                 providers::agent_disconnect,
                 providers::agent_ask,
                 mail::mail_import_google_client,
-                mail::mail_open_google_setup,
+                mail::mail_open_provider_setup,
                 read_calendar,
                 commit_calendar,
                 links::take_task_links,
@@ -292,14 +291,22 @@ pub fn run() {
                 assistant::local_answer,
                 mail::mail_status,
                 mail::mail_connect_imap,
+                mail::mail_enable_sending,
                 mail::mail_connect_oauth,
                 mail::mail_inbox,
+                mail::mail_page,
+                mail::mail_detail,
+                mail_image::mail_fetch_image,
+                mail_link::mail_open_link,
                 mail::mail_send,
                 mail::mail_disconnect,
                 meeting::open_meeting,
                 custom_meeting::confirm_meeting,
                 windows::open_workspace_window,
                 files::export_file,
+                recovery::save_safety_copy,
+                recovery::list_safety_copies,
+                recovery::read_safety_copy,
                 files::read_feed
             ];
             handler(invoke)

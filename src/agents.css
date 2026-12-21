@@ -2,6 +2,7 @@
   font-size: 13px;
   color: var(--ink);
   line-height: 1.55;
+  container: provider-settings / inline-size;
 }
 .provider-settings h3 {
   font-size: 16px;
@@ -45,13 +46,28 @@
 .provider-row b {
   font-weight: 480;
 }
-.provider-row span {
+.provider-row > span {
   font-size: 12px;
   color: var(--muted);
   display: flex;
   align-items: center;
   gap: 5px;
-  min-width: 122px;
+  min-width: clamp(110px, 14vw, 184px);
+}
+.provider-row > span[data-issue] {
+  color: var(--danger);
+}
+@container provider-settings (width >= 574px) {
+  .provider-row:has(> span) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 120px 160px;
+  }
+  .provider-row > span {
+    min-width: 0;
+  }
+  .provider-row > span + button {
+    justify-self: end;
+  }
 }
 .provider-row button {
   display: inline-flex;
@@ -63,7 +79,13 @@
   min-width: 90px;
 }
 .provider-row .app-select {
-  min-width: 166px;
+  width: min(100%, 188px);
+  min-height: 31px;
+  padding: 5px 10px;
+  background: transparent;
+  border: 1px solid var(--pref-border);
+  border-radius: var(--control-radius);
+  color: var(--pref-ink);
 }
 .provider-row input {
   font-size: 13px;
@@ -82,8 +104,59 @@
 .provider-row button:first-child {
   margin-right: auto;
 }
-.provider-settings form p {
-  margin-block: 12px;
+.provider-settings form > p {
+  margin-block: 8px;
+}
+.provider-settings > p,
+.provider-settings form > p:not([role]) {
+  color: var(--pref-copy);
+}
+.pref-body:has(.provider-settings form) .pref-footer {
+  display: none;
+}
+.pref-section:has(.provider-settings form),
+.provider-settings:has(form) {
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+.provider-settings:has(form),
+.provider-settings form {
+  flex: 1;
+}
+.provider-settings form {
+  display: flex;
+  flex-direction: column;
+}
+.provider-settings form > button {
+  align-self: flex-start;
+}
+.provider-settings .provider-actions {
+  position: sticky;
+  bottom: -12px;
+  margin-top: auto;
+  margin-bottom: -12px;
+  padding: 14px 0;
+  min-height: 62px;
+  background: var(--pref-bg);
+  border-top: 1px solid var(--pref-line);
+}
+.provider-actions > small {
+  flex: 1;
+}
+.provider-settings form > :nth-last-child(2) {
+  margin-bottom: 24px;
+}
+@media (max-width: 720px) {
+  .provider-actions > small {
+    display: none;
+  }
+  .provider-row {
+    gap: 8px;
+  }
+  .provider-row > span {
+    min-width: 0;
+  }
 }
 .provider-input {
   flex: 1;

@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import {
   ChevronLeft,
   ChevronRight,
@@ -13,6 +13,7 @@ import {
 } from 'lucide-react'
 import { AppSelect } from './AppSelect'
 import type { ImapCredentials, MailAccount, MailProvider, MailStore } from './mail'
+import { isMailRu } from './mailView'
 import { native } from './storage'
 import { useText } from './ui'
 import { windowDragRegion } from './windowChrome'
@@ -97,6 +98,10 @@ function EmptyMail() {
 
 export function MailSetup({ mail, step, choose, cancel, imported, connected, account }: Props) {
   const { t } = useText()
+  const gmailReconnect =
+    step === 'imap' &&
+    !!account &&
+    (account.gmailAppPassword ?? /@(gmail|googlemail)\.com$/i.test(account.address))
   const back = (
     <button
       type="button"
@@ -193,10 +198,7 @@ export function MailSetup({ mail, step, choose, cancel, imported, connected, acc
                   {provider(
                     'imap',
                     'IMAP',
-                    t(
-                      'Mail.ru and other providers with IMAP and SMTP',
-                      'Mail.ru и другие сервисы с IMAP и SMTP',
-                    ),
+                    t('Mail.ru and other IMAP providers', 'Mail.ru и другие сервисы с IMAP'),
                   )}
                 </div>
                 {unavailable && <p className="mail-hint">{unavailable}</p>}
@@ -210,10 +212,10 @@ export function MailSetup({ mail, step, choose, cancel, imported, connected, acc
               <>
                 <div className="mail-setup-title">
                   <span className="mail-mark">
-                    <Mark provider={step} size={26} />
+                    <Mark provider={gmailReconnect ? 'google' : step} size={26} />
                   </span>
                   <h2>
-                    {step === 'google'
+                    {step === 'google' || gmailReconnect
                       ? t('Connect Gmail', 'Подключить Gmail')
                       : step === 'microsoft'
                         ? t('Sign in with Microsoft', 'Вход через Microsoft')
@@ -225,7 +227,9 @@ export function MailSetup({ mail, step, choose, cancel, imported, connected, acc
                     {unavailable}
                   </p>
                 )}
-                {step === 'imap' ? (
+                {gmailReconnect ? (
+                  <GmailPassword mail={mail} account={account} connected={connected} back={back} />
+                ) : step === 'imap' ? (
                   <ImapForm mail={mail} account={account} connected={connected} back={back} />
                 ) : (
                   <BrowserSignIn
@@ -264,9 +268,29 @@ function BrowserSignIn({
   const label = google
     ? t('Continue with Google', 'Продолжить с Google')
     : t('Continue with Microsoft', 'Продолжить с Microsoft')
+  const fallback = google && supported && mail.ready.imap && !account && (
+    <div className="gmail-fallback">
+      <button
+        type="button"
+        disabled={!available}
+        onClick={() => {
+          mail.clearError()
+          usePassword(true)
+        }}
+      >
+        {t('Use an app password instead', 'Использовать пароль приложения')} <ChevronRight size={15} />
+      </button>
+      <small>
+        {t(
+          'For eligible accounts with 2-Step Verification. No Google Cloud setup needed.',
+          'Для доступных аккаунтов с двухэтапной проверкой. Настройка Google Cloud не требуется.',
+        )}
+      </small>
+    </div>
+  )
   async function signIn(e: FormEvent) {
     e.preventDefault()
-    if (!available || (!configured && !client.trim() && !(google && account))) return
+    if (!available || (!configured && !client.trim() && !account)) return
     if (await mail.signIn(provider, client.trim() || undefined, account?.id)) connected()
   }
   if (google && appPassword && !account)
@@ -292,21 +316,27 @@ function BrowserSignIn({
   return (
     <form onSubmit={signIn}>
       <p>
-        {google
+        {google && !configured && !account && supported
           ? t(
-              'Choose a Google account in your browser and review the permissions before you return to Mellorin.',
-              'Выберите аккаунт Google в браузере, проверьте разрешения и вернитесь в Mellorin.',
+              'Use an app password with 2-Step Verification or set up a Google desktop client for browser sign-in.',
+              'Подключите ящик с паролем приложения при двухэтапной проверке или настройте клиент Google для входа в браузере.',
             )
-          : t(
-              'Choose your Outlook or Microsoft 365 account in your default browser. Review the permissions, then return to Mellorin.',
-              'Выберите аккаунт Outlook или Microsoft 365 в браузере, проверьте разрешения и вернитесь в Mellorin.',
-            )}
+          : google
+            ? t(
+                'Choose a Google account in your browser and review the permissions before you return to Mellorin.',
+                'Выберите аккаунт Google в браузере, проверьте разрешения и вернитесь в Mellorin.',
+              )
+            : t(
+                'Choose your Outlook or Microsoft 365 account in your default browser. Review the permissions, then return to Mellorin.',
+                'Выберите аккаунт Outlook или Microsoft 365 в браузере, проверьте разрешения и вернитесь в Mellorin.',
+              )}
       </p>
       {account && (
         <p>
           <bdi>{account.address}</bdi>
         </p>
       )}
+      {!configured && fallback}
       {google && supported && (!configured || mail.googleImported) && (
         <div className="gmail-client">
           <div>
@@ -341,14 +371,14 @@ function BrowserSignIn({
                 <button
                   type="button"
                   disabled={!available}
-                  onClick={() => void mail.openGoogleSetup('api')}
+                  onClick={() => void mail.openProviderSetup('api')}
                 >
                   Gmail API <ExternalLink size={13} />
                 </button>
                 <button
                   type="button"
                   disabled={!available}
-                  onClick={() => void mail.openGoogleSetup('oauth')}
+                  onClick={() => void mail.openProviderSetup('oauth')}
                 >
                   Google Cloud · OAuth <ExternalLink size={13} />
                 </button>
@@ -410,33 +440,13 @@ function BrowserSignIn({
           </label>
         </details>
       )}
-      {google && supported && mail.ready.imap && !account && (
-        <div className="gmail-fallback">
-          <button
-            type="button"
-            disabled={!available}
-            onClick={() => {
-              mail.clearError()
-              usePassword(true)
-            }}
-          >
-            {t('Use an app password instead', 'Использовать пароль приложения')}{' '}
-            <ChevronRight size={15} />
-          </button>
-          <small>
-            {t(
-              'For eligible accounts with 2-Step Verification. No Google Cloud setup needed.',
-              'Для доступных аккаунтов с двухэтапной проверкой. Настройка Google Cloud не требуется.',
-            )}
-          </small>
-        </div>
-      )}
+      {configured && fallback}
       <div className="mail-setup-actions">
         {back}
         <button
           type="submit"
           className="primary"
-          disabled={!available || (!configured && !client.trim() && !(google && account))}
+          disabled={!available || (!configured && !client.trim() && !account)}
         >
           <Mark provider={provider} size={14} />
           {label}
@@ -446,14 +456,78 @@ function BrowserSignIn({
   )
 }
 
+function ReadOnlySwitch({
+  mail,
+  checked,
+  change,
+}: {
+  mail: MailStore
+  checked: boolean
+  change: (checked: boolean) => void
+}) {
+  const { t } = useText()
+  return (
+    <label className="mail-read-mode">
+      <b>{t('Read only · IMAP', 'Только чтение · IMAP')}</b>
+      <span className="pref-toggle">
+        <input
+          type="checkbox"
+          role="switch"
+          checked={checked}
+          disabled={!native || !mail.ready.imap || mail.busy || mail.demo}
+          onChange={(e) => {
+            change(e.target.checked)
+            mail.clearError()
+          }}
+        />
+        <span aria-hidden="true" />
+      </span>
+    </label>
+  )
+}
+
+function useImapPassword(mail: MailStore, accountId: string | undefined, connected: () => void) {
+  const secret = useRef<HTMLInputElement>(null)
+  const [canRetry, setCanRetry] = useState(false)
+  useEffect(() => {
+    const input = secret.current
+    return () => {
+      if (input) input.value = ''
+    }
+  }, [])
+  function reset(clearPassword = true) {
+    if (clearPassword && secret.current) secret.current.value = ''
+    setCanRetry(false)
+    if (mail.error) mail.clearError()
+  }
+  function onChange(e: FormEvent) {
+    reset(e.target !== secret.current)
+  }
+  async function verify(credentials: ImapCredentials) {
+    const input = secret.current
+    if (!input) return
+    // Keep the password only in this form, and only for an explicit IMAP-only retry.
+    let retry = false
+    const ok = await mail.connectImap(credentials, accountId, () => {
+      retry = true
+    })
+    if (secret.current !== input) return
+    if (!retry) input.value = ''
+    setCanRetry(retry)
+    if (ok) connected()
+  }
+  return { secret, canRetry, reset, verify, onChange }
+}
+
 function ImapForm({ mail, account, connected, back }: FormProps) {
   const { t } = useText()
-  const secret = useRef<HTMLInputElement>(null)
+  const { secret, canRetry, reset, verify, onChange } = useImapPassword(mail, account?.id, connected)
   const [address, setAddress] = useState(account?.address ?? '')
+  const [readOnly, setReadOnly] = useState(!!account?.readOnly)
   const [imap, setImap] = useState<string>()
   const [smtp, setSmtp] = useState<string>()
   const [smtpPort, setSmtpPort] = useState(465)
-  const mailRu = /@(mail|inbox|list|bk|internet)\.ru$/i.test(address.trim())
+  const mailRu = isMailRu(address)
   const gmail = /@(gmail|googlemail)\.com$/i.test(address.trim())
   const incoming = imap ?? (mailRu ? 'imap.mail.ru' : gmail ? 'imap.gmail.com' : '')
   const outgoing = smtp ?? (mailRu ? 'smtp.mail.ru' : gmail ? 'smtp.gmail.com' : '')
@@ -461,7 +535,13 @@ function ImapForm({ mail, account, connected, back }: FormProps) {
   const security = t('Security', 'Защита')
   const imapLabel = t('Incoming mail · IMAP', 'Входящая почта · IMAP')
   const smtpLabel = t('Outgoing mail · SMTP', 'Исходящая почта · SMTP')
-  async function connect(e: FormEvent) {
+  function restoreDefaults() {
+    reset()
+    setImap(undefined)
+    setSmtp(undefined)
+    setSmtpPort(465)
+  }
+  async function connect(e: FormEvent, only = readOnly) {
     e.preventDefault()
     if (!available || !secret.current?.value) return
     const credentials: ImapCredentials = {
@@ -469,17 +549,17 @@ function ImapForm({ mail, account, connected, back }: FormProps) {
       password:
         gmail && incoming === 'imap.gmail.com'
           ? secret.current.value.replace(/\s/g, '')
-          : secret.current.value,
+          : mailRu && incoming === 'imap.mail.ru'
+            ? secret.current.value.trim()
+            : secret.current.value,
       imapHost: incoming.trim(),
       imapPort: 993,
-      smtpHost: outgoing.trim(),
-      smtpPort,
+      ...(only ? { readOnly: true } : { smtpHost: outgoing.trim(), smtpPort }),
     }
-    secret.current.value = ''
-    if (await mail.connectImap(credentials, account?.id)) connected()
+    await verify(credentials)
   }
   return (
-    <form onSubmit={connect} autoComplete="off">
+    <form onSubmit={connect} autoComplete="off" onChange={onChange}>
       <p>
         {t(
           'Use an app password created for Mellorin in your email provider’s settings.',
@@ -499,13 +579,8 @@ function ImapForm({ mail, account, connected, back }: FormProps) {
             disabled={mail.busy || mail.demo}
             readOnly={!!account}
             onChange={(e) => {
-              if (address.split('@')[1] !== e.target.value.split('@')[1]) {
-                setImap(undefined)
-                setSmtp(undefined)
-                setSmtpPort(465)
-              }
+              if (address.split('@')[1] !== e.target.value.split('@')[1]) restoreDefaults()
               setAddress(e.target.value)
-              if (secret.current) secret.current.value = ''
             }}
           />
         </label>
@@ -540,8 +615,32 @@ function ImapForm({ mail, account, connected, back }: FormProps) {
           </li>
           <li>{t('Paste the generated password above.', 'Вставьте полученный пароль в поле выше.')}</li>
         </ol>
+        {available && (
+          <button
+            type="button"
+            className="mail-password-link"
+            onClick={() => void mail.openProviderSetup('mailRuPassword')}
+          >
+            {t('Open Mail.ru app passwords', 'Открыть пароли приложений Mail.ru')}
+            <ExternalLink size={13} />
+          </button>
+        )}
       </details>
       <div className="mail-servers">
+        {mailRu &&
+          (incoming === 'imap.mail.ru' &&
+          (readOnly || (outgoing === 'smtp.mail.ru' && smtpPort === 465)) ? (
+            <small>{t('Mail.ru server settings applied', 'Серверы Mail.ru подставлены')}</small>
+          ) : (
+            <button
+              type="button"
+              className="plain"
+              disabled={mail.busy || mail.demo}
+              onClick={restoreDefaults}
+            >
+              {t('Restore Mail.ru servers', 'Подставить серверы Mail.ru')}
+            </button>
+          ))}
         <div className="mail-server">
           <label className="mail-field">
             <span>{imapLabel}</span>
@@ -567,48 +666,69 @@ function ImapForm({ mail, account, connected, back }: FormProps) {
             </div>
           </div>
         </div>
-        <div className="mail-server">
-          <label className="mail-field">
-            <span>{smtpLabel}</span>
-            <input
-              value={outgoing}
-              placeholder="smtp.mail.ru"
-              required
-              onChange={(e) => setSmtp(e.target.value)}
-              disabled={mail.busy || mail.demo}
-              spellCheck={false}
-              autoCapitalize="off"
-            />
-          </label>
-          <div className="mail-field">
-            <span>{t('Port', 'Порт')}</span>
-            <AppSelect
-              aria-label={t('SMTP port', 'Порт SMTP')}
-              value={smtpPort}
-              onValueChange={(v) => setSmtpPort(Number(v))}
-              disabled={mail.busy || mail.demo}
-            >
-              <option value="465">465</option>
-              <option value="587">587</option>
-            </AppSelect>
-          </div>
-          <div className="mail-field">
-            <span>{security}</span>
-            <div>
-              <Lock size={13} />
-              {smtpPort === 587 ? 'STARTTLS' : 'TLS'}
+        <ReadOnlySwitch mail={mail} checked={readOnly} change={setReadOnly} />
+        {!readOnly && (
+          <div className="mail-server">
+            <label className="mail-field">
+              <span>{smtpLabel}</span>
+              <input
+                value={outgoing}
+                placeholder="smtp.mail.ru"
+                required
+                onChange={(e) => setSmtp(e.target.value)}
+                disabled={mail.busy || mail.demo}
+                spellCheck={false}
+                autoCapitalize="off"
+              />
+            </label>
+            <div className="mail-field">
+              <span>{t('Port', 'Порт')}</span>
+              <AppSelect
+                aria-label={t('SMTP port', 'Порт SMTP')}
+                value={smtpPort}
+                onValueChange={(v) => {
+                  reset()
+                  setSmtpPort(Number(v))
+                }}
+                disabled={mail.busy || mail.demo}
+              >
+                <option value="465">465</option>
+                <option value="587">587</option>
+              </AppSelect>
+            </div>
+            <div className="mail-field">
+              <span>{security}</span>
+              <div>
+                <Lock size={13} />
+                {smtpPort === 587 ? 'STARTTLS' : 'TLS'}
+              </div>
             </div>
           </div>
-        </div>
+        )}
       </div>
       <p className="mail-hint">
-        {t(
-          'Both servers use your email address as the username.',
-          'Оба сервера используют ваш почтовый адрес как логин.',
-        )}
+        {readOnly
+          ? t(
+              'Check the incoming server. Only this server receives your address and app password. You can read mail and save local drafts. Sending is off.',
+              'Проверьте входящий сервер. Только он получит адрес и пароль приложения. Можно читать письма и сохранять черновики на устройстве. Отправка отключена.',
+            )
+          : t(
+              'Check both server names. Both receive your address and app password.',
+              'Проверьте оба адреса серверов. На оба уйдут ваш адрес и пароль приложения.',
+            )}
       </p>
       <div className="mail-setup-actions">
         {back}
+        {canRetry && (
+          <button
+            type="button"
+            className="secondary"
+            disabled={!available}
+            onClick={(e) => void connect(e, true)}
+          >
+            {t('Connect read-only', 'Подключить только чтение')}
+          </button>
+        )}
         <button type="submit" className="primary" disabled={!available}>
           {t('Connect account', 'Подключить ящик')}
         </button>
@@ -617,37 +737,34 @@ function ImapForm({ mail, account, connected, back }: FormProps) {
   )
 }
 
-function GmailPassword({ mail, connected, back }: FormProps) {
+function GmailPassword({ mail, account, connected, back }: FormProps) {
   const { t } = useText()
-  const secret = useRef<HTMLInputElement>(null)
-  const [address, setAddress] = useState('')
+  const { secret, canRetry, reset, verify, onChange } = useImapPassword(mail, account?.id, connected)
+  const [address, setAddress] = useState(account?.address ?? '')
+  const [readOnly, setReadOnly] = useState(!!account?.readOnly)
   const [invalid, flag] = useState(false)
   const enabled = native && mail.ready.imap && !mail.demo && !mail.busy
-  async function submit(e: FormEvent) {
+  async function submit(e: FormEvent, only = readOnly) {
     e.preventDefault()
     if (!enabled || !secret.current) return
     const password = secret.current.value.replace(/\s/g, '')
-    secret.current.value = ''
     if (!/^[a-zA-Z0-9]{16}$/.test(password)) {
+      reset()
       flag(true)
       secret.current.focus()
       return
     }
     flag(false)
-    if (
-      await mail.connectImap({
-        address: address.trim(),
-        password,
-        imapHost: 'imap.gmail.com',
-        imapPort: 993,
-        smtpHost: 'smtp.gmail.com',
-        smtpPort: 465,
-      })
-    )
-      connected()
+    await verify({
+      address: address.trim(),
+      password,
+      imapHost: 'imap.gmail.com',
+      imapPort: 993,
+      ...(only ? { readOnly: true } : { smtpHost: 'smtp.gmail.com', smtpPort: 465 }),
+    })
   }
   return (
-    <form onSubmit={submit} autoComplete="off">
+    <form onSubmit={submit} autoComplete="off" onChange={onChange}>
       <p>
         {t(
           'Generate a 16-character app password for Mellorin in your Google account. Never enter your normal Google password here.',
@@ -658,7 +775,7 @@ function GmailPassword({ mail, connected, back }: FormProps) {
         <button
           type="button"
           disabled={!enabled}
-          onClick={() => void mail.openGoogleSetup('appPassword')}
+          onClick={() => void mail.openProviderSetup('appPassword')}
         >
           {t('Open Google app passwords', 'Открыть пароли приложений Google')} <ExternalLink size={14} />
         </button>
@@ -668,12 +785,10 @@ function GmailPassword({ mail, connected, back }: FormProps) {
           <span>{t('Email address', 'Адрес почты')}</span>
           <input
             value={address}
-            onChange={(e) => {
-              setAddress(e.target.value)
-              if (secret.current) secret.current.value = ''
-            }}
+            onChange={(e) => setAddress(e.target.value)}
             type="email"
             placeholder="name@gmail.com"
+            readOnly={!!account}
             autoCapitalize="off"
             spellCheck={false}
             required
@@ -698,14 +813,30 @@ function GmailPassword({ mail, connected, back }: FormProps) {
           {t('Enter the 16-character app password.', 'Введите пароль приложения из 16 символов.')}
         </p>
       )}
+      <ReadOnlySwitch mail={mail} checked={readOnly} change={setReadOnly} />
       <p className="mail-hint">
-        {t(
-          'Saved in Keychain on this Mac. Mellorin reads messages over IMAP and sends confirmed replies over SMTP.',
-          'Пароль сохранится в Связке ключей на этом Mac. Mellorin читает письма по IMAP и отправляет подтверждённые ответы по SMTP.',
-        )}
+        {readOnly
+          ? t(
+              'Saved in Keychain on this Mac. Read Gmail over IMAP and save local drafts. Mellorin won’t contact SMTP or send mail.',
+              'Пароль сохранится в Связке ключей на этом Mac. Можно читать Gmail по IMAP и сохранять черновики. Mellorin не подключится к SMTP и не отправит письма.',
+            )
+          : t(
+              'Saved in Keychain on this Mac. Mellorin reads messages over IMAP and sends confirmed replies over SMTP.',
+              'Пароль сохранится в Связке ключей на этом Mac. Mellorin читает письма по IMAP и отправляет подтверждённые ответы по SMTP.',
+            )}
       </p>
       <div className="mail-setup-actions">
         {back}
+        {canRetry && (
+          <button
+            type="button"
+            className="secondary"
+            disabled={!enabled}
+            onClick={(e) => void submit(e, true)}
+          >
+            {t('Connect read-only', 'Подключить только чтение')}
+          </button>
+        )}
         <button type="submit" className="primary" disabled={!enabled}>
           {t('Connect Gmail', 'Подключить Gmail')}
         </button>

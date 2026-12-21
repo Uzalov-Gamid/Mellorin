@@ -1,0 +1,122 @@
+/* Tight slots keep the full card width. All click and drag targets stay
+   inside their row, even when consecutive tasks leave no spare time. */
+.day-cell .event.compressed {
+  --compact-icon-size: clamp(5px, calc(var(--compact-height) - 2px), 13px);
+  border-radius: 3px;
+}
+.day-cell .event.compressed .event-title {
+  font-size: clamp(9px, var(--compact-height), 12px);
+  line-height: 1;
+}
+.day-cell .event.compressed > .tick {
+  height: 100%;
+}
+.day-cell .event.compressed > .tick:focus-visible::before {
+  outline-offset: -2px;
+}
+.day-cell .proposal .proposal-skip {
+  top: 0;
+  min-height: 0;
+  max-height: 100%;
+  padding-block: 0;
+  overflow: hidden;
+}
+.day-cell .proposal.compressed .proposal-skip svg {
+  width: var(--compact-icon-size);
+  height: var(--compact-icon-size);
+}
+.day-cell .event.compressed .event-body > .meeting-icon {
+  width: var(--compact-icon-size);
+  height: var(--compact-icon-size);
+}
+.day-cell .event.compressed.tiny > .handle {
+  height: min(5px, 24%);
+}
+.day-cell .event.compressed > .handle.upper {
+  top: 0;
+}
+.day-cell .event.compressed > .handle.lower {
+  bottom: 0;
+}
+/* An enclosing task must stay behind its inset cards while its own
+   caption is focused or hovered, including on the way to a resize handle. */
+body:not(.dragging) .day-cell .event[data-preview]:not([data-nesting='host']):is(:hover, :focus-within) {
+  z-index: 9;
+}
+body:not(.dragging) .event[data-preview]:is(:hover, :focus-within)::after {
+  content: attr(data-preview);
+  pointer-events: none;
+  position: absolute;
+  bottom: calc(100% + 4px);
+  left: 0;
+  width: max-content;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  padding: 4px 7px;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 12px;
+  line-height: 1.3;
+  box-shadow:
+    0 0 0 1px var(--line),
+    0 2px 6px #0003;
+  border-radius: 4px;
+}
+
+/* The time only uses space left over by the title. */
+.day-cell .event.compressed:not([data-meeting]) .event-body {
+  flex-flow: row;
+  align-items: center;
+  justify-content: flex-start;
+}
+.day-cell .event.compressed:not([data-meeting]) .event-title {
+  width: auto;
+  max-width: 100%;
+}
+.day-cell .event.compressed:has(> .tick):not([data-meeting]) .event-title {
+  max-width: calc(100% - 20px);
+}
+.event .brief-start {
+  flex: 1;
+  container: brief-start / inline-size;
+  text-align: right;
+}
+.event:has(> .tick) .brief-start {
+  margin-right: 20px;
+}
+.brief-start span {
+  display: none;
+  opacity: 0.8;
+  font-size: min(11px, var(--compact-height, 11px));
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+@container brief-start (width >= 44px) {
+  .brief-start span {
+    display: block;
+  }
+}
+@container (max-width: 60px) {
+  .day-cell .event.compressed:has(> .tick):not([data-meeting]) .event-title {
+    max-width: 100%;
+  }
+  .event .brief-start {
+    display: none;
+  }
+}
+
+@container day-entry (height < 36px) {
+  .day-entry .day-entry-open {
+    justify-content: center;
+    padding-block: 0;
+    font-size: clamp(9px, 95cqh, 12px);
+    line-height: 1;
+  }
+  .day-entry .day-entry-open small {
+    display: none;
+  }
+  .day-entry .day-entry-open :is(svg, .meeting-icon) {
+    width: min(90cqh, 14px);
+    height: min(90cqh, 14px);
+  }
+}

@@ -254,7 +254,7 @@ test('narrow Russian editor keeps the action row visible through long forms and 
   await saved(page)
 })
 
-test('classic fills keep exact colors and list stripes on completed cards', async ({ page }) => {
+test('classic cards keep exact fills and list metadata without a painted stripe', async ({ page }) => {
   await page.evaluate(
     async ({ model, storage }) => {
       const { load, save, native } = await import(storage)
@@ -280,18 +280,22 @@ test('classic fills keep exact colors and list stripes on completed cards', asyn
   await page.keyboard.press('Escape')
   const blue = 'rgb(135, 177, 255)',
     pink = 'rgb(237, 141, 175)'
-  const inbox = 'rgb(112, 165, 236)',
-    work = 'rgb(250, 133, 135)'
+  const inbox = '#70a5ec',
+    work = '#fa8587'
   async function check(item: Locator, fill: string, edge: string, completed = false) {
     await expect(item).toHaveCSS('background-color', fill)
     await expect(item).toHaveCSS('opacity', completed ? '0.78' : '1')
     await expect(item).toHaveCSS('color', 'rgb(23, 24, 29)')
-    expect(await item.evaluate((el) => getComputedStyle(el, '::before').backgroundColor)).toBe(edge)
+    expect(await item.evaluate((el) => getComputedStyle(el, '::before').content)).toBe('none')
+    const listColor = await item.evaluate((el) =>
+      getComputedStyle(el).getPropertyValue('--list-edge').trim().toLowerCase(),
+    )
+    expect(listColor).toBe(edge)
   }
-  async function titleFirst(item: Locator) {
+  async function titleFirst(item: Locator, ink = 'rgb(35, 36, 41)') {
     const title = item.locator('.event-title')
     const time = item.locator('.event-time')
-    await expect(time).toHaveCSS('color', 'rgb(35, 36, 41)')
+    await expect(time).toHaveCSS('color', ink)
     const a = (await title.boundingBox())!,
       b = (await time.boundingBox())!,
       box = (await item.boundingBox())!
@@ -315,8 +319,14 @@ test('classic fills keep exact colors and list stripes on completed cards', asyn
   await expect(task.locator('.event-title')).toHaveCSS('text-decoration-line', 'line-through')
   await button(page, 'Planner').click()
   const suggestion = page.locator('.event.proposal').filter({ hasText: 'Read chapter' })
-  await check(suggestion, blue, inbox)
-  await titleFirst(suggestion)
+  await expect(suggestion).toHaveCSS('background-image', /^radial-gradient/)
+  await expect(suggestion).toHaveCSS('background-size', '14px 14px')
+  expect(
+    await suggestion.evaluate((el) =>
+      getComputedStyle(el).getPropertyValue('--list-edge').trim().toLowerCase(),
+    ),
+  ).toBe(inbox)
+  await titleFirst(suggestion, 'rgb(229, 229, 230)')
   await button(page, 'Close planner').click()
   await page.keyboard.press('4')
   await check(travel, blue, work)
@@ -337,7 +347,7 @@ test('classic fills keep exact colors and list stripes on completed cards', asyn
   await expect(task.locator('.tick')).toHaveAttribute('aria-pressed', 'true')
 })
 
-test('rounded checkboxes keep their contrast and keyboard actions across the grid, lists and board', async ({
+test('circular completion marks keep their contrast and keyboard actions across the grid, lists and board', async ({
   page,
 }) => {
   await page.evaluate(
@@ -375,10 +385,9 @@ test('rounded checkboxes keep their contrast and keyboard actions across the gri
         })
         return 0.2126 * r + 0.7152 * g + 0.0722 * b
       }
+      const surface = el.closest('.event, .tools-arrange .panel-line')
       const ink = luminance(style.color),
-        bg = luminance(
-          el.closest('.event') ? getComputedStyle(el.parentElement!).backgroundColor : '#343437',
-        )
+        bg = luminance(surface ? getComputedStyle(surface).backgroundColor : '#343437')
       canvas.clearRect(0, 0, 1, 1)
       canvas.fillStyle = circle.backgroundColor
       canvas.fillRect(0, 0, 1, 1)
@@ -397,7 +406,7 @@ test('rounded checkboxes keep their contrast and keyboard actions across the gri
           : 0,
       }
     })
-    expect(result.radius).toBe('4px')
+    expect(result.radius).toBe('50%')
     expect(result.contrast).toBeGreaterThanOrEqual(3)
     expect(result.size).toBeGreaterThanOrEqual(24)
     expect(result.alpha).toBeLessThan(128)
@@ -419,10 +428,11 @@ test('rounded checkboxes keep their contrast and keyboard actions across the gri
     )
     await checkMark(tick)
   }
-  await expect(page.locator('.all-item .marker.filled')).toHaveCSS('border-radius', '4px')
+  await expect(page.locator('.all-item .marker.filled')).toHaveCSS('border-radius', '50%')
   await arrangeTasks(page)
   const arrange = page.locator('.tools-arrange')
   await choose(field(arrange, 'Choose list'), { label: 'Work' })
+  await button(arrange, 'Complete Read chapter').focus()
   await checkMark(button(arrange, 'Complete Read chapter'))
   await button(arrange, 'Close tasks').click()
   await openSidebar(page)
@@ -430,7 +440,7 @@ test('rounded checkboxes keep their contrast and keyboard actions across the gri
   await button(side, 'Expand tasks in Work').click()
   await expect(
     button(side, 'Complete in sidebar · Read chapter').locator('.sidebar-task-box'),
-  ).toHaveCSS('border-radius', '4px')
+  ).toHaveCSS('border-radius', '50%')
   await button(side, 'Study').click()
   const list = page.locator('.list-workspace')
   const complete = button(list, 'Complete Study notes')

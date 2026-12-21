@@ -1,5 +1,6 @@
+import { cardsFor, cardScope, cardPaint, type CardOptions } from './cardAppearance'
 import { AppSelect } from './AppSelect'
-import { listColor } from './colors'
+import { calendarFill, listColor } from './colors'
 import { displayTitle } from './meeting'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import {
@@ -8,6 +9,8 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  Circle,
+  CircleCheck,
   Ellipsis,
   FilePlus2,
   FileText,
@@ -19,7 +22,6 @@ import {
   List as ListIcon,
   Plus,
   Search,
-  Square,
   X,
 } from 'lucide-react'
 import { type Snapshot, type Occurrence, type Arrangement, today } from './model'
@@ -37,6 +39,7 @@ import {
 } from './toolsFind'
 export { TaskMenu } from './TaskMenu'
 import './tools.css'
+import './arrange.css'
 export { BulkEditor } from './toolsEditor'
 
 type Shared = { data: Snapshot; actions: TaskActions; close: () => void }
@@ -56,6 +59,41 @@ const chooseNames: Record<Arrangement['by'], [string, string]> = {
   priority: ['Choose priority', 'Выбрать приоритет'],
 }
 
+// Opaque variants for the built-in swatches. Custom lists use the calendar's
+// contrast floor, including when the original colour is almost black.
+const arrangeSwatches: Record<string, [string, string]> = {
+  '#70A5EC': ['#92AFCD', '#14243A'],
+  '#FA8587': ['#D399AF', '#361520'],
+  '#A9A1EF': ['#AEA2D6', '#241939'],
+  '#75BE99': ['#86BFA7', '#112E24'],
+}
+function arrangeStyle(color: string, depth: number, cards: CardOptions) {
+  const [background, ink] = arrangeSwatches[color.toUpperCase()] ?? [calendarFill(color), '#12141A']
+  return {
+    ...cardPaint(cards, background),
+    '--tone': color,
+    '--list-edge': color,
+    '--card-fill': background,
+    '--row-fill': background,
+    '--row-ink': ink,
+    '--depth': depth,
+  } as React.CSSProperties
+}
+
+// Work backwards over the visible rows so a branch ends at its last child.
+// Retain the outer line across grandchildren only if a sibling follows.
+function branches(rows: { depth: number }[]) {
+  const lines: boolean[][] = []
+  const follows: boolean[] = []
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const depth = Math.min(rows[i].depth, 5)
+    lines[i] = Array.from({ length: depth }, (_, level) => !!follows[level])
+    follows.length = depth
+    if (depth) follows[depth - 1] = true
+  }
+  return lines
+}
+
 export function Arrange({
   data,
   actions: a,
@@ -71,6 +109,7 @@ export function Arrange({
   const { t, ru } = useText()
   const day = today()
   const ui = data.settings[0]
+  const cards = cardsFor(ui, 'arrange')
   const prefs = ui.arrange || { by: 'list' }
   const { by } = prefs
   const [q, setQ] = useState('')
@@ -144,12 +183,13 @@ export function Arrange({
     const parents = new Set(
       group.rows.filter(({ depth }, i) => group.rows[i + 1]?.depth > depth).map(({ o }) => o.key),
     )
-    return { ...group, token, first, parents }
+    return { ...group, token, first, parents, lines: branches(first) }
   })
   const fieldValue = value === undefined ? '*' : 'g:' + value
   return (
     <section
       className="task-panel tools-arrange"
+      {...cardScope(cards)}
       aria-label={label}
       onKeyDown={(e) => {
         if (e.key !== 'Tab' || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return
@@ -349,7 +389,7 @@ export function Arrange({
             </p>
           </div>
         )}
-        {visible.map(({ token, label, rows, first, parents }) => (
+        {visible.map(({ key, token, label, rows, first, parents, lines }) => (
           <section key={token}>
             <button
               className="tools-group"
@@ -358,11 +398,16 @@ export function Arrange({
               onClick={() => setCollapsed(toggle(collapsed, token))}
             >
               {collapsed.has(token) ? <ChevronRight /> : <ChevronDown />}
+              {by === 'list' && (
+                <i className="arrange-dot" style={{ backgroundColor: listColor(lookup.get(key)) }} />
+              )}
               <b className="ellipsis">{label}</b>
               <span>{rows.length}</span>
             </button>
-            {first.map(({ o, depth }) => {
+            {first.map(({ o }, index) => {
               const name = displayTitle(o)
+              const rowList = lookup.get(o.list)
+              const path = lines[index]
               const taskKey = JSON.stringify([token, o.key]),
                 hasChildren = parents.has(o.key)
               const checked = !!selected?.has(o.key)
@@ -374,7 +419,10 @@ export function Arrange({
                 <div
                   key={o.key}
                   className="panel-line"
-                  style={{ paddingInlineStart: Math.min(depth, 5) * 11 }}
+                  data-card-pattern={cards.planned}
+                  style={arrangeStyle(listColor(rowList), path.length, cards)}
+                  data-compact={(by === 'list' && !o.date) || undefined}
+                  data-checked={checked || undefined}
                   onContextMenu={(e) => {
                     e.preventDefault()
                     e.currentTarget
@@ -389,6 +437,13 @@ export function Arrange({
                     }
                   }}
                 >
+                  {path.length > 0 && (
+                    <span className="arrange-path" aria-hidden="true">
+                      {path.map((continues, i) => (
+                        <i key={i} data-continues={continues || undefined} />
+                      ))}
+                    </span>
+                  )}
                   {selected && (
                     <input
                       type="checkbox"
@@ -397,19 +452,9 @@ export function Arrange({
                       onChange={() => setSelected(toggle(selected, o.key))}
                     />
                   )}
-                  <div className="tools-arrange-row" data-arrange={taskKey}>
-                    <Row
-                      item={o}
-                      title={name}
-                      list={lookup.get(o.list)}
-                      open={() => (selected ? setSelected(toggle(selected, o.key)) : a.open(o))}
-                      check={() => a.complete(o)}
-                      drag={!selected && !o.date}
-                      info={o.kind === 'note' ? t(' · Note', ' · Заметка') : undefined}
-                    />
-                  </div>
                   {hasChildren && (
                     <IconButton
+                      className="arrange-fold"
                       label={
                         (folded.has(taskKey)
                           ? t('Expand ', 'Развернуть ')
@@ -421,6 +466,17 @@ export function Arrange({
                       {folded.has(taskKey) ? <ChevronRight /> : <ChevronDown />}
                     </IconButton>
                   )}
+                  <div className="tools-arrange-row" data-arrange={taskKey} title={name}>
+                    <Row
+                      item={o}
+                      title={name}
+                      list={rowList}
+                      open={() => (selected ? setSelected(toggle(selected, o.key)) : a.open(o))}
+                      check={() => a.complete(o)}
+                      drag={!selected && !o.date}
+                      info={o.kind === 'note' ? t(' · Note', ' · Заметка') : undefined}
+                    />
+                  </div>
                   <IconButton
                     label={t('Actions for ', 'Действия · ') + name}
                     data-arrange={JSON.stringify([token, 'menu', o.key])}
@@ -452,8 +508,8 @@ export function Arrange({
         <p className="drop-tip">
           <GripVertical size={17} />
           {t(
-            'Drag a task onto the calendar or open it to pick a time.',
-            'Перетащите задачу на календарь или откройте её и выберите время.',
+            'Drag to the calendar or click to set a time.',
+            'Перетащите в календарь или нажмите, чтобы выбрать время.',
           )}
         </p>
       )}
@@ -461,7 +517,7 @@ export function Arrange({
   )
 }
 
-const searchIcons = { tasks: Square, notes: FileText, lists: ListIcon, tags: Hash, filters: ListFilter }
+const searchIcons = { tasks: Circle, notes: FileText, lists: ListIcon, tags: Hash, filters: ListFilter }
 export function SearchTasks({ data, actions: a, close }: Shared) {
   const { t, ru, when, time } = useText()
   const [q, setQ] = useState('')
@@ -603,7 +659,9 @@ export function SearchTasks({ data, actions: a, close }: Shared) {
                     const i = position++
                     const o = 'kind' in hit.target ? hit.target : null
                     const Glyph = o?.done
-                      ? Check
+                      ? o.kind === 'task'
+                        ? CircleCheck
+                        : Check
                       : o?.kind === 'event'
                         ? CalendarDays
                         : !o && 'query' in hit.target && hit.target.query?.startsWith('folder:')

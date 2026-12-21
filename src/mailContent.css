@@ -1,0 +1,112 @@
+.mail-content {
+  min-width: 0;
+}
+.mail-content:not(:last-child) {
+  margin-bottom: 20px;
+}
+.mail-format {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  justify-content: flex-end;
+  margin: -4px 0 10px;
+  color: var(--mail-sub);
+  font-size: 12px;
+}
+.mail-format button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: inherit;
+  min-height: 26px;
+  padding: 3px 7px;
+  border-radius: 5px;
+  font-weight: 450;
+  font-size: 12px;
+}
+.mail-format button:hover {
+  background: var(--surface-raised);
+  color: var(--ink);
+}
+.mail-format button svg {
+  width: 14px;
+  height: 14px;
+}
+.mail-frame {
+  display: block;
+  position: relative;
+  width: 100%;
+  height: 1px;
+  overflow: hidden;
+  border-radius: 6px;
+  background: #fff;
+  isolation: isolate;
+}
+.mail-frame iframe {
+  position: absolute;
+  inset: 0 auto auto 0;
+  border: none;
+  display: block;
+  width: 100%;
+  transform-origin: top left;
+  color-scheme: light;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.mail-body .mail-text-link {
+  display: inline;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: inherit;
+  font-size: inherit;
+  color: var(--mail-fresh);
+  user-select: text;
+  -webkit-user-select: text;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  text-align: start;
+}
+.mail-body .mail-text-link svg {
+  display: inline;
+  vertical-align: middle;
+}
+@container letter (max-width:460px) {
+  .mail-format {
+    gap: 2px;
+  }
+  .mail-format button {
+    padding-inline: 5px;
+    font-size: 11.5px;
+  }
+}
+.mail-frame[hidden] {
+  display: none;
+}
+.mail-link-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.mail-link-layer button:not([hidden]),
+.mail-link-layer button span {
+  position: absolute;
+  pointer-events: auto;
+  display: block;
+  min-height: 0;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  box-shadow: none;
+  transform: none;
+  cursor: pointer;
+}
+.mail-link-layer button[hidden] {
+  display: none;
+}
+.mail-link-layer button:focus-visible,
+.mail-link-layer button:focus-visible span {
+  outline: 2px solid #477ee4;
+  outline-offset: 1px;
+}

@@ -105,7 +105,7 @@ pub(super) fn import(app: &tauri::AppHandle, service: &str) -> Result<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::mail::GoogleSetup;
+    use crate::mail::ProviderSetup;
 
     const FIXTURE: &str = r#"{"installed":{
         "client_id":"123-test.apps.googleusercontent.com",
@@ -155,6 +155,10 @@ mod tests {
     #[test]
     fn setup_targets_are_closed_and_never_accept_external_urls() {
         for (target, url) in [
+            (
+                "mailRuPassword",
+                "https://account.mail.ru/user/2-step-auth/passwords/",
+            ),
             ("appPassword", "https://myaccount.google.com/apppasswords"),
             ("oauth", "https://console.cloud.google.com/auth/clients"),
             (
@@ -162,9 +166,9 @@ mod tests {
                 "https://console.cloud.google.com/apis/library/gmail.googleapis.com",
             ),
         ] {
-            let parsed: GoogleSetup = serde_json::from_value(target.into()).unwrap();
+            let parsed: ProviderSetup = serde_json::from_value(target.into()).unwrap();
             assert_eq!(parsed.url(), url);
         }
-        assert!(serde_json::from_value::<GoogleSetup>("https://example.test".into()).is_err());
+        assert!(serde_json::from_value::<ProviderSetup>("https://example.test".into()).is_err());
     }
 }

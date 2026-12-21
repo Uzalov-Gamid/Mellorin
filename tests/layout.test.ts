@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { empty, newTask, expand, splitDays, type Task, type Snapshot, type Block } from '../src/model'
 import {
   position,
+  timedCardRects,
   snap,
   steady,
   forLayer,
@@ -69,6 +70,80 @@ describe('time grid', () => {
           if (left.item.end <= right.item.start) continue
           expect(left.lane + left.span <= right.lane || right.lane + right.span <= left.lane).toBe(true)
         }
+    }
+  })
+  it('uses exact time boundaries for touching ranges, overlaps and point reminders', () => {
+    const second = 1 / 60
+    const a = { start: 540, end: 540 + second }
+    const b = { start: a.end, end: a.end + second }
+    expect(position([a, b]).map((row) => row.lanes)).toEqual([1, 1])
+    expect(position([a, { ...b, start: a.start + second / 2 }]).map((row) => row.lanes)).toEqual([2, 2])
+    const reminder = { start: 541, end: 541 }
+    expect(position([reminder, { ...reminder }]).map((row) => row.lanes)).toEqual([2, 2])
+  })
+  it('keeps every packed row within the surrounding occupied intervals with no spare space', () => {
+    const rows = [
+      { start: 0, end: 540 },
+      { start: 540, end: 555 },
+      { start: 555, end: 570 },
+      { start: 570, end: 630 },
+    ]
+    const rects = timedCardRects(rows, 0.6)
+    expect(rects.get(rows[1])).toEqual({ top: 324, height: 9 })
+    expect(rects.get(rows[2])).toEqual({ top: 333, height: 9 })
+  })
+  it('borrows spare height on either side of short back-to-back tasks without changing their times', () => {
+    const wake = { start: 540, end: 555 }
+    const breakfast = { start: 555, end: 570 }
+    for (const rows of [
+      [wake, breakfast],
+      [{ start: 0, end: 540 }, wake, breakfast],
+      [wake, breakfast, { start: 600, end: 660 }],
+    ]) {
+      const original = structuredClone(rows)
+      const rects = timedCardRects(rows, 0.6)
+      const first = rects.get(wake)!,
+        second = rects.get(breakfast)!
+      expect(first.height).toBeGreaterThanOrEqual(16)
+      expect(second.height).toBeGreaterThanOrEqual(16)
+      expect(first.top + first.height).toBeLessThanOrEqual(second.top)
+      expect(rows).toEqual(original)
+    }
+  })
+  it('fits a 15-minute wake-up and a 30-minute breakfast after sleep at minimum zoom', () => {
+    const rows = [
+      { start: 0, end: 540 },
+      { start: 540, end: 555 },
+      { start: 555, end: 585 },
+      { start: 600, end: 660 },
+    ]
+    const rects = timedCardRects(rows, 0.6)
+    expect(rects.get(rows[1])).toEqual({ top: 325, height: 16 })
+    expect(rects.get(rows[2])).toEqual({ top: 343, height: 16 })
+    expect(rects.get(rows[3])?.top).toBe(361)
+  })
+  it('keeps real overlaps anchored and adjacent rows disjoint across zooms and midnight', () => {
+    const rows = [
+      { start: 0, end: 15 },
+      { start: 15, end: 30 },
+      { start: 17, end: 44 },
+      { start: 30, end: 31 },
+      { start: 44, end: 45 },
+      { start: 1425, end: 1440 },
+    ]
+    for (const scale of [0.6, 1.4, 2]) {
+      const rects = timedCardRects(rows, scale)
+      for (const [i, row] of rows.entries()) {
+        const rect = rects.get(row)!
+        expect(rect.top).toBeGreaterThanOrEqual(0)
+        expect(rect.height).toBeGreaterThan(0)
+        expect(rect.top + rect.height).toBeLessThanOrEqual(1440 * scale)
+        for (const later of rows.slice(i + 1)) {
+          if (later.start < row.end)
+            expect(Math.abs(rect.top - row.start * scale)).toBeLessThanOrEqual(1)
+          else expect(rect.top + rect.height).toBeLessThanOrEqual(rects.get(later)!.top)
+        }
+      }
     }
   })
   it('snaps whichever edge is closest while preserving duration', () => {

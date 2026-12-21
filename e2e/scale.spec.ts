@@ -85,6 +85,61 @@ test('a WebKit pinch and control-wheel zoom keep the time under the pointer fixe
   expect(Math.abs((await instant(p)) - start)).toBeLessThan(1.2)
   await ready(p)
 })
+for (const theme of ['light', 'dark']) {
+  test(
+    'completed tasks keep the same hatch across zoom levels and calendar views in ' + theme,
+    async ({ page }) => {
+      await page.evaluate(
+        async ({ dir, theme }) => {
+          const { native, load, save } = await import(dir + 'storage.ts')
+          if (native) throw new Error('Browser fixtures only')
+          const { newTask } = await import(dir + 'model.ts')
+          const store = await load(false)
+          const date = '2030-04-15'
+          await save(store, {
+            ...store.data,
+            tasks: [
+              { ...newTask('work', date, 420, 'Exercise'), duration: 180 },
+              { ...newTask('work', date, null, 'Document'), done: true, completedOn: date },
+            ],
+            settings: [{ ...store.data.settings[0], theme, mode: 'week', zoom: 64, showDone: true }],
+          })
+        },
+        { dir: '/src/', theme },
+      )
+      await page.reload()
+      const card = day(page).locator('.event').filter({ hasText: 'Exercise' })
+      await expect(card).toHaveCSS('background-image', 'none')
+      await card.locator('.tick').click()
+      await page.mouse.move(10, 30)
+      await expect(card).toHaveCSS('background-image', /^linear-gradient/)
+      const pattern = await card.evaluate((el) => getComputedStyle(el).backgroundImage)
+      await gesture(page, 'gesturestart')
+      for (const zoom of [36, 44, 96, 152]) {
+        await gesture(page, 'gesturechange', zoom / 64)
+        await expect.poll(() => hour(page)).toBe(zoom)
+        await expect(card).toHaveCSS('background-image', pattern)
+        await expect(card).toHaveCSS('background-size', '8px 8px')
+        await expect(card).toHaveCSS('background-repeat', 'repeat')
+      }
+      await gesture(page, 'gestureend')
+      await expect(grid(page).locator('.all-item').filter({ hasText: 'Document' })).toHaveCSS(
+        'background-size',
+        '8px 8px',
+      )
+      await page.keyboard.press('4')
+      await expect(page.locator('.month .all-item').filter({ hasText: 'Exercise' })).toHaveCSS(
+        'background-size',
+        '8px 8px',
+      )
+      await btn(page, 'Open all tasks').click()
+      await expect(page.locator('#list-day .day-entry').filter({ hasText: 'Exercise' })).toHaveCSS(
+        'background-size',
+        '8px 8px',
+      )
+    },
+  )
+}
 test('a horizontal gesture shifts by visible days and still fits a narrow week', async ({ page: p }) => {
   const move = async (count: number, first: string) => {
     const consumed = await grid(p).evaluate((el, count) => {

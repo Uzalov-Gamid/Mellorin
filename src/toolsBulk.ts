@@ -270,6 +270,31 @@ export function timing(o: Occurrence, change: BulkSchedule): Patch {
   return patch
 }
 
+type TagChange = Extract<BulkAction, { kind: 'tags' }>
+function changedTags(tags: string[], action: TagChange) {
+  const remove = new Set(action.remove)
+  const result = [
+    ...new Set([
+      ...tags.filter((t) => !remove.has(t)),
+      ...action.add.map((t) => t.trim()).filter(Boolean),
+    ]),
+  ]
+  requireTrue(result.length <= 250, 'Too many tags.', 'Слишком много тегов.')
+  return result
+}
+
+// A broad tag change is a delta on each distinct set, not a replacement
+// with the tags of whichever occurrence happened to be selected first.
+function seriesTags(before: Task, updated: Task, from: Day, scope: Scope, action: TagChange): Task {
+  const skip = { ...updated.skip }
+  for (const [date, patch] of Object.entries(before.skip)) {
+    if (!patch || (scope === 'following' && date < from)) continue
+    if (patch.done || patch.abandoned) skip[date] = { ...skip[date], tags: patch.tags ?? before.tags }
+    else if (patch.tags) skip[date] = { ...skip[date], tags: changedTags(patch.tags, action) }
+  }
+  return { ...updated, skip }
+}
+
 export function bulkPatch(o: Occurrence, action: BulkAction, first: Day, day = today()): Patch | null {
   switch (action.kind) {
     case 'date': {
@@ -319,17 +344,8 @@ export function bulkPatch(o: Occurrence, action: BulkAction, first: Day, day = t
         section: action.section,
         parent: o.list === action.list ? o.parent : undefined,
       }
-    case 'tags': {
-      const remove = new Set(action.remove)
-      const tags = [
-        ...new Set([
-          ...o.tags.filter((t) => !remove.has(t)),
-          ...action.add.map((t) => t.trim()).filter(Boolean),
-        ]),
-      ]
-      requireTrue(tags.length <= 250, 'Too many tags.', 'Слишком много тегов.')
-      return { tags }
-    }
+    case 'tags':
+      return { tags: changedTags(o.tags, action) }
     case 'status':
       requireTrue(
         o.kind === 'task',
@@ -536,7 +552,7 @@ export function applyBulk(
     return result
   }
   let next = data
-  let movedParents: Map<string, string | undefined> | undefined
+  let movedTasks: Map<string, Task> | undefined
   if (action.kind === 'list') {
     const list = data.lists.find((l) => l.id === action.list && !l.archived)
     requireTrue(
@@ -557,7 +573,21 @@ export function applyBulk(
     // an independent section stays linked when its parent moves within a list.
     if (roots.length) next = transfer(data, roots, action.list, action.section)
     if (rows.every((o) => !o.recurring)) return next
-    if (roots.length) movedParents = new Map(next.tasks.map((t) => [t.id, t.parent]))
+    if (roots.length) {
+      movedTasks = new Map(next.tasks.map((t) => [t.id, t]))
+      // Only a real change of the series destination conflicts. A child in
+      // its own section can stay there while its parent moves in the list.
+      for (const [row] of groups) {
+        if (!row.recurring || scopes[row.id] === 'all') continue
+        const before = sources.get(row.id)!
+        const moved = movedTasks.get(row.id)!
+        requireTrue(
+          before.list === moved.list && resolve(before.section) === resolve(moved.section),
+          'Moving the parent would move the entire subtask series. Select just the subtask or choose its entire series.',
+          'Вместе с родителем переместится вся серия подзадачи. Оставьте в выделении только подзадачу или выберите для неё всю серию.',
+        )
+      }
+    }
   }
   const common: Edit[] = []
   const plain = new Map<string, Task | null>()
@@ -603,13 +633,24 @@ export function applyBulk(
             action.kind === 'shift' ||
             (action.kind === 'date' && action.keepGaps))
         const base = preservingOffset ? localOccurrence({ ...source, skip: {} }, o.original) : o
-        const patch = bulkPatch(base, action, first, day)
-        if (action.kind === 'list' && scope === 'all' && patch) patch.parent = movedParents?.get(o.id)
+        const patch: Patch | null =
+          broad && action.kind === 'tags'
+            ? { tags: changedTags(source.tags, action) }
+            : bulkPatch(base, action, first, day)
+        if (action.kind === 'list' && scope === 'all' && patch)
+          patch.parent = movedTasks?.get(o.id)?.parent
         if (source.timeZone && patch?.date && !('start' in patch)) patch.start = o.start
         if (action.kind === 'schedule' && action.changes.zone && patch?.date && patch.start != null) {
           if (o.recurring && !broad)
             Object.assign(patch, inDeviceTime(patch.date, patch.start, action.changes.zone))
-          else explicitlyZoned = true
+          else {
+            explicitlyZoned = true
+            // editTasks expects device time and converts it back to the original
+            // series zone. Preserve the requested wall clock through that step
+            // before assigning the new zone to just the edited series or tail.
+            if (broad && source.timeZone)
+              Object.assign(patch, inDeviceTime(patch.date, patch.start, source.timeZone))
+          }
         }
         const single = o.recurring && scopes[o.id] === 'one' && action.kind !== 'status'
         return { occ: base, patch, single }
@@ -649,6 +690,8 @@ export function applyBulk(
     if (!target || action.kind === 'remove') continue
     if (explicitlyZoned && action.kind === 'schedule')
       target = { ...target, timeZone: action.changes.zone }
+    if (broad && action.kind === 'tags')
+      target = seriesTags(source, target, row.original!, scope, action)
     if (broad && (action.kind === 'shift' || action.kind === 'drag'))
       target = restoreOffsets(source, target, row.original!, scope, action)
     if (broad && action.kind === 'date' && action.keepGaps)
@@ -673,6 +716,11 @@ export function applyBulk(
     const remaining = new Set(next.tasks.map((t) => t.id))
     const removed = ids.filter((key) => !remaining.has(key))
     const branches = branchIds(data.tasks, removed)
+    requireTrue(
+      !groups.some(([o]) => o.recurring && scopes[o.id] !== 'all' && branches.has(o.id)),
+      'Deleting the parent would delete the entire subtask series. Turn off “Include subtasks of removed parents” or choose the entire series.',
+      'Вместе с родителем удалится вся серия подзадачи. Снимите флажок «Включая подзадачи удалённых родителей» или выберите для неё всю серию.',
+    )
     next = normaliseTree({ ...next, tasks: next.tasks.filter((t) => !branches.has(t.id)) })
   }
   return action.kind === 'remove' ? collectDeleted(data, next, groups, scopes) : next

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { native } from './storage'
 
@@ -10,16 +10,51 @@ export const labels = {
   anthropic: 'Anthropic',
 }
 export type Provider = keyof typeof labels
-export type Agent = { id: Provider; model: string; connected: boolean }
+export type Agent = { id: Provider; model: string; connected: boolean; generation: number }
 export const isApi = (id: Provider) => id === 'openai' || id === 'anthropic'
 const defaultKey = 'mellorin-default-provider'
 const event = 'mellorin-agents'
+const connectionKey = 'mellorin-provider-version'
+export function connectionsChanged() {
+  // Notify other windows without writing provider details to browser storage.
+  localStorage.setItem(connectionKey, crypto.randomUUID())
+  window.dispatchEvent(new Event(event))
+}
+// Retain only the provider and a known error code while the app is open.
+// Never persist provider diagnostics, prompts, addresses or credentials.
+let issues: Partial<Record<Provider, string>> = {}
+const listeners = new Set<() => void>()
+function subscribe(listener: () => void) {
+  listeners.add(listener)
+  return () => {
+    listeners.delete(listener)
+  }
+}
+export function connectionResult(id: Provider, reason?: unknown) {
+  const code = String(reason ?? '')
+  if (
+    code &&
+    ![
+      'agent-limit',
+      'agent-login',
+      'agent-codex-api',
+      'agent-claude-external',
+      'agent-key',
+      'agent-install',
+      'agent-model',
+    ].includes(code)
+  )
+    return
+  issues = { ...issues, [id]: code || undefined }
+  listeners.forEach((listener) => listener())
+}
 export function setDefault(id: string) {
   localStorage.setItem(defaultKey, id)
   window.dispatchEvent(new Event(event))
 }
 export function useAgents(demo: boolean) {
   const enabled = native && !demo
+  const failures = useSyncExternalStore(subscribe, () => issues)
   const [rows, setRows] = useState<Agent[]>([])
   const [error, setError] = useState(false)
   const [preferred, setPreferred] = useState('')
@@ -44,7 +79,7 @@ export function useAgents(demo: boolean) {
         })
     }
     function sync(e: StorageEvent) {
-      if (e.key === defaultKey) refresh()
+      if (e.key === defaultKey || e.key === connectionKey) refresh()
     }
     refresh()
     window.addEventListener(event, refresh)
@@ -62,6 +97,7 @@ export function useAgents(demo: boolean) {
     rows: enabled ? rows : [],
     connected,
     error,
+    failures,
     preferred: connected.find((row) => row.id === preferred)?.id ?? '',
     refresh: () => window.dispatchEvent(new Event(event)),
   }
@@ -75,6 +111,26 @@ export function agentError(reason: unknown, ru: boolean): string {
     'agent-login': [
       'Sign in through the command-line app first.',
       'Сначала войдите через консольное приложение.',
+    ],
+    'agent-limit': [
+      'Usage limit reached. Try later or choose another agent for this chat.',
+      'Лимит исчерпан. Повторите позже или выберите другого агента для этого чата.',
+    ],
+    'agent-codex-api': [
+      'Codex is using an API key. Sign in with ChatGPT through Codex or connect OpenAI separately.',
+      'В Codex используется ключ API. Войдите через ChatGPT в Codex или подключите OpenAI отдельно.',
+    ],
+    'agent-claude-external': [
+      'Use your subscription directly in Claude Code. For chat here, connect the Anthropic API.',
+      'Используйте подписку в самом Claude Code. Для чата здесь подключите Anthropic по ключу API.',
+    ],
+    'agent-terminal': [
+      'Open Terminal from Applications → Utilities.',
+      'Откройте Терминал через Программы → Утилиты.',
+    ],
+    'agent-changed': [
+      'This connection changed. Check the agent and select the context again.',
+      'Подключение изменилось. Проверьте агента и выберите контекст заново.',
     ],
     'agent-key': ['Check the API key and its permissions.', 'Проверьте ключ API и его права.'],
     'agent-model': [

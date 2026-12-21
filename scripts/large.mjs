@@ -38,7 +38,16 @@ try {
   console.log('Backup size', Buffer.byteLength(json), 'bytes')
   const restored = measure('Restore and validate', () => restore(json))
   assert.equal(restored.tasks.length, count)
-  assert.equal(backup(restored), backup(restore(backup(restored))))
+  // Each export records its own time. Compare every persisted field and
+  // validate both timestamps independently of the time spent restoring.
+  const first = backup(restored)
+  const second = backup(restore(first))
+  const payload = (text) => {
+    const { savedAt, ...content } = JSON.parse(text)
+    assert.equal(new Date(savedAt).toISOString(), savedAt)
+    return content
+  }
+  assert.deepEqual(payload(second), payload(first))
   assert.equal(importSource(restored, preview).added, 0)
   assert.deepEqual(readListOrder([...restored.lists].reverse()), restored.lists)
   const visible = measure('Project a week', () => calendarItems(restored, '2030-04-15', '2030-04-21'))

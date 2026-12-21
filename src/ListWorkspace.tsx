@@ -716,7 +716,7 @@ type DragSource =
   | { type: 'card'; id: string; nested: boolean; list: string; section?: string }
 type DropTarget = { mark: string; before?: string }
 type Draft = { title: string; notes: string }
-type SectionDialog = { before?: string; edit?: Section; position?: number }
+type SectionDialog = { before?: string; edit?: Section; position?: number; choosePosition?: boolean }
 export default function Lists({
   data,
   actions: a,
@@ -999,8 +999,10 @@ export default function Lists({
     ? sectionIndex.get(section.edit.id)?.title !== section.edit.title
     : section?.before !== undefined && !sectionIndex.has(section.before)
   const remaining = section?.edit && orderedSections.find((s) => s.id !== section.edit?.id)
+  const validSectionName =
+    board && !section?.edit ? /[^\s\p{Default_Ignorable_Code_Point}]/u.test(name) : !!name.trim()
   function save() {
-    if (!name.trim() || !section || !list || staleSection) return
+    if (!validSectionName || !section || !list || staleSection) return
     const changed = saveSection(
       { ...list, sections: orderedSections },
       { id: section.edit?.id ?? id(), title: name.trim() },
@@ -1279,7 +1281,7 @@ export default function Lists({
     const provider = meeting?.links[0].provider
     const listMeta = !list && l && owner !== o.list
     const hasMeta =
-      listMeta || o.recurring || o.checks.length || o.tags.length || o.priority || o.reminder
+      listMeta || o.showRepeatIcon || o.checks.length || o.tags.length || o.priority || o.reminder
     const late = !closed(o) && !!o.date && o.date < today()
     const absoluteTime = o.start === null ? '' : time(o.start)
     const range =
@@ -1393,7 +1395,7 @@ export default function Lists({
                     <ListDot list={l} /> {l.title}
                   </span>
                 )}
-                {o.recurring && (
+                {o.showRepeatIcon && (
                   <span title={t('Repeating task', 'Повторяющаяся задача')}>
                     <Repeat2 aria-hidden="true" />
                   </span>
@@ -1598,7 +1600,10 @@ export default function Lists({
           <IconButton
             className="insert-section"
             label={t('Insert before ', 'Вставить перед ') + c.title}
-            onClick={() => showSection({ before: c.id })}
+            onClick={(e) => {
+              e.currentTarget.focus({ preventScroll: true })
+              showSection({ before: c.id })
+            }}
           >
             <Plus />
           </IconButton>
@@ -1730,7 +1735,11 @@ export default function Lists({
           <IconButton
             label={t('Add section', 'Добавить секцию')}
             aria-haspopup="dialog"
-            onClick={() => showSection({ before: orderedSections[0].id })}
+            onClick={(e) => {
+              // WebKit does not focus a clicked button. Sheet restores the focused trigger on close.
+              if (board) e.currentTarget.focus({ preventScroll: true })
+              showSection(board ? { choosePosition: true } : { before: orderedSections[0].id })
+            }}
           >
             <ListPlus />
           </IconButton>
@@ -1811,7 +1820,7 @@ export default function Lists({
             {groups.map(column)}
             {!board && <ShowMore count={listLimit} total={total} onClick={() => more('list')} />}
             <ShowMore groups count={groupLimit} total={shown.length} onClick={() => more('groups')} />
-            {editingSections && (
+            {editingSections && !board && (
               <button className="plain new-section" onClick={() => showSection({})}>
                 <Plus />
                 {t('Add section at end', 'Добавить секцию в конце')}
@@ -1921,6 +1930,27 @@ export default function Lists({
                   )}
                 </p>
               )}
+              {section.choosePosition && !staleSection && (
+                <label>
+                  {t('Position', 'Позиция')}
+                  <AppSelect
+                    aria-label={t('Position', 'Позиция')}
+                    value={orderedSections.findIndex((s) => s.id === section.before)}
+                    onValueChange={(next) =>
+                      setSection({ ...section, before: orderedSections[+next]?.id })
+                    }
+                  >
+                    <option value={-1}>{t('At end', 'В конец')}</option>
+                    {orderedSections.map((s, i) => (
+                      <option key={s.id} value={i}>
+                        {i === 0
+                          ? t('At start', 'В начало')
+                          : t('Before ' + s.title, 'Перед «' + s.title + '»')}
+                      </option>
+                    ))}
+                  </AppSelect>
+                </label>
+              )}
               {section.edit && !staleSection && orderedSections.length > 1 && (
                 <label>
                   {t('Position', 'Позиция')}
@@ -2002,7 +2032,7 @@ export default function Lists({
               <button type="button" className="plain" onClick={() => setSection(null)}>
                 {t('Cancel', 'Отмена')}
               </button>
-              <button className="primary" disabled={!!staleSection || !name.trim()}>
+              <button className="primary" disabled={!!staleSection || !validSectionName}>
                 {t('Save', 'Сохранить')}
               </button>
             </footer>

@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react'
-import { CalendarDays, CheckSquare, Notebook, Repeat2, Square, X } from 'lucide-react'
+import { CalendarDays, Circle, CircleCheck, Notebook, Repeat2, X } from 'lucide-react'
 import type { Day, Occurrence } from './model'
 import { sumDays } from './model'
 import { meetingFor, meetingName, displayTitle } from './meeting'
@@ -8,6 +8,7 @@ import { bulkPatch, BulkError, type BulkAction } from './toolsBulk'
 import { IconButton, useText } from './ui'
 
 type Props = {
+  startCollapsed?: boolean
   rows: Occurrence[]
   action: BulkAction | null
   start: Day
@@ -18,10 +19,10 @@ const step = 40
 
 // Use the very same projection as Apply. No shadow copy of the user's tasks
 // is created by the preview, and an incomplete field never changes the draft.
-export function EditorSelection({ rows, action, start, deselect }: Props) {
+export function EditorSelection({ rows, action, start, deselect, startCollapsed }: Props) {
   const { t, ru, when, time } = useText()
   const [limit, setLimit] = useState(step)
-  const [open, setOpen] = useState(!!deselect)
+  const [open, setOpen] = useState(!!deselect && !startCollapsed)
   const summary = useRef<HTMLDetailsElement>(null)
   const restore = useRef<number | null>(null)
   useLayoutEffect(() => {
@@ -91,8 +92,8 @@ export function EditorSelection({ rows, action, start, deselect }: Props) {
             const Type =
               o.kind === 'task'
                 ? o.done
-                  ? CheckSquare
-                  : Square
+                  ? CircleCheck
+                  : Circle
                 : o.kind === 'note'
                   ? Notebook
                   : CalendarDays
@@ -102,7 +103,7 @@ export function EditorSelection({ rows, action, start, deselect }: Props) {
                 <div className="selection-info">
                   <strong title={title}>
                     {title}
-                    {o.recurring && (
+                    {o.showRepeatIcon && (
                       <Repeat2 aria-label={t('Repeating task', 'Повторяющаяся задача')} size={13} />
                     )}
                   </strong>

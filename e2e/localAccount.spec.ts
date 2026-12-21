@@ -30,6 +30,7 @@ async function desktop(page: Page, initial: 'signup' | 'legacy') {
       let revision = 0
       Object.assign(window, {
         isTauri: true,
+        __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener: () => undefined },
         __TAURI_INTERNALS__: {
           metadata: { currentWindow: { label: 'main' } },
           transformCallback: () => 1,
@@ -84,6 +85,14 @@ test('signup and remembered login gate the calendar until credentials are accept
   const calls = await desktop(page, 'signup')
   await expect(page.getByRole('heading', { name: 'Welcome to Mellorin' })).toBeVisible()
   await expect(calendar(page)).toHaveCount(0)
+  await expect(field(page, 'Email')).toHaveCount(0)
+  await button(page, 'Sign in').click()
+  await expect(page.getByRole('heading', { name: 'No local account yet' })).toBeVisible()
+  await button(page, 'Back').click()
+  await button(page, 'Create account').click()
+  await button(page, 'Cancel').click()
+  await button(page, 'Create account').click()
+  await expect(field(page, 'Email')).toBeFocused()
   await field(page, 'Email').fill(email)
   await field(page, 'Password').fill(password)
   await field(page, 'Confirm password').fill('mismatched value')
@@ -110,6 +119,7 @@ test('signup and remembered login gate the calendar until credentials are accept
   await button(page, 'Sign in').click()
   await expect(page.getByRole('alert')).toHaveText('Email or password is incorrect.')
   await expect(field(page, 'Password')).toHaveValue('')
+  await expect(field(page, 'Password')).toBeFocused()
   await expect(calendar(page)).toHaveCount(0)
   expect(calls.slice(calls.lastIndexOf('account_logout'))).toEqual([
     'account_logout',
@@ -148,4 +158,119 @@ test('an existing calendar can register its local owner from Profile without rep
   await expect(await profile(page)).toContainText(email)
   await expect(button(page, 'Create account')).toHaveCount(0)
   await expect(button(page, 'Sign out')).toBeEnabled()
+})
+
+test('first launch fits narrow windows and honours reduced motion', async ({ page }) => {
+  await page.setViewportSize({ width: 340, height: 520 })
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await desktop(page, 'signup')
+  const root = page.locator('.account-start')
+  await expect(root).toBeVisible()
+  expect(await root.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+  expect(await root.evaluate((el) => el.getAnimations({ subtree: true }).length)).toBe(0)
+  await button(page, 'Create account').click()
+  expect(await root.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+  await signup(page)
+})
+
+test('inaccessible profile can retry without opening a blank calendar', async ({ page }) => {
+  await page.addInitScript(() => {
+    let attempt = 0
+    Object.assign(window, {
+      isTauri: true,
+      __TAURI_INTERNALS__: {
+        metadata: { currentWindow: { label: 'main' } },
+        async invoke(command: string) {
+          if (command !== 'account_status') throw Error('locked')
+          if (attempt++ === 0) throw 'account-busy'
+          if (attempt === 2) throw 'account-storage'
+          return { phase: 'login' }
+        },
+      },
+    })
+  })
+  await page.goto('/')
+  await expect(page.getByRole('heading', { name: 'Couldn’t open your profile' })).toBeVisible()
+  await expect(page.getByRole('alert')).toContainText('This profile is in use.')
+  await expect(calendar(page)).toHaveCount(0)
+  await button(page, 'Try again').click()
+  await expect(page.getByRole('alert')).toContainText('Your calendar is unchanged.')
+  await button(page, 'Try again').click()
+  await expect(field(page, 'Email')).toBeVisible()
+  await expect(button(page, 'Create account')).toHaveCount(0)
+})
+
+test('welcome ribbons move independently of the form and react to system motion settings', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await desktop(page, 'signup')
+  const art = page.locator('.welcome-art')
+  await expect(art).toBeVisible()
+  const curves = () =>
+    art
+      .locator('svg')
+      .evaluateAll((svgs) => svgs.map((svg) => svg.querySelector('path')!.getPointAtLength(240).y))
+  const initial = await curves()
+  const action = button(page, 'Create account')
+  const position = await action.boundingBox()
+  await expect
+    .poll(async () => (await curves()).every((y, index) => Math.abs(y - initial[index]) > 1))
+    .toBe(true)
+  expect(await action.boundingBox()).toEqual(position)
+  await action.click()
+  await field(page, 'Email').fill(email)
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  const nextFrames = () =>
+    page.evaluate(
+      () =>
+        new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))),
+    )
+  await nextFrames()
+  const paused = await curves()
+  await nextFrames()
+  expect(await curves()).toEqual(paused)
+  await expect(field(page, 'Email')).toHaveValue(email)
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await expect.poll(curves).not.toEqual(paused)
+  await expect(field(page, 'Email')).toBeFocused()
+})
+
+test('registration validates locally, focuses the field and respects keyboard order', async ({
+  page,
+}) => {
+  const calls = await desktop(page, 'signup')
+  const create = button(page, 'Create account')
+  await create.click()
+  const address = field(page, 'Email')
+  const secret = field(page, 'Password')
+  const confirmation = field(page, 'Confirm password')
+  await address.fill('reader@localhost')
+  await secret.fill(password)
+  await confirmation.fill(password)
+  await create.click()
+  await expect(address).toBeFocused()
+  await expect(address).toHaveAttribute('aria-invalid', 'true')
+  await expect(page.getByRole('alert')).toHaveText('Enter a valid email address.')
+  await expect(secret).toHaveValue(password)
+  await address.fill(email)
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  for (const invalid of ['short', '        ', '𐐀𐐀𐐀𐐀']) {
+    await secret.fill(invalid)
+    await confirmation.fill(invalid)
+    await create.click()
+    await expect(secret).toBeFocused()
+    await expect(secret).toHaveAttribute('aria-invalid', 'true')
+    await expect(page.getByRole('alert')).toContainText('8–1024')
+  }
+  expect(calls).toEqual(['account_status'])
+  await secret.fill(password)
+  await secret.press('Tab')
+  await expect(confirmation).toBeFocused()
+  await confirmation.fill(password)
+  // macOS may skip buttons during Tab navigation. Enter on the last
+  // field must submit, whichever keyboard setting the user selected.
+  await confirmation.press('Enter')
+  await expect(calendar(page)).toBeVisible()
+  expect(calls.filter((command) => command === 'account_register')).toHaveLength(1)
 })

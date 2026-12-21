@@ -1,26 +1,87 @@
 .account-start {
+  position: relative;
+  isolation: isolate;
   height: 100dvh;
   overflow: auto;
-  background: var(--paper);
-  color: var(--ink);
+  color-scheme: dark;
+  color: #f3f3f6;
+  background: #0e0e11;
   display: flex;
   flex-direction: column;
-  padding: 0 24px 48px;
+  padding: 48px 24px;
 }
-.account-start > div {
-  flex: none;
+.account-drag {
+  position: absolute;
+  inset: 0 0 auto;
   height: 48px;
 }
+.welcome-art {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: -1;
+}
+.welcome-art svg {
+  position: absolute;
+  height: 100%;
+  width: min(36%, calc(50% - 208px));
+  min-width: 0;
+}
+.welcome-art svg:first-child {
+  left: 0;
+}
+.welcome-art svg:last-child {
+  right: 0;
+}
+@media (max-width: 680px) {
+  .welcome-art svg {
+    width: 52%;
+    height: 28%;
+    opacity: 0.64;
+  }
+  .welcome-art svg:first-child {
+    bottom: 0;
+  }
+  .welcome-art svg:last-child {
+    top: 0;
+  }
+}
+@media (max-width: 680px) and (max-height: 740px) {
+  .welcome-art svg {
+    height: 18%;
+    width: 40%;
+    opacity: 0.46;
+  }
+  .account-start:has(.account-form) .welcome-art {
+    display: none;
+  }
+}
 .account-start section {
-  width: min(100%, 390px);
+  width: min(100%, 368px);
   margin: auto;
+  text-align: center;
+}
+.welcome-mark {
+  display: block;
+  width: 48px;
+  margin: 0 auto 24px;
+}
+.account-start section:has(.account-greeting) .welcome-mark {
+  width: 70px;
+  margin-bottom: 32px;
 }
 .account-start h1 {
-  font-size: 21px;
-  font-weight: 580;
-  line-height: 1.25;
-  letter-spacing: -0.7px;
-  margin: 0 0 8px;
+  font-size: 30px;
+  font-weight: 600;
+  line-height: 1.24;
+  letter-spacing: -1.1px;
+  margin: 0 0 12px;
+  text-wrap: balance;
+  outline: none;
+}
+.account-start .account-greeting {
+  font-size: clamp(28px, 5vw, 36px);
 }
 .account-start p,
 .local-access p,
@@ -29,12 +90,85 @@
   color: var(--muted);
   line-height: 1.55;
 }
+.account-start p {
+  font-size: 15px;
+  color: #b4b4bf;
+  margin: 0;
+  text-wrap: pretty;
+}
+.account-start .account-form {
+  text-align: left;
+  gap: 16px;
+  margin-top: 32px;
+}
+.account-start .account-form label {
+  color: #dedee4;
+}
+.account-start .account-form input {
+  height: 40px;
+  background: #151518;
+  border: 1px solid #47474f;
+  border-radius: 7px;
+  color: inherit;
+  font-size: 14px;
+  padding: 0 12px;
+}
+.account-start .account-form input:focus {
+  border-color: #a6a6b0;
+  box-shadow: none;
+  outline: none;
+}
+.account-start .account-form > div,
+.account-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+  border: 0;
+  padding: 0;
+  margin-top: 42px;
+}
+.account-start .account-form > div {
+  margin-top: 12px;
+  flex-direction: column;
+}
+.account-actions button,
+.account-start .account-form button,
+.account-start .account-form button[type='submit'] {
+  min-height: 42px;
+  border-radius: 8px;
+  border: 1px solid #45454d;
+  color: #f1f1f4;
+  font-size: 14px;
+  font-weight: 500;
+  background: #151518;
+}
+.account-actions button:first-child,
+.account-start .account-form button[type='submit'] {
+  background: #1d1d23;
+  border-color: #96969f;
+}
+.account-start button:hover:not(:disabled) {
+  background: #292930;
+  border-color: #adadb7;
+}
+.account-start button:focus-visible {
+  outline: 2px solid #dddde6;
+  outline-offset: 3px;
+}
 .account-start footer {
   display: flex;
+  justify-content: center;
   align-items: baseline;
-  gap: 8px;
+  gap: 7px;
   margin-top: 24px;
   font-size: 12px;
+  color: #9e9ea9;
+}
+.account-start footer svg {
+  flex: none;
+  align-self: flex-start;
+  margin-top: 2px;
 }
 .account-form {
   display: grid;
@@ -92,7 +226,17 @@
 .local-access button:hover {
   background: var(--hover);
 }
-.account-start [role='alert'],
+.account-form input[aria-invalid='true'] {
+  border-color: var(--danger);
+}
+.account-start .account-form input[aria-invalid='true'] {
+  border-color: #e78478;
+}
+.account-start .account-form [role='alert'] {
+  color: #f39a8b;
+  font-size: 13px;
+}
+
 .local-access [role='alert'] {
   color: var(--danger);
 }

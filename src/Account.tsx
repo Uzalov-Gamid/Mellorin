@@ -1,7 +1,8 @@
 import { invoke } from '@tauri-apps/api/core'
-import { createContext, useState, type FormEvent } from 'react'
+import { createContext, useState, useEffect, useRef, type FormEvent, type ReactNode } from 'react'
 import { Lock, LogOut } from 'lucide-react'
 import { windowDragRegion } from './windowChrome'
+import { MellorinMark, WelcomeArt } from './WelcomeArt'
 import './account.css'
 
 export type Account = { phase: 'active' | 'legacy' | 'login' | 'signup'; email?: string }
@@ -19,23 +20,60 @@ function AccountForm({
   cancel?: () => void
 }) {
   const t = (en: string, russian: string) => (ru ? russian : en)
-  const [warning, setWarning] = useState('')
+  type Input = 'email' | 'password' | 'confirmation'
+  const formRef = useRef<HTMLFormElement>(null)
+  const [warning, setWarning] = useState<{ field: Input; message: string }>()
+  useEffect(() => {
+    if (warning) formRef.current?.querySelector<HTMLInputElement>(`[name="${warning.field}"]`)?.focus()
+  }, [warning])
+  const invalid = (field: Input) =>
+    warning?.field === field
+      ? {
+          'aria-invalid': true,
+          'aria-describedby': 'account-error',
+        }
+      : {}
   const [busy, setBusy] = useState(false)
   const submit = signup ? t('Create account', 'Создать аккаунт') : t('Sign in', 'Войти')
   async function save(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     if (busy) return
     const form = e.currentTarget
-    const field = (name: string) => form.elements.namedItem(name) as HTMLInputElement
+    const field = (name: Input) => form.elements.namedItem(name) as HTMLInputElement
     const email = field('email').value.trim()
     const password = field('password').value
+    const [username, domain] = email.split('@')
+    // HTML accepts a bare host and counts UTF-16 units. Match the native
+    // account rules before submitting so valid fields never need retyping.
+    if (
+      !field('email').validity.valid ||
+      username.length > 64 ||
+      !domain?.includes('.') ||
+      domain.split('.').some((label) => !label)
+    ) {
+      return setWarning({
+        field: 'email',
+        message: t('Enter a valid email address.', 'Введите корректный адрес почты.'),
+      })
+    }
+    const length = Array.from(password).length
+    if (!password.trim() || length < 8 || length > 1024) {
+      return setWarning({
+        field: 'password',
+        message: t(
+          'Use 8–1024 characters, including at least one non-space character.',
+          'Введите от 8 до 1024 символов. Пароль не может состоять только из пробелов.',
+        ),
+      })
+    }
     if (signup && field('confirmation').value !== password) {
-      setWarning(t('Passwords do not match.', 'Пароли не совпадают.'))
-      field('confirmation').focus()
-      return
+      return setWarning({
+        field: 'confirmation',
+        message: t('Passwords do not match.', 'Пароли не совпадают.'),
+      })
     }
     setBusy(true)
-    setWarning('')
+    setWarning(undefined)
     try {
       const session = await invoke<Account>(signup ? 'account_register' : 'account_login', {
         email,
@@ -47,33 +85,53 @@ function AccountForm({
     } catch (reason) {
       field('password').value = ''
       if (signup) field('confirmation').value = ''
-      setWarning(
-        String(reason) === 'account-storage'
-          ? t(
-              'Could not access the local account. Try again.',
-              'Не удалось открыть локальный профиль. Повторите попытку.',
-            )
-          : String(reason) === 'account-busy'
-            ? t('Wait a moment and try again.', 'Подождите немного и попробуйте снова.')
-            : signup
-              ? t('Check the email and password.', 'Проверьте почту и пароль.')
-              : t('Email or password is incorrect.', 'Неверная почта или пароль.'),
-      )
+      setWarning({
+        field: 'password',
+        message:
+          String(reason) === 'account-storage'
+            ? t(
+                'Could not access the local account. Try again.',
+                'Не удалось открыть локальный профиль. Повторите попытку.',
+              )
+            : String(reason) === 'account-busy'
+              ? t('Wait a moment and try again.', 'Подождите немного и попробуйте снова.')
+              : signup
+                ? t('Check the email and password.', 'Проверьте почту и пароль.')
+                : t('Email or password is incorrect.', 'Неверная почта или пароль.'),
+      })
       setBusy(false)
     }
   }
   return (
-    <form className="account-form" onSubmit={save} aria-busy={busy}>
+    <form
+      className="account-form"
+      noValidate
+      ref={formRef}
+      onSubmit={save}
+      aria-busy={busy}
+      onChange={() => {
+        if (warning) setWarning(undefined)
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape' && cancel && !busy) {
+          e.preventDefault()
+          e.stopPropagation()
+          cancel()
+        }
+      }}
+    >
       <label>
         {t('Email', 'Электронная почта')}
         <input
           id="account-email"
           type="email"
           name="email"
+          {...invalid('email')}
           required
           autoComplete="username"
           spellCheck={false}
           autoCapitalize="off"
+          placeholder="name@example.com"
           autoFocus
           maxLength={254}
           disabled={busy}
@@ -85,8 +143,9 @@ function AccountForm({
           id="account-password"
           type="password"
           name="password"
+          {...invalid('password')}
           minLength={8}
-          maxLength={1024}
+          maxLength={2048}
           required
           autoComplete={signup ? 'new-password' : 'current-password'}
           disabled={busy}
@@ -100,61 +159,149 @@ function AccountForm({
             id="account-confirm"
             type="password"
             name="confirmation"
+            {...invalid('confirmation')}
             autoComplete="new-password"
             required
             minLength={8}
-            maxLength={1024}
+            maxLength={2048}
             disabled={busy}
           />
         </label>
       )}
-      {warning && <p role="alert">{warning}</p>}
+      {warning && (
+        <p id="account-error" role="alert">
+          {warning.message}
+        </p>
+      )}
       <div>
+        <button className="pref-secondary" type="submit" disabled={busy}>
+          {busy ? '…' : submit}
+        </button>
         {cancel && (
           <button type="button" disabled={busy} onClick={cancel}>
             {t('Cancel', 'Отмена')}
           </button>
         )}
-        <button className="pref-secondary" type="submit" disabled={busy}>
-          {busy ? '…' : submit}
-        </button>
       </div>
     </form>
   )
 }
 
-export function Welcome({ signup, ru, done }: { signup: boolean; ru: boolean; done: () => void }) {
-  const t = (en: string, russian: string) => (ru ? russian : en)
+function StartFrame({ children }: { children: ReactNode }) {
   return (
     <main className="account-start">
-      <div data-tauri-drag-region={windowDragRegion} />
+      <div className="account-drag" data-tauri-drag-region={windowDragRegion} />
+      <WelcomeArt />
       <section>
-        <h1>
-          {signup
-            ? t('Welcome to Mellorin', 'Добро пожаловать в Mellorin')
-            : t('Welcome back', 'С возвращением')}
-        </h1>
-        <p>
-          {signup
-            ? t(
-                'Create a local account for this device. Your email is only used to sign in.',
-                'Создайте локальный аккаунт на этом устройстве. Почта нужна только для входа.',
-              )
-            : t(
-                'Sign in to your local account on this device.',
-                'Войдите в локальный аккаунт на этом устройстве.',
-              )}
-        </p>
-        <AccountForm signup={signup} ru={ru} done={done} />
-        <footer>
-          <Lock size={13} />
-          {t(
-            'Your calendar stays on this device. No cloud sync or email recovery.',
-            'Календарь хранится на этом устройстве. Синхронизация и восстановление по почте недоступны.',
-          )}
-        </footer>
+        <MellorinMark />
+        {children}
       </section>
     </main>
+  )
+}
+
+export function ProfileUnavailable({
+  ru,
+  busy,
+  retry,
+}: {
+  ru: boolean
+  busy: boolean
+  retry: () => Promise<void>
+}) {
+  const [retrying, setRetrying] = useState(false)
+  const t = (en: string, russian: string) => (ru ? russian : en)
+  return (
+    <StartFrame>
+      <h1>{t('Couldn’t open your profile', 'Не удалось открыть профиль')}</h1>
+      <p role="alert">
+        {busy
+          ? t(
+              'This profile is in use. Close the other copy of Mellorin and try again.',
+              'Профиль занят. Закройте другую копию Mellorin и попробуйте снова.',
+            )
+          : t(
+              'Your calendar is unchanged. Check access to your data and try again.',
+              'Календарь остался без изменений. Проверьте доступ к данным и попробуйте снова.',
+            )}
+      </p>
+      <div className="account-actions">
+        <button
+          type="button"
+          disabled={retrying}
+          onClick={() => {
+            setRetrying(true)
+            void retry().finally(() => setRetrying(false))
+          }}
+        >
+          {retrying ? '…' : t('Try again', 'Повторить')}
+        </button>
+      </div>
+    </StartFrame>
+  )
+}
+
+export function Welcome({ signup, ru, done }: { signup: boolean; ru: boolean; done: () => void }) {
+  const t = (en: string, russian: string) => (ru ? russian : en)
+  const [step, setStep] = useState<'intro' | 'create' | 'missing' | 'login'>(signup ? 'intro' : 'login')
+  const intro = step === 'intro'
+  const missing = step === 'missing'
+  return (
+    <StartFrame>
+      <h1
+        key={step}
+        className={intro ? 'account-greeting' : undefined}
+        tabIndex={-1}
+        autoFocus={intro || missing}
+      >
+        {intro
+          ? t('Welcome to Mellorin', 'Добро пожаловать в Mellorin')
+          : missing
+            ? t('No local account yet', 'На устройстве пока нет аккаунта')
+            : signup
+              ? t('Create account', 'Создать аккаунт')
+              : t('Welcome back', 'С возвращением')}
+      </h1>
+      {intro || missing ? (
+        <>
+          <p>
+            {intro
+              ? t(
+                  'Your tasks, meetings, and calendar in one place.',
+                  'Задачи, встречи и календарь в одном месте.',
+                )
+              : t(
+                  'Sign-in is available on the device where you created your account. You can create a separate account here.',
+                  'Войти можно на устройстве, где создан аккаунт. Здесь можно создать отдельный локальный аккаунт.',
+                )}
+          </p>
+          <div className="account-actions">
+            <button type="button" data-account-create onClick={() => setStep('create')}>
+              {t('Create account', 'Создать аккаунт')}
+            </button>
+            <button type="button" onClick={() => setStep(missing ? 'intro' : 'missing')}>
+              {missing ? t('Back', 'Назад') : t('Sign in', 'Войти')}
+            </button>
+          </div>
+        </>
+      ) : (
+        <AccountForm
+          signup={signup}
+          ru={ru}
+          done={done}
+          cancel={signup ? () => setStep('intro') : undefined}
+        />
+      )}
+      <footer>
+        <Lock size={13} aria-hidden="true" />
+        {intro
+          ? t('Your calendar stays on this device.', 'Календарь хранится на этом устройстве.')
+          : t(
+              'Local account only. No cloud sync or email recovery.',
+              'Локальный аккаунт без синхронизации и восстановления по почте.',
+            )}
+      </footer>
+    </StartFrame>
   )
 }
 

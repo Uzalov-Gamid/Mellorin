@@ -8,6 +8,7 @@ export type ProviderLink = {
     | 'СалютДжаз'
     | 'Webex'
     | 'Jitsi Meet'
+    | 'LiveDigital'
   url: string
   host: string
 }
@@ -81,6 +82,8 @@ export function meetingLink(raw: string): ProviderLink | undefined {
       return { ...link, provider: 'СалютДжаз' }
     if (/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.webex\.com$/.test(host) && webexRoom(path, url.search))
       return { ...link, provider: 'Webex' }
+    if (host === 'edu.livedigital.space' && !url.search && /^\/room\/[a-zA-Z0-9_-]{10}$/.test(path))
+      return { ...link, provider: 'LiveDigital' }
     if (host === 'meet.jit.si' && !url.search && jitsiRoom(path))
       return { ...link, provider: 'Jitsi Meet' }
   } catch {

@@ -1,0 +1,88 @@
+.backup-review h3 {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 580;
+  margin: 20px 0 4px;
+}
+.backup-review > div {
+  padding: 11px 0;
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  font-size: 14px;
+}
+.backup-review > div + div {
+  border-top: 1px solid var(--line);
+}
+.backup-review b {
+  font-weight: 520;
+}
+.backup-review .hint {
+  margin: 3px 0 0;
+  overflow-wrap: anywhere;
+}
+.backup-review small {
+  color: var(--muted);
+  margin-left: auto;
+  font-size: 12px;
+}
+.backup-actions,
+.source-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.safety-copies[open] {
+  display: flex;
+  flex-direction: column;
+}
+.safety-copies button {
+  justify-content: flex-start;
+  width: 100%;
+  gap: 8px;
+  margin-top: 4px;
+}
+.safety-copies button svg:last-child {
+  margin-left: auto;
+}
+@media (max-width: 480px) {
+  .backup-review > div {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .backup-review small {
+    margin: 0;
+  }
+}
+.backup-review > div > span,
+.backup-review > b {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.backup-review > div > small {
+  flex-shrink: 0;
+}
+.backup-review .import-target .app-select {
+  min-width: 128px;
+  max-width: min(100%, 240px);
+  margin-left: auto;
+}
+@media (max-width: 480px) {
+  .backup-review .import-target .app-select {
+    max-width: 100%;
+    width: 100%;
+  }
+}
+.import-counts span {
+  display: inline-block;
+}
+.import-duplicates {
+  --pref-ink: var(--ink);
+  --pref-border: var(--muted);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  cursor: pointer;
+}

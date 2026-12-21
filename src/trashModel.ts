@@ -111,7 +111,7 @@ function restoreOne(t: Task, current: Task | undefined, d: Day): Task {
     return { ...current, skip }
   }
   // The original slot may have disappeared or been reused in the meantime.
-  const { key, original, recurring, source, id: oldId, ...fields } = saved
+  const { key, original, recurring, showRepeatIcon, source, id: oldId, ...fields } = saved
   return { ...newTask(fields.list), ...fields }
 }
 

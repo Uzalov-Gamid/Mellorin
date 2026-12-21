@@ -1,25 +1,15 @@
 /* The interval belongs to the open editor. Leave underlying appointments
-   visible, with the selected list's stripe and the task's own tint. */
+   visible under the draft's tint. */
 .grid-wrap .ghost[data-draft],
 .grid-wrap .all-ghost[data-draft] {
-  --stripe: var(--list-edge);
   color: #fff;
   background: color-mix(in srgb, var(--tone) 30%, #191f20d9);
   border: 0;
   border-radius: 5px;
   box-shadow: inset 0 0 0 1.5px var(--card-fill);
   outline: 0;
-  padding: 4px 6px 4px 10px;
+  padding: 4px 6px;
   pointer-events: none;
-}
-.grid-wrap .ghost[data-draft]::before,
-.grid-wrap .all-ghost[data-draft]::before {
-  content: '';
-  position: absolute;
-  inset: 4px auto 4px 4px;
-  width: 3px;
-  border-radius: 1.5px;
-  background: var(--list-edge);
 }
 .grid-wrap .ghost[data-draft] strong {
   font-variant-numeric: tabular-nums;

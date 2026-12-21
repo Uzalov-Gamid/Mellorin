@@ -1,5 +1,5 @@
 //! Manual mailboxes. Only implicit TLS for IMAP and authenticated TLS for
-//! submission. A connection check authenticates both services but never sends.
+//! submission. Read-only accounts never contact an outgoing server.
 use super::{Account, Config, Message, Result, LIMIT};
 use imap::{types::Flag, Client, Session};
 use lettre::transport::smtp::{
@@ -16,8 +16,14 @@ use std::{
 use tauri::async_runtime::block_on;
 use tokio::time::timeout;
 
+#[path = "mail_imap_history.rs"]
+mod history;
+pub(super) use history::{detail, page};
+
 const TIMEOUT: Duration = Duration::from_secs(15);
-const MAX_CHUNK: usize = 256 * 1024;
+// Include the HTML alternative and small inline images without fetching
+// arbitrarily large attachments. The session also caps the whole page.
+const MAX_CHUNK: usize = 1024 * 1024;
 
 fn valid_host(host: &str) -> bool {
     let Some((_, suffix)) = host.rsplit_once('.') else {
@@ -49,10 +55,10 @@ impl Config {
     pub(super) fn validate(&self) -> Result<()> {
         super::message::address(&self.email)?;
         if self.imap_port != 993
-            || !matches!(self.smtp_port, 465 | 587)
+            || (!self.read_only
+                && (!matches!(self.smtp_port, 465 | 587) || !valid_host(&self.smtp_host)))
             || !self.user().eq_ignore_ascii_case(&self.email)
             || !valid_host(&self.imap_host)
-            || !valid_host(&self.smtp_host)
             || [self.user(), self.password.as_str()]
                 .iter()
                 .any(|v| v.trim().is_empty() || v.len() > 1024 || v.chars().any(char::is_control))
@@ -152,9 +158,19 @@ fn imap_error(err: imap::Error) -> &'static str {
     }
 }
 
-fn open(config: &Config) -> Result<Session<Bounded<TlsStream<TcpStream>>>> {
+type Inbox = Session<Bounded<TlsStream<TcpStream>>>;
+
+fn open(config: &Config) -> Result<Inbox> {
     config.validate()?;
     let peers = resolve(&config.imap_host, config.imap_port)?;
+    let connector = TlsConnector::builder()
+        .min_protocol_version(Some(Protocol::Tlsv12))
+        .build()
+        .map_err(|_| "mail-tls")?;
+    open_peer(config, &peers, &connector)
+}
+
+fn open_peer(config: &Config, peers: &[SocketAddr], connector: &TlsConnector) -> Result<Inbox> {
     let socket = peers
         .iter()
         .find_map(|addr| TcpStream::connect_timeout(addr, Duration::from_secs(5)).ok())
@@ -165,10 +181,7 @@ fn open(config: &Config) -> Result<Session<Bounded<TlsStream<TcpStream>>>> {
     socket
         .set_write_timeout(Some(TIMEOUT))
         .map_err(|_| "mail-network")?;
-    let tls = TlsConnector::builder()
-        .min_protocol_version(Some(Protocol::Tlsv12))
-        .build()
-        .map_err(|_| "mail-tls")?
+    let tls = connector
         .connect(&config.imap_host, socket)
         .map_err(|_| "mail-tls")?;
     let mut client = Client::new(Bounded {
@@ -224,11 +237,11 @@ pub(super) fn inbox(config: &Config, account: &Account) -> Result<Vec<Message>> 
     Ok(rows)
 }
 
-async fn smtp(config: &Config, peers: &[SocketAddr]) -> Result<AsyncSmtpConnection> {
-    let tls = TlsParameters::builder(config.smtp_host.clone())
-        .set_min_tls_version(TlsVersion::Tlsv12)
-        .build()
-        .map_err(|_| "mail-tls")?;
+async fn smtp(
+    config: &Config,
+    peers: &[SocketAddr],
+    tls: TlsParameters,
+) -> Result<AsyncSmtpConnection> {
     let name = ClientId::default();
     let mut conn = AsyncSmtpConnection::connect_tokio1(
         peers,
@@ -266,10 +279,26 @@ async fn smtp(config: &Config, peers: &[SocketAddr]) -> Result<AsyncSmtpConnecti
 }
 
 pub(super) fn verify(config: &Config) -> Result<()> {
-    let mut session = open(config)?;
+    verify_session(config, open(config)?, || exchange(config, None))
+}
+
+fn verify_session<T: Read + Write>(
+    config: &Config,
+    mut session: Session<T>,
+    check_submission: impl FnOnce() -> Result<()>,
+) -> Result<()> {
     session.examine("INBOX").map_err(imap_error)?;
     let _ = session.logout();
-    exchange(config, None)
+    if config.read_only {
+        return Ok(());
+    }
+    // Preserve the distinction between an IMAP login failure and a verified
+    // inbox with an unavailable SMTP service. Never downgrade automatically.
+    check_submission().map_err(|issue| match issue {
+        "mail-auth" => "mail-smtp-auth",
+        "mail-tls" => "mail-smtp-tls",
+        _ => "mail-smtp-unavailable",
+    })
 }
 
 pub(super) fn submit(config: &Config, letter: &lettre::Message) -> Result<()> {
@@ -277,11 +306,29 @@ pub(super) fn submit(config: &Config, letter: &lettre::Message) -> Result<()> {
 }
 
 fn exchange(config: &Config, letter: Option<&lettre::Message>) -> Result<()> {
+    // Enforce the mode stored in Keychain even for a stale or forged UI
+    // command, before any SMTP lookup, connection or credential exchange.
+    if config.read_only {
+        return Err("mail-read-only");
+    }
     config.validate()?;
     let peers = resolve(&config.smtp_host, config.smtp_port)?;
+    let tls = TlsParameters::builder(config.smtp_host.clone())
+        .set_min_tls_version(TlsVersion::Tlsv12)
+        .build()
+        .map_err(|_| "mail-tls")?;
+    exchange_peer(config, &peers, tls, letter)
+}
+
+fn exchange_peer(
+    config: &Config,
+    peers: &[SocketAddr],
+    tls: TlsParameters,
+    letter: Option<&lettre::Message>,
+) -> Result<()> {
     block_on(async {
         // A TCP connect timeout alone doesn't bound the TLS handshake or greeting.
-        let mut conn = timeout(Duration::from_secs(25), smtp(config, &peers))
+        let mut conn = timeout(Duration::from_secs(25), smtp(config, peers, tls))
             .await
             .map_err(|_| "mail-timeout")??;
         if let Some(letter) = letter {
@@ -300,6 +347,10 @@ fn exchange(config: &Config, letter: Option<&lettre::Message>) -> Result<()> {
 }
 
 #[cfg(test)]
+#[path = "mail_loopback.rs"]
+mod loopback;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use std::{cell::RefCell, io::Cursor, rc::Rc};
@@ -311,6 +362,7 @@ mod tests {
             password: "synthetic".into(),
             imap_host: "imap.example.test".into(),
             imap_port: 993,
+            read_only: false,
             smtp_host: "smtp.example.test".into(),
             smtp_port: 465,
         }
@@ -359,7 +411,7 @@ mod tests {
         }
     }
 
-    struct Fixture(Cursor<Vec<u8>>, Rc<RefCell<Vec<u8>>>);
+    pub(super) struct Fixture(pub(super) Cursor<Vec<u8>>, pub(super) Rc<RefCell<Vec<u8>>>);
     impl Read for Fixture {
         fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
             self.0.read(buf)
@@ -372,6 +424,72 @@ mod tests {
         }
         fn flush(&mut self) -> io::Result<()> {
             Ok(())
+        }
+    }
+
+    #[test]
+    fn read_only_requires_imap_tls_and_never_uses_smtp() {
+        let mut old = serde_json::to_value(config()).unwrap();
+        old.as_object_mut().unwrap().remove("readOnly");
+        let before: Config = serde_json::from_value(old).unwrap();
+        assert!(!before.read_only);
+        before.validate().unwrap();
+        let mut reader: Config = serde_json::from_value(serde_json::json!({
+            "email":"reader@example.test", "password":"fixture",
+            "imapHost":"imap.example.test", "imapPort":993, "readOnly":true
+        }))
+        .unwrap();
+        reader.validate().unwrap();
+        assert_eq!(exchange(&reader, None), Err("mail-read-only"));
+        reader.imap_port = 143;
+        assert_eq!(reader.validate(), Err("mail-invalid"));
+        reader.imap_port = 993;
+        reader.read_only = false;
+        assert_eq!(reader.validate(), Err("mail-invalid"));
+
+        // Old UI state cannot bypass the saved restriction, even when the
+        // incoming command names a mailbox with previously valid SMTP settings.
+        let mut locked = config();
+        locked.read_only = true;
+        let letter = lettre::Message::builder()
+            .from("reader@example.test".parse().unwrap())
+            .to("recipient@example.test".parse().unwrap())
+            .body("fixture".to_owned())
+            .unwrap();
+        assert_eq!(submit(&locked, &letter), Err("mail-read-only"));
+    }
+
+    fn inbox_check(success: bool) -> Session<Fixture> {
+        let status = if success { "OK" } else { "NO" };
+        let server = format!("* OK ready\r\na1 OK logged in\r\na2 {status} inbox\r\n* BYE closing\r\na3 OK closed\r\n");
+        let mut client = Client::new(Fixture(
+            Cursor::new(server.into_bytes()),
+            Default::default(),
+        ));
+        client.read_greeting().unwrap();
+        client.login("reader", "fixture").ok().unwrap()
+    }
+
+    #[test]
+    fn only_a_verified_inbox_can_be_connected_read_only() {
+        let mut reader = config();
+        reader.read_only = true;
+        assert_eq!(
+            verify_session(&reader, inbox_check(false), || panic!("SMTP")),
+            Err("mail-auth")
+        );
+        verify_session(&reader, inbox_check(true), || panic!("SMTP")).unwrap();
+        reader.read_only = false;
+        for (error, expected) in [
+            ("mail-network", "mail-smtp-unavailable"),
+            ("mail-timeout", "mail-smtp-unavailable"),
+            ("mail-auth", "mail-smtp-auth"),
+            ("mail-tls", "mail-smtp-tls"),
+        ] {
+            assert_eq!(
+                verify_session(&reader, inbox_check(true), || Err(error)),
+                Err(expected)
+            );
         }
     }
 
