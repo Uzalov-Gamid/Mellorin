@@ -35,7 +35,7 @@ Press **N** to capture an unscheduled task. Click a time on the grid to plan one
 
 In **Week** view, scroll horizontally or press **←** or **→** to move one visible day at a time. The toolbar arrows move a full week. **Today** returns to the current week using your preferred first day.
 
-When deleting selected tasks, choose which occurrences and subtasks to include, then press **Delete**. There is no extra confirmation checkbox. Use **Undo** or restore the entries from **Trash**.
+Deleting a saved task or selection moves it straight to **Trash**. Unselected subtasks stay in their list unless you choose **Delete with subtasks**. For repeating tasks, choose which occurrences to remove when prompted. Use **Undo** or restore the entries from **Trash**.
 
 Click an entry to edit it near its time slot or in the side panel. Paste a room link into the title or description of a task or event. **Join** appears for supported Google Meet, Zoom, Microsoft Teams, MTS Link, Yandex Telemost, SaluteJazz, LiveDigital, Webex and Jitsi Meet invitations.
 

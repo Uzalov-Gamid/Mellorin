@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Move saved tasks to Trash directly from the task card, context menu or selection. Use **Delete with subtasks** to include descendants. When a repeat needs a scope, choose the occurrences to remove. Undo and Trash restore remain available.
+
 ## 0.5.6 — 2026-12-21
 
 These notes cover the local 0.5.6 build. See [GitHub Releases](https://github.com/Uzalov-Gamid/Mellorin/releases/latest) for the latest published package.

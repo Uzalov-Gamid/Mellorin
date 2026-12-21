@@ -310,6 +310,25 @@ async function checkWorkspace() {
   if (await storedTask()) throw new Error('Example tasks reached the SQLite profile')
 }
 
+// Use the original detached task, then verify both SQLite writes before the next launch.
+async function checkTrash(task) {
+  const item = await select('.all-item')
+  item.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 }))
+  const remove = await select('.tools-menu .menu-delete')
+  remove.click()
+  await waitFor(async () => {
+    if (document.querySelector('dialog[open]')) throw new Error('Unexpected delete confirmation')
+    return !(await storedTask())
+  }, 'direct delete')
+  const trash = await select('.workspace-rail .lucide-trash-2')
+  trash.closest('button').click()
+  const restore = await select('dialog[open] .trash-restore')
+  restore.click()
+  await waitFor(async () => (await storedTask())?.id === task.id, 'restored original task')
+  document.querySelector('dialog[open] .dialog-head button').click()
+  await waitFor(() => showsTask(document.querySelector('.all-item'), task.title), 'restored card')
+}
+
 async function run() {
   // Refuse to touch a normal profile, even if this script were copied to one.
   if ((await getIdentifier()) !== __CHECK_ID__ || !__CHECK_ID__.startsWith('dev.mellorin.check-')) {
@@ -357,6 +376,10 @@ async function run() {
   submit.click()
   await waitFor(() => showsTask(document.querySelector('.all-item'), title), 'calendar update')
   await waitFor(async () => (await storedTask())?.title === title, 'SQLite commit')
+  if (task && !relinking) {
+    await emit('desktop-check-step', 'Direct deletion and restore')
+    await checkTrash(await storedTask())
+  }
   await emit('desktop-check-step', 'Gesture navigation')
   await swipeCalendar(title)
   // A locked Mac suspends the display link even with background throttling

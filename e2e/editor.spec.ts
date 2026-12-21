@@ -684,7 +684,6 @@ test('a skipped date cannot become the sole occurrence when changing a repeat ru
   await card(p, 'Fieldwork').last().click()
   await button(d, 'More actions').click()
   await d.getByRole('menuitem', { name: 'Move to Trash', exact: true }).click()
-  await button(d, 'Delete entry').click()
   await button(d, 'Only this occurrence').click()
   await saved(p)
   await expect(card(p, 'Fieldwork')).toHaveCount(2)

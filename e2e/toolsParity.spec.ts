@@ -489,6 +489,23 @@ async function bulkSeries(p: Page, count = 2) {
       .click({ modifiers: ['Meta'] })
 }
 
+test('deselecting the final series returns to direct deletion without deleting the remaining task', async ({
+  page: p,
+}) => {
+  const select = await bulkSeries(p, 1)
+  await select(15, 0)
+  await select(15, 1)
+  await button(p, 'Edit selected').click()
+  const d = dialog(p)
+  await button(d, 'Delete selected').click()
+  await d.getByRole('button', { name: /Deselect · Driveway/ }).click()
+  await expect(button(d, 'Delete selected')).toBeVisible()
+  await expect(p.locator('.event-body').filter({ hasText: 'One time' })).toHaveCount(1)
+  await button(d, 'Delete selected').click()
+  await expect(d).toHaveCount(0)
+  expect((await occurrences(p)).map((o) => o.title)).toEqual(Array(9).fill('Driveway'))
+})
+
 test('delete 16 whole series in one choice, including offscreen dates, then undo and redo', async ({
   page: p,
 }, info) => {

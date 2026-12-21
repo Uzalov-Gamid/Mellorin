@@ -275,13 +275,19 @@ function TaskForm({
   const [more, setMore] = useState(state.expanded ?? !!(fields.checks.length && fields.tags.length))
   const [repeat, setRepeat] = useState(draft?.rule ?? task.rule)
   const [showSessions, setShowSessions] = useState(false)
-  const [isRemoving, setRemoving] = useState(nested?.action === 'remove')
+  const [removeDraft, setRemoveDraft] = useState(
+    () => nested?.action === 'remove' && !!instance && !host.stored(instance.id),
+  )
   const [templates, setTemplates] = useState(false)
   const [step, setStep] = useState(draft?.step || '')
   const [tags, setTags] = useState(draft?.tags ?? fields.tags.join(', '))
   const { pending, changes, hasChildren } = subtasks
   const unsavedChildren = !!changes || !!pending?.trim()
   const childrenHint = t('Only tasks can have subtasks.', 'Подзадачи могут быть только у задач.')
+  const saveChildrenHint = t(
+    'Save or discard the subtask changes before deleting this task.',
+    'Сначала сохраните или отмените изменения в подзадачах.',
+  )
   const [error, setError] = useState('')
   const ref = useRef<HTMLInputElement>(null)
   const [child, showChild] = useState<EditorState>()
@@ -292,7 +298,10 @@ function TaskForm({
       : undefined,
   )
   const [detachedChild, setDetachedChild] = useState<string>()
-  const [scope, setScope] = useState<{ edit: Edit; related?: CardChanges }>()
+  const [scope, setScope] = useState<{ edit: Edit; related?: CardChanges } | undefined>(() => {
+    if (nested?.action === 'remove' && instance && host.stored(instance.id))
+      return { edit: { occ: instance, patch: null } }
+  })
   const [discard, setDiscard] = useState(false)
   const description = useDescription(fields.notes, !child)
   const room = useMeetingEditor(fields, patch, ref, description)
@@ -357,13 +366,29 @@ function TaskForm({
       invalid.reportValidity()
       return
     }
+    const staged = changes?.rows.has(item.id) || changes?.usedDrafts?.has(item.key)
+    const stashed = staged ? undefined : recalled(item.key)
+    if (action === 'remove' && host.stored(item.id)) {
+      if (stashed?.draft?.changes || stashed?.draft?.pending?.trim()) {
+        setError(saveChildrenHint)
+        return
+      }
+      const edit = { occ: item, patch: null }
+      const workspace = subtasks.workspace()
+      if (!needsScope(workspace, edit)) {
+        // Keep removal in the parent draft, just like edits made inside a child card.
+        subtasks.stage(
+          applyCardEdit(workspace, edit),
+          stashed ? new Map([[item.key, stashed]]) : undefined,
+        )
+        return
+      }
+    }
     position.current = {
       top: form.current?.querySelector('.dialog-content')?.scrollTop ?? 0,
       notes: description.current?.scrollTop ?? 0,
       id: item.id,
     }
-    const staged = changes?.rows.has(item.id) || changes?.usedDrafts?.has(item.key)
-    const stashed = staged ? undefined : recalled(item.key)
     if (action === 'panel') host.dock?.()
     setChildAction(action)
     showChild(stashed ?? { task: row, instance: item })
@@ -421,11 +446,19 @@ function TaskForm({
     stash()
     close()
   }
+  function removeEntry() {
+    if (!instance || stale) return
+    if (unsavedChildren) {
+      setError(saveChildrenHint)
+      return
+    }
+    if (!host.stored(instance.id)) return setRemoveDraft(true)
+    saveEdit({ occ: instance, patch: null })
+  }
   function saveEdit(edit: Edit, related?: CardChanges, chosen?: Scope) {
     if (!nested) return change(edit, related)
     if (stale) return
     if (!chosen && needsScope(data, edit)) {
-      setRemoving(false)
       setScope({ edit, related })
       return
     }
@@ -1011,7 +1044,7 @@ function TaskForm({
                 : undefined
             }
             duplicate={instance ? () => leave(() => clone(duplicateTask(result()))) : undefined}
-            remove={instance ? () => setRemoving(true) : undefined}
+            remove={instance ? removeEntry : undefined}
           />
           <button type="button" tabIndex={0} className="plain editor-cancel" onClick={requestCancel}>
             {t('Cancel', 'Отмена')}
@@ -1098,35 +1131,19 @@ function TaskForm({
           use={instance ? undefined : useTemplate}
         />
       )}
-      {isRemoving && instance && (
-        <Sheet small title={t('Remove this entry?', 'Удалить запись?')} close={() => setRemoving(false)}>
+      {removeDraft && instance && (
+        <Sheet small title={t('Remove draft?', 'Удалить черновик?')} close={() => setRemoveDraft(false)}>
           <div className="dialog-content">
             <b className="editor-wrap">{displayTitle(instance)}</b>
             <p className="hint">
-              {host.stored(instance.id)
-                ? t('You can restore this entry from Trash.', 'Запись можно восстановить из корзины.')
-                : t(
-                    'This new subtask has not been saved. Removing it will not put it in Trash.',
-                    'Новая подзадача ещё не сохранена. При удалении она не попадёт в корзину.',
-                  )}
+              {t(
+                'This new subtask has not been saved. Removing it will not put it in Trash.',
+                'Новая подзадача ещё не сохранена. При удалении она не попадёт в корзину.',
+              )}
             </p>
-            {unsavedChildren ? (
-              <p role="alert" className="warning">
-                {t(
-                  'Save or discard the subtask changes before deleting this task.',
-                  'Сначала сохраните или отмените изменения в подзадачах. После этого задачу можно удалить.',
-                )}
-              </p>
-            ) : (
-              hasChildren && (
-                <p className="hint">
-                  {t('Subtasks will stay in their list.', 'Подзадачи останутся в своём списке.')}
-                </p>
-              )
-            )}
           </div>
           <footer>
-            <button type="button" tabIndex={0} className="plain" onClick={() => setRemoving(false)}>
+            <button type="button" tabIndex={0} className="plain" onClick={() => setRemoveDraft(false)}>
               {t('Keep', 'Оставить')}
             </button>
             <button
@@ -1218,7 +1235,13 @@ export function ScopeEditor({
   })
   return (
     <Sheet
-      title={quick ? request.title : t('Change repeating entry', 'Изменение серии')}
+      title={
+        quick
+          ? request.title
+          : request.edit.patch === null
+            ? t('Which occurrences should be deleted?', 'Какие повторы удалить?')
+            : t('Change repeating entry', 'Изменение серии')
+      }
       close={close}
       small
     >

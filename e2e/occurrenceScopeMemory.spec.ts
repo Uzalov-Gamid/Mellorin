@@ -156,18 +156,24 @@ test('an explicit priority scope carries over to drag, but changing the rule sti
   await check(p, { priority: 3, start: 660 })
 })
 
-test('confirmed deletion removes only the chosen occurrence and undo restores its scope', async ({
+test('direct deletion removes only the chosen occurrence and undo restores its scope', async ({
   page: p,
 }) => {
   await separate(p)
   await body(p).click()
   await button(dialog(p), 'More actions').click()
   await dialog(p).getByRole('menuitem', { name: 'Move to Trash', exact: true }).click()
-  await button(dialog(p), 'Delete entry').click()
+  await expect(dialog(p)).toHaveCount(0)
   await check(p, null)
   await toolbar(p, 'Undo')
   await check(p, { start: 660 })
   await drag(p, 15)
+  await check(p, { start: 675 })
+  await body(p).click({ button: 'right' })
+  await p.getByRole('menuitem', { name: 'Delete', exact: true }).click()
+  await expect(dialog(p)).toHaveCount(0)
+  await check(p, null)
+  await toolbar(p, 'Undo')
   await check(p, { start: 675 })
 })
 

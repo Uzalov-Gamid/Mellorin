@@ -205,9 +205,11 @@ export function TaskMenu({
       const next = applyBulk(data, [item], op)
       a.commit(
         next,
-        op.kind === 'duplicate'
-          ? t('Duplicated', 'Копия создана')
-          : t('Changes saved', 'Изменения сохранены'),
+        op.kind === 'remove'
+          ? t('Moved to Trash', 'Перемещено в корзину')
+          : op.kind === 'duplicate'
+            ? t('Duplicated', 'Копия создана')
+            : t('Changes saved', 'Изменения сохранены'),
       )
       leave()
     } catch (error) {
@@ -222,6 +224,7 @@ export function TaskMenu({
   }
   if (pending) return <MenuScope data={data} item={item} action={pending} actions={a} close={leave} />
   if (bulk) return <BulkEditor data={data} actions={a} items={[item]} close={leave} initial={bulk} />
+  const hasChildren = data.tasks.some((task) => task.parent === item.id)
   const destination = moveList && data.lists.find((l) => l.id === moveList)?.title
   const dates = [
     { label: t('Today', 'Сегодня'), icon: <Sun />, run: () => commit({ kind: 'date', date: today() }) },
@@ -382,7 +385,25 @@ export function TaskMenu({
             {t('Copy link', 'Копировать ссылку')}
           </button>
           <hr />
-          <button role="menuitem" className="menu-delete" onClick={() => setBulk({ kind: 'remove' })}>
+          {hasChildren && !item.recurring && (
+            <button
+              role="menuitem"
+              className="menu-delete"
+              onClick={() => commit({ kind: 'remove', children: true })}
+            >
+              <Trash2 />
+              {t('Delete with subtasks', 'Удалить с подзадачами')}
+            </button>
+          )}
+          <button
+            role="menuitem"
+            className="menu-delete"
+            onClick={() =>
+              hasChildren && item.recurring && !isSingle(data, item)
+                ? setBulk({ kind: 'remove' })
+                : commit({ kind: 'remove' })
+            }
+          >
             <Trash2 />
             {t('Delete', 'Удалить')}
           </button>

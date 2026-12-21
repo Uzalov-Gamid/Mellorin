@@ -699,7 +699,11 @@ export function BulkEditor({
     // The first remaining occurrence may differ, so a wider scope or a
     // recursive delete must be chosen afresh for this new selection.
     setScopes({})
-    if (op?.kind === 'remove' && op.children) setOp({ kind: 'remove' })
+    if (op?.kind === 'remove') {
+      // Removing the last series from the selection must never delete the remaining tasks.
+      if (!needsRemovalScope(selectionGroups(remaining))) return back()
+      if (op.children) setOp({ kind: 'remove' })
+    }
     if (op?.kind === 'date' && op.keepGaps && remaining.length === 1) setOp({ ...op, keepGaps: false })
   }
   function change(action: BulkAction) {
@@ -770,19 +774,22 @@ export function BulkEditor({
     setCopied(done)
     setFailure(done ? '' : t('Clipboard unavailable.', 'Буфер обмена недоступен.'))
   }
-  function submit() {
-    if (!op || blocked) return
+  function apply(action: BulkAction, selected: SeriesScopes = {}) {
+    if (stale || !rows.length) return
     try {
-      const selected = Object.fromEntries(seriesEntries.map(({ row, value }) => [row.id, value]))
-      const next = applyBulk(data, rows, op, selected)
+      const next = applyBulk(data, rows, action, selected)
       if (next !== data)
         a.commit(
           next,
-          op.kind === 'remove'
+          action.kind === 'remove'
             ? t('Moved to Trash', 'Перемещено в корзину')
             : t('Selection updated', 'Изменения сохранены'),
         )
-      if (op.kind === 'schedule' && op.changes.reminder !== undefined && op.changes.reminder >= 0)
+      if (
+        action.kind === 'schedule' &&
+        action.changes.reminder !== undefined &&
+        action.changes.reminder >= 0
+      )
         a.notifyPermission?.()
       close()
     } catch (error) {
@@ -798,15 +805,28 @@ export function BulkEditor({
       )
     }
   }
+  function needsRemovalScope(selection: Occurrence[][]) {
+    return selection.some(
+      ([row]) => row.recurring && permittedScopes(data, row, { kind: 'remove' }).length > 1,
+    )
+  }
+  const chooseRemovalScope = needsRemovalScope(series)
   const button = (action: BulkAction, Icon: typeof Check, disabled = false) => (
     <button
       type="button"
       data-action={actionKey(action)}
-      onClick={() => change(action)}
-      disabled={disabled}
+      onClick={() => {
+        if (action.kind === 'remove' && !chooseRemovalScope) apply(action)
+        else change(action)
+      }}
+      disabled={disabled || (action.kind === 'remove' && stale)}
     >
       <Icon />
-      {action.kind === 'status' ? statusLabels[action.value] : labels[action.kind]}
+      {action.kind === 'status'
+        ? statusLabels[action.value]
+        : action.kind === 'remove' && action.children
+          ? t('Delete with subtasks', 'Удалить с подзадачами')
+          : labels[action.kind]}
     </button>
   )
   if (!rows.length)
@@ -821,7 +841,8 @@ export function BulkEditor({
         className="tools-bulk"
         onSubmit={(e) => {
           e.preventDefault()
-          submit()
+          if (op && !blocked)
+            apply(op, Object.fromEntries(seriesEntries.map(({ row, value }) => [row.id, value])))
         }}
       >
         <div className="dialog-content" ref={body}>
@@ -861,6 +882,10 @@ export function BulkEditor({
                 </button>
               )}
               {button({ kind: 'clear' }, Eraser, !dates.length)}
+              {children > 0 &&
+                !chooseRemovalScope &&
+                rows.some((row) => !row.recurring) &&
+                button({ kind: 'remove', children: true }, Trash2)}
               {button({ kind: 'remove' }, Trash2)}
             </div>
           )}
