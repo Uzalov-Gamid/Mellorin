@@ -743,7 +743,6 @@ export default function Grid(props: Props) {
         onClick={() => select(d)}
         aria-label={format(d, { dateStyle: 'full' })}
         aria-description={description}
-        title={description}
       >
         <span>{format(d, { weekday: days.length <= 3 ? 'long' : 'short' })}</span>
         <b>{Number(d.slice(8))}</b>
@@ -867,7 +866,7 @@ export default function Grid(props: Props) {
         <div className="grid-header">
           <div className="date-head">
             <div className="time-offset">
-              <span title={t('Week', 'Неделя') + ' ' + weekNumber(anchor)}>
+              <span aria-description={t('Week', 'Неделя') + ' ' + weekNumber(anchor)}>
                 {t('W', 'Н')}
                 {weekNumber(anchor)}
               </span>
@@ -1065,7 +1064,6 @@ export default function Grid(props: Props) {
                         style={{ top: a * scale + 1, height: Math.max(9, (b - a) * scale - 2) }}
                       >
                         <button
-                          title={spanLabel(a, b)}
                           aria-label={t('Free time ', 'Свободное время ') + spanLabel(a, b)}
                           onClick={() => props.planner(date, a)}
                         >
@@ -1262,7 +1260,6 @@ export default function Grid(props: Props) {
                         (available <= cardHitSize ? 'tiny ' : '') +
                         (available >= 56 ? 'tall ' : '')
                       }
-                      data-preview={compact || short || headingOnly ? label : undefined}
                       data-mark={mark(o.list)}
                       data-kind={o.kind}
                       data-meeting={provider}
@@ -1388,7 +1385,6 @@ export default function Grid(props: Props) {
                           (compact ? 'compressed ' : '') +
                           (movingKeys.has(key) ? 'moving' : '')
                         }
-                        data-preview={compact ? label : undefined}
                         data-card-pattern={appearance.suggested}
                         data-kind="task"
                         style={{

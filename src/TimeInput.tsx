@@ -66,7 +66,7 @@ export function TimeInput({ value, defaultValue, name, onTimeChange, onIncomplet
         spellCheck={false}
         size={twelve ? 9 : 5}
         placeholder={twelve ? '2:30 PM' : '14:30'}
-        title={hint}
+        aria-description={props['aria-description'] ?? hint}
         aria-invalid={!valid || props['aria-invalid']}
         value={shown}
         onFocus={(e) => e.currentTarget.select()}

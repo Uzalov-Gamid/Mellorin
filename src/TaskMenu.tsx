@@ -284,14 +284,7 @@ export function TaskMenu({
         <>
           <div className="quick-dates" role="group" aria-label={t('Schedule', 'Расписание')}>
             {dates.map(({ label, icon, run, disabled }) => (
-              <button
-                key={label}
-                role="menuitem"
-                aria-label={label}
-                title={label}
-                onClick={run}
-                disabled={disabled}
-              >
+              <button key={label} role="menuitem" aria-label={label} onClick={run} disabled={disabled}>
                 {icon}
               </button>
             ))}

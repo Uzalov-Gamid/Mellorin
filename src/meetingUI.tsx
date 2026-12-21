@@ -72,7 +72,7 @@ export function JoinMeeting({
         className="meeting-join"
         tabIndex={grid ? undefined : 0}
         data-lang={ru ? 'ru' : 'en'}
-        title={name === link.host ? name : name + ' · ' + link.host}
+        aria-description={name === link.host ? undefined : link.host}
         aria-label={label + ' · ' + name + (number ? ' · ' + number : '')}
         onPointerDown={(e) => e.stopPropagation()}
         onClick={(e) => {

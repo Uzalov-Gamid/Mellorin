@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Hovering over tasks and controls no longer opens pop-ups. Screen readers still announce task names and times. Dragging a task still shows its new time.
 - Move saved tasks to Trash directly from the task card, context menu or selection. Use **Delete with subtasks** to include descendants. When a repeat needs a scope, choose the occurrences to remove. Undo and Trash restore remain available.
 
 ## 0.5.6 — 2026-12-21

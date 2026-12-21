@@ -20,7 +20,6 @@ import {
   UnsupportedShift,
   firstOpen,
   isSingle,
-  asDate,
   distance,
   monday,
   clock,
@@ -46,7 +45,6 @@ import {
 } from './deskShared'
 import { readJournal, mergeJournal } from './deskHistory'
 import { MarkerPanel } from './deskMarkers'
-import { markerTitle } from './deskLogic'
 import {
   activityRecords,
   planFrom,
@@ -242,13 +240,7 @@ function TaskPlan({
         {data.settings[0].showMarkers !== false &&
           data.markers
             .filter((m) => m.date === day)
-            .map((m) => (
-              <span
-                key={m.id}
-                title={markerTitle(m, ru) + ' ' + time(m.minute)}
-                style={{ left: m.minute / 14.4 + '%' }}
-              />
-            ))}
+            .map((m) => <span key={m.id} style={{ left: m.minute / 14.4 + '%' }} />)}
         {gaps
           .filter((g) => !g.parent)
           .map((g) => (
@@ -492,7 +484,7 @@ function TaskPlan({
 }
 
 function Activity({ data, actions, day }: Base & { day: Day }) {
-  const { t, format, lang } = useText()
+  const { t, format } = useText()
   const [filter, setFilter] = useState('')
   const list = filter.startsWith('list:') ? filter.slice(5) : ''
   const area = filter.startsWith('area:') ? filter.slice(5) : ''
@@ -503,11 +495,6 @@ function Activity({ data, actions, day }: Base & { day: Day }) {
     .slice(0, 10)
   const first = monday(start)
   const dates = useMemo(() => range(first, distance(first, latest) + 1), [first, latest])
-  // Moving focus should not reformat a year of tooltips with every arrow key.
-  const labels = useMemo(() => {
-    const formatter = new Intl.DateTimeFormat(lang, { dateStyle: 'long' })
-    return dates.map((d) => formatter.format(asDate(d)))
-  }, [dates, lang])
   const { records, areas } = useMemo(
     () => activityRecords(data, start, latest, list, area),
     [data.tasks, data.journal, start, latest, list, area],
@@ -585,12 +572,10 @@ function Activity({ data, actions, day }: Base & { day: Day }) {
           {dates.map((d, i) => {
             const count = records.get(d)?.length || 0
             const style = { gridColumn: Math.floor(i / 7) + 2, gridRow: weekday(d) + 2 }
-            const label = labels[i] + ' · ' + count
             return count ? (
               <button
                 key={d}
                 {...dateButton(d, count)}
-                title={label}
                 className="desk-map-cell"
                 style={style}
                 data-level={Math.min(count, 4)}
@@ -599,7 +584,6 @@ function Activity({ data, actions, day }: Base & { day: Day }) {
               <span
                 key={d}
                 className="desk-map-cell"
-                title={label}
                 style={style}
                 data-level={d < start ? 'outside' : 0}
               />

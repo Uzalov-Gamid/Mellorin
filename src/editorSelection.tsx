@@ -101,7 +101,7 @@ export function EditorSelection({ rows, action, start, deselect, startCollapsed 
               <div key={o.key} className="selection-row">
                 {link ? <MeetingIcon provider={link.provider} /> : <Type aria-hidden="true" size={15} />}
                 <div className="selection-info">
-                  <strong title={title}>
+                  <strong>
                     {title}
                     {o.showRepeatIcon && (
                       <Repeat2 aria-label={t('Repeating task', 'Повторяющаяся задача')} size={13} />

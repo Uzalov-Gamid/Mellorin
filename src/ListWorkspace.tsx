@@ -544,7 +544,6 @@ function Timeline({
           {days.map((d) => (
             <button
               key={d}
-              title={short(d)}
               className={weekends.has(d) ? 'rest-day' : ''}
               aria-label={format(d, { dateStyle: 'full' })}
               aria-current={d === now ? 'date' : undefined}
@@ -575,7 +574,6 @@ function Timeline({
                 <div className="time-caption">
                   <button
                     className="time-name"
-                    title={title}
                     aria-label={title}
                     aria-description={provider}
                     aria-pressed={selected.has(o.key)}
@@ -1349,12 +1347,12 @@ export default function Lists({
             {o.done ? <Check /> : o.abandoned ? <X /> : null}
           </button>
         ) : o.kind === 'note' ? (
-          <span className="card-kind" title={t('Note', 'Заметка')}>
-            <FileText size={15} />
+          <span className="card-kind">
+            <FileText aria-label={t('Note', 'Заметка')} size={15} />
           </span>
         ) : (
-          <span className="card-kind" title={t('Event', 'Событие')}>
-            <CalendarDays size={15} />
+          <span className="card-kind">
+            <CalendarDays aria-label={t('Event', 'Событие')} size={15} />
           </span>
         )}
         <button
@@ -1396,18 +1394,18 @@ export default function Lists({
                   </span>
                 )}
                 {o.showRepeatIcon && (
-                  <span title={t('Repeating task', 'Повторяющаяся задача')}>
-                    <Repeat2 aria-hidden="true" />
+                  <span>
+                    <Repeat2 aria-label={t('Repeating task', 'Повторяющаяся задача')} />
                   </span>
                 )}
                 {o.reminder && (
-                  <span title={t('Reminder', 'Напоминание')}>
-                    <AlarmClock aria-hidden="true" />
+                  <span>
+                    <AlarmClock aria-label={t('Reminder', 'Напоминание')} />
                   </span>
                 )}
                 {o.checks.length > 0 && (
-                  <span title={t('Checklist', 'Чек-лист')}>
-                    <ListChecks aria-hidden="true" />
+                  <span>
+                    <ListChecks aria-label={board ? undefined : t('Checklist', 'Чек-лист')} />
                     {o.checks.filter((c) => c.done).length}/{o.checks.length}
                     {board && (
                       <progress
@@ -1424,8 +1422,8 @@ export default function Lists({
                   </span>
                 ))}
                 {!!o.priority && (
-                  <span className={'card-priority p' + o.priority} title={t('Priority', 'Приоритет')}>
-                    <Flag aria-hidden="true" />
+                  <span className={'card-priority p' + o.priority}>
+                    <Flag aria-label={t('Priority', 'Приоритет')} />
                     {t(...priorityLabels[o.priority])}
                   </span>
                 )}
@@ -1439,10 +1437,10 @@ export default function Lists({
                 {o.date ? dayLabel(o.date) : t('No date', 'Без даты')}
                 {range ? ' · ' + range : ''}
               </span>
-              <span className="card-length" title={t('Duration', 'Длительность')}>
+              <span className="card-length">
                 {o.duration > 0 && (
                   <>
-                    <Clock3 aria-hidden="true" />
+                    <Clock3 aria-label={t('Duration', 'Длительность')} />
                     {shortDuration(o.duration, ru)}
                   </>
                 )}
@@ -1556,7 +1554,6 @@ export default function Lists({
           ) : null}
           <strong
             className="ellipsis"
-            title={c.title}
             onDoubleClick={() => {
               if (section) showSection({ edit: section })
             }}
@@ -1636,10 +1633,6 @@ export default function Lists({
         <IconButton
           ref={sidebarTrigger}
           label={t('Toggle sidebar', 'Боковая панель')}
-          title={
-            t('Toggle sidebar', 'Боковая панель') +
-            (/Mac|iPad|iPhone/.test(navigator.platform) ? ' (⌘B)' : ' (Ctrl+B)')
-          }
           aria-keyshortcuts="Meta+B Control+B"
           aria-expanded={sidebarOpen}
           aria-controls={sidebarOpen ? 'list-sidebar' : undefined}
@@ -1648,9 +1641,7 @@ export default function Lists({
           <PanelLeft />
         </IconButton>
         <ListDot list={list} />
-        <h1 className="ellipsis" title={heading}>
-          {heading}
-        </h1>
+        <h1 className="ellipsis">{heading}</h1>
         <span className="spacer" />
         <div className="extras">
           <IconButton label={t('Undo', 'Отменить действие')} onClick={a.undo}>
@@ -1681,7 +1672,6 @@ export default function Lists({
             return (
               <button
                 key={m}
-                title={label}
                 aria-label={label}
                 aria-pressed={mode === m}
                 className={mode === m ? 'on' : ''}
@@ -1720,7 +1710,6 @@ export default function Lists({
           className="plain view-trigger"
           ref={optionsButton}
           aria-label={t('Group and sort', 'Группировка и сортировка')}
-          title={t('Group and sort', 'Группировка и сортировка')}
           aria-haspopup="dialog"
           aria-expanded={settings}
           onClick={(e) => {
@@ -1748,7 +1737,6 @@ export default function Lists({
           className={'select-trigger ' + (editing ? 'primary' : 'plain')}
           aria-pressed={editing}
           aria-label={editing ? t('Done', 'Готово') : t('Select', 'Выбрать')}
-          title={editing ? t('Done', 'Готово') : t('Select', 'Выбрать')}
           onClick={() => {
             setEditing(!editing)
             pick(new Set())

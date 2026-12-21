@@ -36,7 +36,6 @@ export function TaskMoveMenu({ data, item, listId, openList, commit }: Props) {
         data-move-section={section.id}
         aria-checked={section.id === current}
         aria-disabled={section.id === current || undefined}
-        title={section.title}
         onClick={() => {
           if (section.id !== current) commit({ kind: 'list', list: destination.id, section: section.id })
         }}
@@ -62,7 +61,6 @@ export function TaskMoveMenu({ data, item, listId, openList, commit }: Props) {
         aria-disabled={(current && !hasSections) || undefined}
         aria-label={label}
         aria-description={preview}
-        title={preview ? label + ' — ' + preview : label}
         onClick={() => {
           if (hasSections) openList(list.id)
           else if (!current) commit({ kind: 'list', list: list.id })

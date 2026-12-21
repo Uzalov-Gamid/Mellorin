@@ -214,13 +214,7 @@ export function CountdownLine({
           ' · ' +
           v.title
         return (
-          <button
-            key={v.id}
-            className="desk-all-event"
-            title={label}
-            aria-label={label}
-            onClick={() => setOpen(v)}
-          >
+          <button key={v.id} className="desk-all-event" aria-label={label} onClick={() => setOpen(v)}>
             {v.kind === 'birthday' ? <Cake /> : <CalendarHeart />}
             <span className="ellipsis">{v.title}</span>
           </button>
@@ -359,7 +353,7 @@ export function CountdownDesk({ data, actions }: Base) {
               </div>
               <button
                 className="desk-date-main"
-                title={t('Edit', 'Изменить') + ' · ' + v.title}
+                aria-description={t('Edit', 'Изменить')}
                 onClick={() => setEditor(item)}
               >
                 <b>

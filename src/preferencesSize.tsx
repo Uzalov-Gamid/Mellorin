@@ -198,7 +198,6 @@ export function SizeButton({
         className="pref-size-button"
         type="button"
         aria-label={title}
-        title={title + ' · ' + status}
         aria-description={status}
         disabled={disabled}
         {...menu.trigger}

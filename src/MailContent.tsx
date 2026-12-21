@@ -28,7 +28,12 @@ function PlainText({ body, visit }: { body: string; visit: LinkAction }) {
           const host = new URL(url).hostname
           return (
             <span key={i}>
-              <button type="button" className="mail-text-link" title={host} onClick={() => visit(url)}>
+              <button
+                type="button"
+                className="mail-text-link"
+                aria-description={host}
+                onClick={() => visit(url)}
+              >
                 {text.length > 76 ? host : text}
                 <ArrowUpRight size={12} />
               </button>
@@ -205,7 +210,7 @@ export function MailContent({ message, demo }: { message: MailMessage; demo: boo
         <div className="mail-frame" hidden={textOnly}>
           <iframe
             ref={ref}
-            title={t('Formatted email', 'Письмо с оформлением')}
+            aria-label={t('Formatted email', 'Письмо с оформлением')}
             sandbox="allow-same-origin"
             referrerPolicy="no-referrer"
           />

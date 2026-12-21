@@ -14,7 +14,7 @@ export function letterLinks(
     button.type = 'button'
     button.setAttribute('role', 'link')
     const host = new URL(url).hostname
-    button.title = host
+    button.setAttribute('aria-description', host)
     button.setAttribute(
       'aria-label',
       anchor.textContent?.trim().slice(0, 240) || anchor.querySelector('img')?.alt || host,

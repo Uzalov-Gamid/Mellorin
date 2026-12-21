@@ -82,7 +82,6 @@ function Slider({
         value={value}
         aria-label={label}
         aria-valuetext={text}
-        title={text}
         style={{ '--progress': ((value - min) / (max - min)) * 100 + '%' } as CSSProperties}
         onChange={(e) => change(e.currentTarget.valueAsNumber)}
       />

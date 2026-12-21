@@ -194,9 +194,8 @@ test('consecutive quarter hours have independent completion buttons and keep exa
   const short = event(p, 'B')
   await short.locator('.event-body').focus()
   await expect(short.locator('.event-body')).toBeFocused()
-  expect(await short.evaluate((el) => getComputedStyle(el, '::after').content)).toContain(
-    'B · 09:15–09:30',
-  )
+  await expect(short.locator('.event-body')).toHaveAccessibleName('B · 09:15–09:30')
+  expect(await short.evaluate((el) => getComputedStyle(el, '::after').content)).toBe('none')
   expect(
     await p.locator('.event>.tick').evaluateAll((nodes) =>
       nodes.every((node) => {

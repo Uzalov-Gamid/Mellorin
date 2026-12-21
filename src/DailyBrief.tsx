@@ -163,7 +163,6 @@ export function DailyBrief(props: CommunicationProps) {
             <button
               className="brief-open brief-requests"
               aria-label={t('Calendar requests', 'Запросы к календарю')}
-              title={t('Calendar requests', 'Запросы к календарю')}
               onClick={() => start('')}
             >
               <Sparkles />

@@ -194,31 +194,32 @@ async function swipeCalendar(title) {
   )
 }
 
+async function resize(width) {
+  const win = getCurrentWindow()
+  // macOS may tile a new window back to a compact width after opening it.
+  await win.setMaxSize(null)
+  await win.setMinSize(new LogicalSize(width >= 980 ? 1024 : width >= 820 ? 820 : 360, 500))
+  if (width < 980) await win.setMaxSize(new LogicalSize(width >= 820 ? 975 : 800, 1600))
+  const fits = () =>
+    width >= 980
+      ? innerWidth >= 980
+      : width >= 820
+        ? innerWidth >= 820 && innerWidth < 980
+        : innerWidth < 820
+  // A window manager can undo a resize on the next frame. Confirm both the
+  // viewport and the media query are stable before inspecting the editor.
+  for (let attempt = 0; attempt < 5; attempt++) {
+    await win.setSize(new LogicalSize(width, 720))
+    await new Promise((resolve) => setTimeout(resolve, 220))
+    if (fits() && matchMedia('(min-width: 820px)').matches === width >= 820) return
+  }
+  throw new Error('Unstable desktop width ' + width + ', actual ' + innerWidth)
+}
+
 // Inspect the same UI as the shipping WebView without leaving the synthetic
 // week. The demo meeting is blocked by both the UI and the native command.
 async function checkWorkspace() {
   const sample = await select('.welcome .text-button')
-  const resize = async (width) => {
-    const win = getCurrentWindow()
-    // macOS may tile a new window back to a compact width after opening it.
-    await win.setMaxSize(null)
-    await win.setMinSize(new LogicalSize(width >= 980 ? 1024 : width >= 820 ? 820 : 360, 500))
-    if (width < 980) await win.setMaxSize(new LogicalSize(width >= 820 ? 975 : 800, 1600))
-    const fits = () =>
-      width >= 980
-        ? innerWidth >= 980
-        : width >= 820
-          ? innerWidth >= 820 && innerWidth < 980
-          : innerWidth < 820
-    // A window manager can undo a resize on the next frame. Confirm both the
-    // viewport and the media query are stable before inspecting the editor.
-    for (let attempt = 0; attempt < 5; attempt++) {
-      await win.setSize(new LogicalSize(width, 720))
-      await new Promise((resolve) => setTimeout(resolve, 220))
-      if (fits() && matchMedia('(min-width: 820px)').matches === width >= 820) return
-    }
-    throw new Error('Unstable desktop width ' + width + ', actual ' + innerWidth)
-  }
   await resize(1180)
   await emit('desktop-check-step', 'Calendar and daily brief')
   sample.click()
@@ -226,6 +227,8 @@ async function checkWorkspace() {
   const calendarDays = () =>
     Array.from(document.querySelectorAll('.grid-wrap .day-cell'), (el) => el.dataset.day).join(',')
   await select('.event[data-meeting="Google Meet"] .meeting-icon')
+  if (document.querySelector('.workspace [title], .event[data-preview], [role="tooltip"]'))
+    throw new Error('Unexpected hover hint in the calendar')
   const days = calendarDays()
   // Only the disposable example may be used for native mail and agent tests.
   const brief = await select('.workspace-rail button[data-workspace="brief"]')
@@ -320,6 +323,8 @@ async function checkTrash(task) {
     if (document.querySelector('dialog[open]')) throw new Error('Unexpected delete confirmation')
     return !(await storedTask())
   }, 'direct delete')
+  // On relaunch macOS can tile this window below the rail's 980px breakpoint.
+  await resize(1180)
   const trash = await select('.workspace-rail .lucide-trash-2')
   trash.closest('button').click()
   const restore = await select('dialog[open] .trash-restore')

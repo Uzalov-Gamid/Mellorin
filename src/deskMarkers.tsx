@@ -144,7 +144,6 @@ export function DayMarkers({ data, actions, day, free }: Base & { day: Day; free
         return (
           <button
             key={m.id}
-            title={label}
             aria-label={label}
             aria-expanded={m.id === open?.id}
             className="desk-marker-dot"
@@ -154,9 +153,7 @@ export function DayMarkers({ data, actions, day, free }: Base & { day: Day; free
               right: 'min(' + col * 15 + 'px, calc(100% - 14px))',
             }}
             onClick={() => setOpen(m)}
-          >
-            <span>{label}</span>
-          </button>
+          />
         )
       })}
       {open && (

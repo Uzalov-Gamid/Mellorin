@@ -134,7 +134,6 @@ export function ColorPicker({ label, value, fallback, change, inline = false }: 
           type="button"
           ref={trigger}
           className="editor-color-trigger"
-          title={label + ' · ' + actual}
           aria-label={label}
           aria-description={actual}
           aria-expanded={open}
@@ -169,7 +168,7 @@ export function ColorPicker({ label, value, fallback, change, inline = false }: 
                   key={i}
                   type="button"
                   aria-label={name}
-                  title={entry ? name + ' · ' + entry[0] : name}
+                  aria-description={entry?.[0]}
                   aria-pressed={i === selected}
                   aria-expanded={i === size - 1 ? custom : undefined}
                   tabIndex={i === cursor ? 0 : -1}

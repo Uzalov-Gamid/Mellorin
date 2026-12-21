@@ -282,7 +282,7 @@ export function EditorChecklist({ checks, change, step, setStep, convert, disabl
                       tabIndex={0}
                       className="text-button"
                       disabled={disabled || !title || title.length > 500}
-                      title={
+                      aria-description={
                         title.length > 500
                           ? t(
                               'Shorten the title to 500 characters',

@@ -340,7 +340,6 @@ export function MailWorkspace({ mail, createTask, openTask, askAgent, compact }:
               className="mail-filter"
               key={item.id}
               aria-pressed={item === filter}
-              title={item.address}
               onClick={() => navigate(folder, item === filter ? '' : item.id)}
             >
               <span className="mail-account-dot" data-index={index % 5} />
@@ -404,7 +403,7 @@ export function MailWorkspace({ mail, createTask, openTask, askAgent, compact }:
         </span>
         <bdi className="mail-subject ellipsis">{item.subject}</bdi>
         <bdi className="mail-excerpt ellipsis">{preview(body || '')}</bdi>
-        <span className="mail-origin" title={address}>
+        <span className="mail-origin">
           <span className="mail-account-dot" data-index={index % 5} />
           <bdi className="ellipsis">{address}</bdi>
         </span>
@@ -486,7 +485,7 @@ export function MailWorkspace({ mail, createTask, openTask, askAgent, compact }:
           <button
             className="mail-clear-filter"
             onClick={() => navigate(folder, '')}
-            title={t('Show all accounts', 'Все ящики')}
+            aria-description={t('Show all accounts', 'Все ящики')}
           >
             <bdi className="ellipsis">{filter.address}</bdi>
             <X />

@@ -223,7 +223,7 @@ function Schedule({
         <div className="day-entry-content">
           <button
             className="day-entry-open"
-            title={[title, range, name].filter(Boolean).join(' · ')}
+            aria-description={name}
             aria-label={[t('Open in schedule', 'Открыть в расписании'), title, range]
               .filter(Boolean)
               .join(' · ')}
@@ -284,7 +284,7 @@ function Schedule({
         <button
           className="day-caption ellipsis"
           onClick={() => change(today())}
-          title={t('Return to today', 'Вернуться к сегодняшнему дню')}
+          aria-description={t('Return to today', 'Вернуться к сегодняшнему дню')}
         >
           {caption}
         </button>

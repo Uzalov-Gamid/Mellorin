@@ -38,7 +38,6 @@ export function PriorityPicker({ variant = 'editor', value, onChange }: Props) {
         leading={flag(value)}
         aria-label={title}
         aria-description={label}
-        title={title + ' · ' + label}
         value={value}
         onValueChange={(next) => onChange(Number(next))}
       >
@@ -96,7 +95,6 @@ export function PriorityPicker({ variant = 'editor', value, onChange }: Props) {
             data-priority={level}
             aria-checked={selected}
             aria-label={label}
-            title={title + ' · ' + label}
             tabIndex={menu ? undefined : selected ? 0 : -1}
             onKeyDown={menu ? undefined : (e) => navigate(e, index)}
             onClick={() => onChange(level)}

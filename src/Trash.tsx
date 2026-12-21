@@ -277,7 +277,6 @@ export function Trash({ data, mail, openMessage, openTask, reconnect, restore, c
                     type="button"
                     tabIndex={0}
                     className="icon trash-restore"
-                    title={t('Restore', 'Восстановить')}
                     aria-label={t('Restore', 'Восстановить')}
                     aria-describedby={'trash-' + index}
                     disabled={isMail && mail.busy}

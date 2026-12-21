@@ -466,7 +466,7 @@ export function Arrange({
                       {folded.has(taskKey) ? <ChevronRight /> : <ChevronDown />}
                     </IconButton>
                   )}
-                  <div className="tools-arrange-row" data-arrange={taskKey} title={name}>
+                  <div className="tools-arrange-row" data-arrange={taskKey}>
                     <Row
                       item={o}
                       title={name}

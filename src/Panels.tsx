@@ -290,7 +290,6 @@ export function Sidebar({
               e.dataTransfer.effectAllowed = 'move'
             }}
             aria-current={activeList === l.id ? 'page' : undefined}
-            title={l.title}
             aria-label={l.title}
             aria-description={describe(n)}
             onClick={() => navigate('lists', l.id)}
@@ -424,7 +423,6 @@ export function Sidebar({
           <button
             key={d}
             {...dateButton(d)}
-            title={format(d, { dateStyle: 'long' })}
             className={
               (days.length < 15 && days.includes(d) ? 'inrange ' : '') +
               (d === anchor ? 'selected ' : '') +
@@ -500,7 +498,6 @@ export function Sidebar({
               aria-current={selected ? 'page' : undefined}
               onClick={() => navigate('lists', '', smart)}
               aria-description={describe(counts.smart[smart])}
-              title={t(...smartLabels[smart])}
             >
               <SmartIcon aria-hidden />
               <span className="ellipsis">{t(...smartLabels[smart])}</span>
@@ -682,7 +679,6 @@ export function Sidebar({
                 type="button"
                 tabIndex={0}
                 className="add-sidebar-list"
-                title={addLabel}
                 aria-label={addLabel}
                 aria-haspopup="dialog"
                 onClick={() => {
@@ -731,7 +727,6 @@ export function Sidebar({
                         className="side-btn"
                         onClick={() => navigate('lists', '', 'all', folder)}
                         aria-description={describe(counts.byFolder.get(folder))}
-                        title={folder}
                       >
                         <span className="ellipsis">{folder}</span>
                         {count(counts.byFolder.get(folder))}
@@ -761,7 +756,6 @@ export function Sidebar({
                     className={'side-btn' + (key === selectedTag ? ' selected' : '')}
                     aria-current={key === selectedTag ? 'page' : undefined}
                     aria-description={describe(counts.byTag.get(key))}
-                    title={'#' + tag}
                     onClick={() => navigate('lists', '', 'all', '', tag)}
                   >
                     <span className="ellipsis">#{tag}</span>
@@ -831,7 +825,7 @@ export function Sidebar({
             aria-valuemin={minWidth}
             aria-valuemax={maxWidth}
             aria-valuenow={currentWidth}
-            title={t(
+            aria-description={t(
               'Drag to resize. Right-click or press Shift+F10 for sizes. Double-click to reset.',
               'Потяните для изменения ширины. Правый щелчок или Shift+F10 открывает меню, двойной щелчок сбрасывает размер.',
             )}

@@ -203,7 +203,8 @@ export function TemplateLibrary({
                   {active.color && (
                     <span
                       className="editor-sample"
-                      title={active.color}
+                      role="img"
+                      aria-label={t('Color', 'Цвет') + ' ' + active.color}
                       style={{ backgroundColor: active.color }}
                     />
                   )}

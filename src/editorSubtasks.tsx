@@ -320,7 +320,6 @@ export function EditorSubtasks({
             disabled={disabled}
             onClick={() => choose(true)}
             aria-label={t('Link existing task', 'Вложить существующую задачу')}
-            title={t('Link existing task', 'Вложить существующую задачу')}
           >
             <Link2 aria-hidden="true" />
             {t('From list', 'Из списка')}

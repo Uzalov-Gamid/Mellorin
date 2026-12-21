@@ -121,16 +121,16 @@ if (TIME_BLOCKS_ENABLED) {
     await expect(frameTitle(source, 'Research')).toHaveCount(1)
     await shift(p, source, 'Work', 60, 1)
     await expect(frameTitle(target, 'Work')).toHaveCount(1)
-    await expect(frameTitle(target, 'Research')).toHaveAttribute('title', /11:00.+12:15/)
+    await expect(frameTitle(target, 'Research')).toHaveAttribute('aria-description', /11:00.+12:15/)
     await expect(card(target, 'Plan')).toHaveAccessibleName('Plan · 10:15–10:45')
     await expect(card(target, 'Notes')).toHaveAccessibleName('Notes · 11:15–11:45')
     await expect(card(source, 'Independent')).toHaveAccessibleName('Independent · 10:15–10:45')
     await button(p.locator('.toolbar'), 'Undo').click()
-    await expect(frameTitle(source, 'Research')).toHaveAttribute('title', /10:00.+11:15/)
+    await expect(frameTitle(source, 'Research')).toHaveAttribute('aria-description', /10:00.+11:15/)
     await button(p.locator('.toolbar'), 'Redo').click()
     await saved(p)
     await p.reload()
-    await expect(frameTitle(target, 'Research')).toHaveAttribute('title', /11:00.+12:15/)
+    await expect(frameTitle(target, 'Research')).toHaveAttribute('aria-description', /11:00.+12:15/)
     await frameTitle(target, 'Work').click()
     const dialog = p.getByRole('dialog')
     await expect(dialog.getByLabel('Automatically include tasks within these hours')).toBeChecked()
@@ -162,7 +162,7 @@ if (TIME_BLOCKS_ENABLED) {
     await expect(card(source, 'Study')).toHaveAccessibleName('Study · 10:00–10:30')
     await expect(card(source, 'Dinner')).toHaveAccessibleName('Dinner · 12:15–12:30')
     await expect(card(source, 'Call')).toHaveAccessibleName('Call · 11:00–11:15')
-    await expect(frameTitle(target, 'Gym')).toHaveAttribute('title', /09:15.+12:45/)
+    await expect(frameTitle(target, 'Gym')).toHaveAttribute('aria-description', /09:15.+12:45/)
     await expect(card(target, 'Gym')).toHaveAccessibleName('Gym · 10:00–12:00')
     await p.reload()
     await expect(card(target, 'Take a shower')).toHaveAccessibleName('Take a shower · 12:30–12:45')
@@ -192,7 +192,10 @@ if (TIME_BLOCKS_ENABLED) {
         elements.map((el) => {
           const r = el.getBoundingClientRect()
           const at = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)
-          return [el.getAttribute('title'), !!at && el.contains(at)]
+          return [
+            el.getAttribute('aria-description') ?? el.getAttribute('aria-label'),
+            !!at && el.contains(at),
+          ]
         }),
       )
     for (const elements of [captions, cards]) {
@@ -224,7 +227,7 @@ if (TIME_BLOCKS_ENABLED) {
     await expect(p.locator('.ghost').first()).toBeVisible()
     await p.mouse.up()
     await saved(p)
-    await expect(frameTitle(lane, 'Work')).toHaveAttribute('title', /10:30.+13:00/)
+    await expect(frameTitle(lane, 'Work')).toHaveAttribute('aria-description', /10:30.+13:00/)
     await expect(card(lane, 'Plan')).toHaveAccessibleName('Plan · 10:45–11:00')
     await expect(card(lane, 'Independent')).toHaveAccessibleName('Independent · 10:10–10:50')
   })

@@ -104,7 +104,7 @@ test('board drafts preserve multiline descriptions across views and support canc
   await p.reload()
   await button(group(p, 'Active'), 'Read a paper').click()
   await expect(field(dialog(p), 'Notes')).toHaveValue('Look up the source\nCompare findings')
-  await expect(field(dialog(p), 'List')).toHaveAttribute('title', 'Work › Active')
+  await expect(field(dialog(p), 'List')).toHaveAccessibleDescription('Work › Active')
 })
 
 test('manual drag accepts both edges, title sort blocks reordering and allows section changes', async ({

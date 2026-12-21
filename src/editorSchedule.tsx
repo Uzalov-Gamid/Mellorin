@@ -195,15 +195,7 @@ function Recurrence({
   )[freq]
   return (
     <>
-      <div
-        className="field-pair editor-repeat editor-option"
-        data-active={!!rule}
-        title={
-          t('Repeat', 'Повтор') +
-          ' · ' +
-          (repeatChoices[presets.indexOf(choice)] || t('Imported rule', 'Правило из файла'))
-        }
-      >
+      <div className="field-pair editor-repeat editor-option" data-active={!!rule}>
         <label htmlFor="repeat">
           <Repeat2 aria-hidden="true" />
           <span>{t('Repeat', 'Повтор')}</span>
@@ -211,6 +203,9 @@ function Recurrence({
         <AppSelect
           id="repeat"
           aria-label={t('Repeat', 'Повтор')}
+          aria-description={
+            repeatChoices[presets.indexOf(choice)] || t('Imported rule', 'Правило из файла')
+          }
           value={expanded && detailed ? 'custom' : choice}
           onValueChange={select}
         >
@@ -292,7 +287,7 @@ function Recurrence({
                         type="button"
                         key={code}
                         aria-pressed={days.length ? days.includes(code) : i === weekday(fields.date!)}
-                        title={format(d, { weekday: 'long' })}
+                        aria-description={format(d, { weekday: 'long' })}
                         onClick={() => {
                           const base = days.length
                             ? rule
@@ -368,22 +363,18 @@ function Alert({ fields, patch, canNotify }: { fields: Fields; patch: Change; ca
   }
   return (
     <>
-      <label
-        className="field-pair editor-reminder editor-option"
-        data-active={fields.reminder}
-        title={
-          t('Reminder', 'Напоминание') +
-          (fields.reminder
-            ? ' · ' + (labels[reminderSteps.indexOf(minutes)] || minutes + t(' min', ' мин'))
-            : '')
-        }
-      >
+      <label className="field-pair editor-reminder editor-option" data-active={fields.reminder}>
         <span aria-hidden="true">
           <Bell />
           <span>{t('Reminder', 'Напоминание')}</span>
         </span>
         <AppSelect
           aria-label={t('Reminder', 'Напоминание')}
+          aria-description={
+            fields.reminder
+              ? labels[reminderSteps.indexOf(minutes)] || minutes + t(' min', ' мин')
+              : undefined
+          }
           value={!fields.reminder ? 'none' : custom ? 'custom' : String(minutes)}
           onValueChange={(raw) => {
             setCustom(raw === 'custom')
@@ -667,7 +658,6 @@ export function EditorSchedule({
           type="button"
           className="editor-open-schedule"
           ref={toggle}
-          title={compactToggle + ' · ' + summary}
           aria-label={compactToggle}
           aria-description={summary}
           aria-expanded={expanded}
@@ -758,7 +748,7 @@ export function EditorSchedule({
               <button
                 type="button"
                 className="editor-span"
-                title={last || undefined}
+                aria-description={last || undefined}
                 onClick={() => expand('end')}
               >
                 +{span}
@@ -789,7 +779,7 @@ export function EditorSchedule({
               const fallback = t('Layer ', 'Слой ') + layer
               const label = name && name !== fallback ? fallback + ' · ' + name : fallback
               return (
-                <label key={layer} title={label}>
+                <label key={layer}>
                   <input
                     type="radio"
                     name="entry-layer"

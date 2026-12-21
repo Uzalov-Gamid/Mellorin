@@ -281,29 +281,6 @@
 .desk-marker-dot[data-kind='marker']::after {
   border-radius: 3px;
 }
-.desk-marker-dot span {
-  display: none;
-  pointer-events: none;
-  position: absolute;
-  bottom: calc(100% + 3px);
-  right: 0;
-  padding: 4px 8px;
-  box-shadow: var(--shadow);
-  font-size: 12px;
-  line-height: 1.4;
-  width: max-content;
-  max-width: 190px;
-  overflow-wrap: anywhere;
-  border-radius: 6px;
-  color: var(--paper);
-  background: var(--ink);
-}
-.desk-marker-dot:is(:hover, :focus-visible) {
-  z-index: 15;
-}
-.desk-marker-dot:is(:hover, :focus-visible) span {
-  display: block;
-}
 .desk-next-gap {
   display: grid;
   gap: 4px;

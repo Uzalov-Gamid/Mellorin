@@ -216,7 +216,7 @@ test.describe('calendar card in Russian', () => {
     await expect(column).toBeVisible()
     await captureMenu(d, menu, info.outputPath('dropdown-ru.png'))
     await column.click()
-    await expect(list).toHaveAttribute('title', 'Работа › Подготовка')
+    await expect(list).toHaveAccessibleDescription('Работа › Подготовка')
     await expect(layer).toBeChecked()
     await expect(field(d, 'Приоритет')).toHaveText('Средний')
     await button(d, 'Отмена').click()

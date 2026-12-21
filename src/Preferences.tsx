@@ -271,7 +271,6 @@ export function Preferences({
             leading={Icon && <Icon aria-hidden="true" size={14} />}
             disabled={disabled}
             value={element?.[0] ?? ''}
-            title={element ? t(...element[1]) : undefined}
             onValueChange={(next) => {
               const selected = options.find(([v]) => String(v ?? '') === next)
               if (selected) update(selected[0])

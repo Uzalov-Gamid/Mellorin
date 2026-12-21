@@ -54,7 +54,7 @@ export function RightPanelDivider({
       aria-valuemin={minimum}
       aria-valuemax={maximum}
       aria-valuenow={width}
-      title={t(
+      aria-description={t(
         'Drag or use ← and → to resize. Double-click or Enter to reset.',
         'Потяните или нажмите ← и → для изменения ширины. Двойной щелчок или Enter для сброса.',
       )}

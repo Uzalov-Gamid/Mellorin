@@ -239,7 +239,7 @@ export function DateField({
       min={min}
       max={max}
       placeholder={t('YYYY-MM-DD', 'ГГГГ-ММ-ДД')}
-      title={hint}
+      aria-description={props['aria-description'] ?? hint}
       aria-invalid={!!error || props['aria-invalid']}
       aria-keyshortcuts="Alt+ArrowDown F4"
       value={text}

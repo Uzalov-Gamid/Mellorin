@@ -163,7 +163,7 @@ export function AllDayHeight({ value, save }: Props) {
         aria-label={t('All-day row height', 'Высота строки «Весь день»')}
         aria-orientation="horizontal"
         aria-valuemin={minimum}
-        title={t(
+        aria-description={t(
           'Drag or use ↑ and ↓ to resize. Right-click or Shift+F10 for sizes. Double-click or Enter to reset.',
           'Потяните или нажмите ↑ и ↓ для изменения высоты. Правый щелчок или Shift+F10 открывает меню. Двойной щелчок или Enter вернёт авторазмер.',
         )}

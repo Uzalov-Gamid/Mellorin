@@ -66,7 +66,7 @@ export function MailAccounts({ mail, close, imported, add }: Props) {
     return (
       <>
         <Check size={14} />
-        <time dateTime={account.lastSync} title={stamp.toLocaleString(lang)}>
+        <time dateTime={account.lastSync} aria-description={stamp.toLocaleString(lang)}>
           {t('Synced', 'Обновлено')}{' '}
           {stamp.toLocaleString(lang, {
             day: 'numeric',

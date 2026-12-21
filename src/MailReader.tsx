@@ -471,7 +471,6 @@ export function MailReader({
                 <button
                   className="primary"
                   aria-label={title}
-                  title={title}
                   onClick={() => (taskId ? openTask(taskId) : createTask(thread))}
                 >
                   {taskId ? <ArrowUpRight /> : <SquareCheck />}
@@ -480,9 +479,9 @@ export function MailReader({
                 <button
                   className="primary"
                   aria-label={agent}
-                  title={
+                  aria-description={
                     mail.settings.chatEnabled
-                      ? agent
+                      ? undefined
                       : t(
                           'Enable selected messages in Mail accounts',
                           'Разрешите доступ к выбранным письмам в настройках почты',

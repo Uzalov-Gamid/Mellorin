@@ -1647,13 +1647,12 @@ function Calendar({
         <main className="calendar-main" hidden={area !== 'calendar'}>
           {/* Explicit tab stops keep the toolbar and its menus reachable in WebKit. */}
           <div className="toolbar" data-tauri-drag-region={windowDragRegion} ref={toolbar}>
-            <h1 title={title}>
+            <h1>
               <button
                 className="jump-date"
                 tabIndex={0}
                 aria-haspopup="dialog"
                 aria-keyshortcuts="G"
-                title={t('Go to date', 'Перейти к дате') + ' (G)'}
                 aria-label={t('Go to date', 'Перейти к дате')}
                 onClick={() => dialog('date')}
               >
@@ -1798,7 +1797,6 @@ function Calendar({
                       tabIndex={0}
                       key={i}
                       className={prefs.layer === i ? 'picked' : ''}
-                      title={n}
                       aria-pressed={prefs.layer === i}
                       aria-keyshortcuts={`Shift+${i}`}
                       onClick={() => chooseLayer(i as LayerView)}
@@ -2036,7 +2034,7 @@ function Calendar({
               ref={taskPanelButton}
               type="button"
               className="arrange-trigger"
-              title={t('Arrange tasks on the calendar', 'Разобрать задачи в календаре')}
+              aria-description={t('Arrange tasks on the calendar', 'Разобрать задачи в календаре')}
               aria-label={t('Task panel', 'Панель задач')}
               aria-expanded={arranging}
               aria-controls={arranging ? 'arrange-tasks' : undefined}
@@ -2053,7 +2051,6 @@ function Calendar({
               type="button"
               className="planner-trigger"
               aria-pressed={plannerOpen}
-              title={t('Planner', 'Планировщик')}
               aria-label={t('Planner', 'Планировщик')}
               onClick={(e) => {
                 e.currentTarget.focus()

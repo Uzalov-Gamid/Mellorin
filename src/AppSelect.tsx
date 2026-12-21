@@ -135,7 +135,7 @@ function ChoicePopup({ anchor, close, sub, submenu, search, ...main }: MenuProps
   useLayoutEffect(() => {
     keepActiveVisible(box.current!)
   }, [main.active, sub?.active])
-  const label = target.getAttribute('aria-label') || target.title || target.textContent || undefined
+  const label = target.getAttribute('aria-label') || target.textContent || undefined
   const render = ({ rows, id, current, active, pick, point }: Pane) =>
     rows.map((row, i) => (
       <Fragment key={row.value + '-' + i}>
@@ -152,7 +152,6 @@ function ChoicePopup({ anchor, close, sub, submenu, search, ...main }: MenuProps
           data-current={active === i && (id !== main.id || !sub || sub.active < 0)}
           data-parent={id === main.id && !!sub && active === i ? true : undefined}
           aria-disabled={!!row.disabled}
-          title={row.label}
           aria-label={row.group ? row.group + ' · ' + row.label : undefined}
           onPointerMove={(e) => {
             // WebKit can dispatch a stationary pointer move after keyboard scrolling.

@@ -702,7 +702,7 @@ function TaskForm({
                       tabIndex={0}
                       className="text-button editor-back"
                       aria-label={t('Open parent task', 'Открыть родительскую задачу')}
-                      title={parentTitle}
+                      aria-description={parentTitle}
                       onClick={() => {
                         if (nested) form.current?.requestSubmit()
                         else if (parent) leave(() => open(representative(parent)))
@@ -720,7 +720,7 @@ function TaskForm({
                       tabIndex={0}
                       className="text-button editor-detach"
                       disabled={stale}
-                      title={t(
+                      aria-description={t(
                         'Keep the task and remove its parent link',
                         'Оставить задачу и убрать связь с родителем',
                       )}
@@ -895,7 +895,7 @@ function TaskForm({
                 type="button"
                 tabIndex={0}
                 className="editor-more"
-                title={
+                aria-description={
                   more
                     ? t('Fewer details', 'Свернуть подробности')
                     : note
@@ -922,7 +922,7 @@ function TaskForm({
                         className={fields.kind === v ? 'on' : ''}
                         aria-pressed={fields.kind === v}
                         disabled={(v !== 'task' && hasChildren) || (room.invalid && v === 'note')}
-                        title={v !== 'task' && hasChildren ? childrenHint : name}
+                        aria-description={v !== 'task' && hasChildren ? childrenHint : undefined}
                         onClick={() => {
                           const next = { ...fields, kind: v }
                           if (v === 'note') room.reset()
@@ -1291,7 +1291,6 @@ function MarkPicker({ value, choose }: { value: Mark; choose: (m: Mark) => void 
           type="button"
           key={m}
           aria-label={labels[i]}
-          title={labels[i]}
           aria-pressed={value === m}
           onClick={() => choose(m)}
         >
@@ -1447,7 +1446,8 @@ export function ListEditor({
             <span>
               <span
                 className="editor-sample"
-                title={listColor(item)}
+                role="img"
+                aria-label={t('Color', 'Цвет') + ' ' + listColor(item)}
                 style={{ backgroundColor: listColor(item) }}
               />
               {t('Color', 'Цвет')}
@@ -1638,7 +1638,7 @@ export function BlockEditor({
           <AppSelect
             className="editor-list-choice"
             aria-label={t('List', 'Список')}
-            title={list ? listLabel(list) : t('Choose a list', 'Выберите список')}
+            aria-description={list ? listLabel(list) : t('Choose a list', 'Выберите список')}
             value={block.list}
             onValueChange={(next) => patch({ list: next })}
           >

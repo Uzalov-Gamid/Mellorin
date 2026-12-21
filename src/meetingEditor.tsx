@@ -70,7 +70,6 @@ function Room({ link, number, edit }: { link: MeetingLink; number?: number; edit
         type="button"
         tabIndex={0}
         aria-label={editLabel}
-        title={editLabel}
         onClick={edit}
       >
         <MeetingIcon provider={link.provider} />
@@ -168,7 +167,6 @@ export function useMeetingEditor(
         type="button"
         className="editor-add-meeting linked"
         tabIndex={0}
-        title={t('Meeting details', 'Детали встречи')}
         aria-label={t('Meeting details', 'Детали встречи')}
         onClick={() => {
           if (meeting.links.length === 1) editLink(meeting.links[0])
@@ -184,7 +182,6 @@ export function useMeetingEditor(
         className="editor-add-meeting"
         tabIndex={0}
         ref={trigger}
-        title={t('Add meeting link', 'Добавить ссылку на встречу')}
         aria-label={t('Add meeting', 'Добавить встречу')}
         onClick={edit}
       >

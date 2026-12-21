@@ -55,13 +55,7 @@ export function IconButton({
   ...props
 }: ComponentPropsWithRef<'button'> & { label: string }) {
   return (
-    <button
-      type="button"
-      className={'icon ' + (className || '')}
-      title={label}
-      aria-label={label}
-      {...props}
-    >
+    <button type="button" className={'icon ' + (className || '')} aria-label={label} {...props}>
       {children}
     </button>
   )

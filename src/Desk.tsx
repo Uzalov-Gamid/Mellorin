@@ -81,7 +81,6 @@ export function Desk({
           tabIndex={0}
           className="secondary"
           aria-label={t('Back to calendar', 'К календарю')}
-          title={t('Back to calendar', 'К календарю')}
           onClick={close}
         >
           <ArrowLeft />

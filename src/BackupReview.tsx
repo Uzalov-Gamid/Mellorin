@@ -34,7 +34,13 @@ export function SafetyCopies({ busy, preview }: { busy: boolean; preview: (name:
         {t('Select a local safety copy to review it.', 'Выберите страховочную копию для просмотра.')}
       </p>
       {copies.map((name) => (
-        <button key={name} disabled={busy} className="plain" title={name} onClick={() => preview(name)}>
+        <button
+          key={name}
+          disabled={busy}
+          className="plain"
+          aria-description={name}
+          onClick={() => preview(name)}
+        >
           <History size={15} />
           {new Date(parseInt(name, 10)).toLocaleString(lang, {
             dateStyle: 'medium',

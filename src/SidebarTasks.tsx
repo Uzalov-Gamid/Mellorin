@@ -179,10 +179,7 @@ export function SidebarTasks({
                 </span>
               </button>
             ) : (
-              <span
-                className="sidebar-kind"
-                title={item.kind === 'event' ? t('Event', 'Событие') : t('Note', 'Заметка')}
-              >
+              <span className="sidebar-kind" aria-hidden="true">
                 {item.kind === 'event' ? <CalendarDays /> : <FileText />}
               </span>
             )}
