@@ -31,6 +31,11 @@ cpSync('LICENSE', join(root, 'LICENSE'))
 for (const name of ['Cargo.toml', 'Cargo.lock', 'build.rs', 'capabilities', 'icons', 'src']) {
   cpSync(join('src-tauri', name), join(app, name), { recursive: true })
 }
+// Every run has a new crate path. Only the Rust test executable links this
+// copy, so avoid retaining a separate static library and cdylib for each run.
+const manifest = join(app, 'Cargo.toml')
+const toml = readFileSync(manifest, 'utf8')
+writeFileSync(manifest, toml.replace(/^crate-type\s*=\s*\[.*\]$/m, 'crate-type = ["rlib"]'))
 // A separate executable name lets Cargo reuse its dependency cache without
 // replacing the default debug executable next to it.
 cpSync(join(app, 'src/main.rs'), join(app, 'src/bin/mellorin-check.rs'))
@@ -97,7 +102,7 @@ execFileSync(
     'build',
     '--locked',
     '--manifest-path',
-    join(app, 'Cargo.toml'),
+    manifest,
     '--target-dir',
     target,
     '--features',
@@ -105,7 +110,8 @@ execFileSync(
     '--bin',
     'mellorin-check',
   ],
-  { stdio: 'inherit' },
+  // Incremental state from a disposable crate cannot help the next run.
+  { stdio: 'inherit', env: { ...process.env, CARGO_INCREMENTAL: '0' } },
 )
 const executable = join(target, 'debug', host === 'win32' ? 'mellorin-check.exe' : 'mellorin-check')
 let previous

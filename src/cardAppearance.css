@@ -1,0 +1,187 @@
+/* Each view passes one appearance scope to its cards. Meeting icons and
+   Join use the same surface and text as any other appointment. */
+[data-card-style] [data-card-pattern] {
+  --surface-fill: var(--card-fill);
+  --card: var(--surface-fill);
+  --card-border: #17181d18;
+  --card-hover: color-mix(in srgb, var(--card) 94%, currentColor);
+  color: var(--task-ink, var(--row-ink, #17181d));
+  background-color: var(--card);
+  font-family: var(--task-font);
+}
+[data-card-dim] [data-card-pattern] {
+  --card: color-mix(in srgb, var(--surface-fill) var(--task-opacity), transparent);
+}
+[data-card-dim] [data-card-pattern][data-nesting='inset'] {
+  /* Do not mix the parent list's colour into the child or its text. */
+  --card: color-mix(in srgb, var(--surface-fill) var(--task-opacity), var(--paper));
+}
+[data-card-style='solid']:not([data-card-dim]) [data-card-pattern]:not(.proposal) .event-time {
+  color: #232429;
+}
+:root[data-theme='light']
+  [data-card-style='solid']
+  [data-card-pattern]:not(.proposal, .appearance-suggestion) {
+  color: var(--row-ink, #17181d);
+}
+[data-card-style='muted'] [data-card-pattern] {
+  --surface-fill: color-mix(in srgb, var(--tone) 17%, var(--paper));
+  --card-border: color-mix(in srgb, var(--tone) 12%, var(--line));
+  color: var(--ink);
+}
+[data-card-style='outline'] [data-card-pattern] {
+  --card: transparent;
+  --card-border: color-mix(in srgb, var(--tone) 75%, var(--ink));
+  color: var(--ink);
+  box-shadow: inset 0 0 0 1px var(--card-border);
+}
+[data-card-style] [data-card-pattern]:is(.event, .panel-line, .all-item):hover {
+  background-color: var(--card-hover);
+}
+[data-card-style] [data-card-pattern] :is(.event-time, .tick, .marker, .proposal-skip, .meeting-service),
+[data-card-style] .all-item[data-card-pattern] small {
+  color: inherit;
+}
+[data-card-style] [data-card-pattern] .proposal-skip:not(:disabled):hover {
+  color: var(--ink);
+  background: var(--hover);
+}
+[data-card-style] [data-card-pattern] .meeting-join {
+  background-color: color-mix(in srgb, currentColor 8%, transparent);
+}
+[data-card-style] .event[data-card-pattern] > .meeting-join {
+  border-color: color-mix(in srgb, currentColor 32%, transparent);
+}
+[data-card-style] .event[data-card-pattern] > .meeting-join:is(:hover, :focus-visible) {
+  background-color: color-mix(in srgb, currentColor 14%, transparent);
+}
+[data-card-style] .event[data-card-pattern] > .tick:is(.done, :hover, :focus-visible)::before,
+[data-card-style] .all-item .marker.filled {
+  background-color: color-mix(in srgb, currentColor 8%, transparent);
+}
+[data-card-style] .event[data-card-pattern] .event-title,
+[data-card-style] .day-entry[data-card-pattern] strong,
+[data-card-style] .all-item[data-card-pattern],
+.tools-arrange[data-card-style] .panel-line .row-body b {
+  font-weight: var(--task-weight);
+}
+[data-card-style] .event[data-card-pattern]:not(.compressed) .event-title,
+[data-card-style] .all-item[data-card-pattern] {
+  font-size: var(--task-size);
+}
+@container (max-width: 100px) {
+  [data-card-style] .event[data-card-pattern]:not(.compressed) .event-title {
+    font-size: min(var(--task-size), 11px);
+  }
+}
+[data-card-lines='1'] .event.tall .event-title {
+  display: block;
+  white-space: nowrap;
+}
+[data-card-spacing='relaxed'] .event.tall:not([data-meeting], [data-nesting='host']) .event-body {
+  padding: 6px 9px;
+  gap: 3px;
+}
+[data-card-spacing='relaxed'] .all-item[data-card-pattern] {
+  padding-inline: 9px;
+  gap: 6px;
+}
+@container day-entry (height >= 36px) {
+  [data-card-style] .day-entry[data-card-pattern] strong {
+    font-size: var(--task-size);
+  }
+}
+@container day-entry (height >= 95px) {
+  [data-card-lines='2'] .day-entry strong {
+    white-space: normal;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+  }
+  [data-card-spacing='relaxed'] .day-entry-open {
+    padding: 7px 9px;
+    gap: 3px;
+  }
+}
+[data-card-check='hidden'] :is(.all-item .marker, .day-check, .panel-line .tick) {
+  display: none;
+}
+@media (hover: hover) {
+  [data-card-check='hover']
+    [data-card-pattern]:not(:hover, :focus-within)
+    :is(.marker, .day-check, .tick) {
+    opacity: 0;
+    pointer-events: none;
+  }
+}
+[data-card-stripe] [data-card-pattern]::before {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+  left: 1px;
+  inset-block: 2px;
+  border-radius: 2px;
+  width: 3px;
+  background: var(--list-edge);
+}
+
+/* Tiling in screen pixels keeps the angle and thickness independent of
+   zoom and duration. A repeated task is never a suggestion by itself. */
+[data-card-style] [data-card-pattern='striped']:not(.moving, .picked) {
+  --hatch: color-mix(in srgb, currentColor 22%, transparent);
+  background-image: linear-gradient(
+    135deg,
+    var(--hatch),
+    transparent 5% 45%,
+    var(--hatch) 50%,
+    transparent 55% 95%,
+    var(--hatch)
+  );
+  background-size: 8px 8px;
+  background-repeat: repeat;
+}
+[data-card-style] [data-card-pattern='dotted']:not(.moving, .picked) {
+  background-image: radial-gradient(
+    circle,
+    color-mix(in srgb, currentColor 28%, transparent) 0.8px,
+    transparent 1.15px
+  );
+  background-size: 14px 14px;
+}
+[data-card-style] :is(.proposal, .appearance-suggestion)[data-card-pattern] {
+  --surface-fill: color-mix(in srgb, var(--tone) 25%, var(--paper));
+  color: var(--ink);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tone) 50%, transparent);
+}
+[data-card-style='outline'] [data-card-pattern][data-nesting='inset'] {
+  --card: var(--paper);
+}
+.tools-arrange[data-card-style] .panel-line .row-body b {
+  font-size: var(--task-size);
+}
+.tools-arrange[data-card-lines='2'] .panel-line .row-body b {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.tools-arrange[data-card-spacing='relaxed'] .panel-line .row-body {
+  padding-block: 8px;
+}
+.tools-arrange[data-card-check='fit'] .panel-line .tick {
+  opacity: 1;
+  pointer-events: auto;
+}
+.tools-arrange[data-card-check='fit'] .tools-arrange-row:has(.tick) {
+  padding-right: calc(24px + var(--controls));
+}
+.tools-arrange[data-card-check='hidden'] .tools-arrange-row:has(.tick) {
+  padding-right: var(--controls);
+}
+.tools-arrange[data-card-check='hidden'] .panel-line:has(.tick) .tools-more {
+  right: 3px;
+}
+.tools-arrange[data-card-style] .panel-line[data-checked] {
+  box-shadow: inset 0 0 0 2px currentColor;
+}

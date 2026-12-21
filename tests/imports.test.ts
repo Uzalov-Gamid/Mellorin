@@ -288,3 +288,41 @@ it('preserves independent additional starts and never extends a counted branch b
     ['2030-04-18', 795],
   ])
 })
+
+describe('reviewing the file before adding entries', () => {
+  it('distinguishes invalid dates and duplicate lines, preserving their source locations', () => {
+    const preview = readSource(
+      '\n- [ ] Walk @due(2030-04-15)\n- [ ] Review @due(2030-04-31)\n- [ ] Walk @due(2030-04-15)\n- [x] Walk @due(2030-04-15)\n- [ ] Walk @due(2030-04-16)',
+      'day.md',
+    )
+    expect(preview.issues).toMatchObject([{ reason: 'date', line: 3 }])
+    expect(preview.items).toHaveLength(4)
+    expect([...preview.duplicateLines!]).toEqual([preview.items[1].id])
+    expect(preview.lines?.get(preview.items[1].id)).toBe(4)
+  })
+  it('imports into an existing list without adding a list or losing the source identity', () => {
+    const first = importSource(empty(), parse(lesson), undefined, 'work')
+    expect(first.data.lists).toHaveLength(3)
+    expect(first.data.tasks[0].list).toBe('work')
+    expect(restore(backup(first.data))).toEqual(first.data)
+    const next = importSource(
+      first.data,
+      parse(lesson, lesson.replace('one', 'two')),
+      undefined,
+      'study',
+    )
+    expect(next.data.tasks.map((row) => row.list)).toEqual(['work', 'study'])
+    expect(next.already.map((row) => row.uid)).toEqual(['one'])
+    expect(next.extra.map((row) => row.uid)).toEqual(['two'])
+    expect(next.data.sources).toEqual([
+      { ...first.data.sources[0], updated: next.data.sources[0].updated },
+    ])
+    const hidden = empty()
+    hidden.lists[1].archived = true
+    expect(() => importSource(hidden, parse(lesson), undefined, 'work')).toThrow('missing list')
+  })
+  it('separates duplicate, cancelled and unsupported calendar entries', () => {
+    const file = parse(lesson, lesson, 'UID:skip\nSTATUS:CANCELLED', 'UID:bad\nSUMMARY:Incomplete')
+    expect(file.issues.map((row) => row.reason)).toEqual(['duplicate', 'cancelled', 'invalid'])
+  })
+})

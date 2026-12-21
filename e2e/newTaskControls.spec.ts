@@ -65,17 +65,10 @@ test('group previews a meeting, keeps Delete available after deselection and lea
   await expect(d.locator('.selection-row').filter({ hasText: 'Standup' })).toContainText('Google Meet')
   await expect(d).not.toContainText('token=sample')
   await d.screenshot({ path: info.outputPath('group.png') })
-  await button(d, 'Delete selected').click()
-  await expect(button(d, 'Delete')).toBeEnabled()
-  const children = d.getByRole('checkbox', { name: /Include subtasks of removed parents/ })
-  await expect(d.getByRole('checkbox')).toHaveCount(1)
-  await expect(children).not.toBeChecked()
-  await children.check()
+  await expect(button(d, 'Delete with subtasks')).toBeEnabled()
   await d.getByRole('button', { name: /Deselect · Print/ }).click()
-  await expect(children).not.toBeChecked()
-  await expect(button(d, 'Delete')).toBeEnabled()
+  await expect(button(d, 'Delete selected')).toBeEnabled()
   await expect(page.locator('.event.picked')).toHaveCount(2)
-  await button(d, 'Back').click()
   await button(d, 'Postpone').click()
   const meeting = d.locator('.selection-row').filter({ hasText: 'Standup' })
   await expect(meeting).toContainText('10:45')
@@ -112,7 +105,7 @@ test('changing layer and clearing a partially applied tag at narrow width', asyn
   await expect.poll(async () => (await saved(page)).map((t) => t.layer)).toEqual([1, 1, 2, 1])
 })
 
-test('subtask menu supports keyboard, draft rename, panel, detach, restore and cancelling removal', async ({
+test('subtask menu supports keyboard, draft rename, panel, detach and restore', async ({
   page,
 }, info) => {
   const d = await seed(page)
@@ -142,10 +135,6 @@ test('subtask menu supports keyboard, draft rename, panel, detach, restore and c
   await expect(button(d, 'Restore link')).toBeVisible()
   await button(d, 'Done').click()
   await button(d, 'Restore link').click()
-  await next.click()
-  await menu(page, 'Move to Trash').click()
-  await button(d, 'Keep').click()
-  await button(d, 'Done').click()
   expect((await saved(page))[1].title).toBe('Read brief')
   await button(d, 'Save').click()
   await expect.poll(async () => (await saved(page))[1].title).toBe('Read report')
@@ -154,6 +143,51 @@ test('subtask menu supports keyboard, draft rename, panel, detach, restore and c
   expect(tasks[1].parent).toBe(tasks[0].id)
   expect(tasks[0].title).toBe('Revised slides')
 })
+
+test('stored child moves straight out of the parent draft and into Trash on save', async ({ page }) => {
+  const d = await seed(page)
+  await card(page, 'Slides').click()
+  await button(d, 'Subtask actions · Read brief').click()
+  await menu(page, 'Move to Trash').click()
+  await expect(field(d, 'Title')).toHaveValue('Slides')
+  await expect(button(d, 'Read brief')).toHaveCount(0)
+  expect((await saved(page)).some((task) => task.title === 'Read brief')).toBe(true)
+  await button(d, 'Save').click()
+  await expect.poll(async () => (await saved(page)).length).toBe(3)
+  await button(page.locator('.workspace-rail'), 'Trash').click()
+  await expect(d.getByRole('article')).toHaveCount(1)
+  await button(d, 'Restore').click()
+  await expect.poll(async () => (await saved(page)).length).toBe(4)
+  const rows = await saved(page)
+  expect(rows.find((t) => t.title === 'Read brief')?.parent).toBe(
+    rows.find((t) => t.title === 'Slides')!.id,
+  )
+})
+
+for (const withChildren of [false, true]) {
+  test(
+    'direct bulk delete respects the omitted task and child choice · ' + withChildren,
+    async ({ page }) => {
+      await seed(page)
+      const d = await group(page)
+      await d.getByRole('button', { name: /Deselect · Print/ }).click()
+      await button(d, withChildren ? 'Delete with subtasks' : 'Delete selected').click()
+      await expect(d).toHaveCount(0)
+      await expect
+        .poll(async () => (await saved(page)).map((t) => t.title))
+        .toEqual(withChildren ? ['Print'] : ['Read brief', 'Print'])
+      await button(page.locator('.toolbar'), 'Undo').click()
+      await expect.poll(async () => (await saved(page)).length).toBe(4)
+      await card(page, 'Slides').click({ button: 'right' })
+      await menu(page, withChildren ? 'Delete with subtasks' : 'Delete').click()
+      await expect(d).toHaveCount(0)
+      await expect.poll(async () => (await saved(page)).length).toBe(withChildren ? 2 : 3)
+      await page.reload()
+      await button(page.locator('.workspace-rail'), 'Trash').click()
+      await expect(d.getByRole('article')).toHaveCount(withChildren ? 2 : 1)
+    },
+  )
+}
 
 test('custom repeat retains interval and end when switching frequency, date and restoring the original rule', async ({
   page,
@@ -252,8 +286,7 @@ test('editor actions can be browsed and dismissed without copying or removing th
   await field(d, 'Title').click()
   await expect(d.getByRole('menu')).toHaveCount(0)
   await more.click()
-  await menu(page, 'Move to Trash').click()
-  await button(d, 'Keep').click()
+  await menu(page, 'Move to Trash').press('Escape')
   await button(d, 'Cancel').click()
   expect(await saved(page)).toEqual(before)
 })

@@ -7,9 +7,9 @@ import type { TaskActions } from './taskActions'
 import { applyBulk, applyScopedEdit, BulkError, permittedScopes, type BulkAction } from './toolsBulk'
 import { useText } from './ui'
 
-// Destructive operations and actions that still need input stay in the full editor.
+// When scope is the only remaining choice, each option applies the action directly.
 export type MenuAction =
-  Extract<BulkAction, { kind: 'priority' | 'date' | 'list' | 'tags' }> | { kind: 'duplicate' }
+  Extract<BulkAction, { kind: 'priority' | 'date' | 'list' | 'tags' | 'remove' }> | { kind: 'duplicate' }
 
 type Props = {
   data: Snapshot
@@ -36,9 +36,11 @@ export function MenuScope({ data, item, action, actions, close }: Props) {
       if (next !== data)
         actions.commit(
           next,
-          action.kind === 'duplicate'
-            ? t('Duplicated', 'Копия создана')
-            : t('Changes saved', 'Изменения сохранены'),
+          action.kind === 'remove'
+            ? t('Moved to Trash', 'Перемещено в корзину')
+            : action.kind === 'duplicate'
+              ? t('Duplicated', 'Копия создана')
+              : t('Changes saved', 'Изменения сохранены'),
         )
       close()
     } catch (error) {
@@ -87,6 +89,8 @@ export function MenuScope({ data, item, action, actions, close }: Props) {
             ...action.remove.map((tag) => '−#' + tag),
           ].join(' '),
         }
+      case 'remove':
+        return { title: t('Which occurrences should be deleted?', 'Какие повторы удалить?') }
       case 'duplicate':
         return { title: t('Duplicate', 'Дублировать') }
     }

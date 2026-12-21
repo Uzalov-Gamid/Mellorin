@@ -1,0 +1,64 @@
+dialog.small:has(> .work-sessions) {
+  width: min(420px, calc(100vw - 24px));
+}
+dialog:has(> .work-sessions) > .dialog-head {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+.work-sessions {
+  display: grid;
+  gap: 12px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.work-summary,
+.work-row .muted,
+.work-sessions .hint {
+  color: var(--muted);
+}
+.work-rows {
+  border-block: 1px solid var(--line);
+  padding-block: 5px;
+}
+.work-row,
+.work-plan {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 1.15fr 1.2fr 1fr;
+  gap: 6px;
+  min-height: 44px;
+}
+.work-row .worked {
+  color: light-dark(#11634c, #88dfb7);
+}
+.work-row button,
+.work-sessions .add-session {
+  align-self: flex-start;
+  justify-self: start;
+  justify-content: flex-start;
+  padding: 4px 0;
+  gap: 8px;
+  font-size: inherit;
+}
+.work-sessions form.work-plan {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 0.8fr);
+}
+.work-plan label {
+  display: grid;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 12px;
+  min-width: 0;
+}
+.work-plan input,
+.work-plan .date-field {
+  min-width: 0;
+  width: 100%;
+}
+.work-sessions p {
+  margin: 0;
+}
+.work-session .event-body {
+  cursor: pointer;
+}

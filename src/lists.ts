@@ -503,7 +503,7 @@ export function duplicate(
     .map((task, i): Task => {
       const whole = !!task.rule && wholeSeries.has(task.id)
       const row = roots.get(task.id) || localOccurrence(task)
-      const { recurring: _, original, key, ...fields } = row
+      const { recurring: _, showRepeatIcon, original, key, ...fields } = row
       const parent = (value?: string) => value && (ids.get(value) ?? value)
       const checks = new Map<string, string>()
       const reset = (values: Task['checks']) =>

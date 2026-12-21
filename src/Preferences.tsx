@@ -1,10 +1,21 @@
+import { CardAppearanceSettings } from './CardAppearanceSettings'
+import { AccountContext, ProfileAccess } from './Account'
 import { Avatar, ImagePicker, type LocalProfile } from './Profile'
 import type { MailAccount } from './mail'
 import { UserRound, SlidersHorizontal, Mail } from 'lucide-react'
 import { AppSelect, choiceOpen } from './AppSelect'
 import { listColor } from './colors'
 import { TimeInput } from './TimeInput'
-import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import {
+  lazy,
+  Suspense,
+  useContext,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react'
 import {
   Archive,
   Bell,
@@ -22,6 +33,7 @@ import {
   ListChecks,
   PanelLeft,
   Search,
+  Sparkles,
   Settings2,
   SquareCheck,
   X,
@@ -45,6 +57,8 @@ import { SizeButton } from './preferencesSize'
 import { windowDragRegion } from './windowChrome'
 import './preferences.css'
 
+const AgentSettings = lazy(() => import('./AgentSettings'))
+
 type Label = [string, string]
 type Option<T> = [T, Label, string?]
 type Item = {
@@ -59,6 +73,7 @@ type Item = {
 type Group = { title: Label; items: Item[]; help?: Label; right?: boolean }
 export type PreferenceSection =
   | 'profile'
+  | 'agents'
   | 'general'
   | 'calendar'
   | 'tasks'
@@ -70,6 +85,8 @@ export type PreferenceSection =
   | 'shortcuts'
 type Section = { id: PreferenceSection; title: Label; icon: LucideIcon; groups: Group[] }
 type Props = {
+  demo: boolean
+  saving: boolean
   data: Snapshot
   close: () => void
   change: (patch: Partial<Prefs>) => void
@@ -143,6 +160,8 @@ function PreferenceRow({ item }: { item: Item }) {
 }
 
 export function Preferences({
+  demo,
+  saving,
   data,
   close,
   change,
@@ -154,9 +173,11 @@ export function Preferences({
   manageMail,
   initialSection = 'general',
 }: Props) {
-  const { t } = useText()
+  const { t, ru } = useText()
+  const account = useContext(AccountContext)
   const prefs = data.settings[0]
   const [selected, setSelected] = useState(initialSection)
+  const [showCards, setShowCards] = useState(false)
   const [query, setQuery] = useState('')
   const [durationDraft, setDurationDraft] = useState<string>()
   const [draftHours, setDraftHours] = useState<[string, string] | null>(null)
@@ -184,7 +205,7 @@ export function Preferences({
 
   useLayoutEffect(() => {
     if (panel.current) panel.current.scrollTop = 0
-  }, [selected, text])
+  }, [selected, text, showCards])
 
   function adjust(patch: Partial<Arrangement>) {
     change({ arrange: { ...arrange, ...patch } })
@@ -212,6 +233,7 @@ export function Preferences({
     next()
   }
   function navigate(id: PreferenceSection) {
+    setShowCards(false)
     setSelected(id)
     setQuery('')
   }
@@ -777,6 +799,25 @@ export function Preferences({
             ),
           ],
         },
+        {
+          title: ['Appearance', 'Внешний вид'],
+          items: [
+            action(
+              'cards',
+              ['Card appearance', 'Карточки задач'],
+              [
+                'Customize colors, patterns, type and details for each view.',
+                'Цвет, узоры, шрифт и детали для каждого вида.',
+              ],
+              ['Customize', 'Настроить'],
+              () => {
+                navigate('tasks')
+                setShowCards(true)
+                requestAnimationFrame(() => panel.current?.focus())
+              },
+            ),
+          ],
+        },
       ],
     },
     {
@@ -989,6 +1030,24 @@ export function Preferences({
         ...(archived.length
           ? [{ title: ['Archived lists', 'Списки в архиве'] as Label, items: archived.map(listEntry) }]
           : []),
+      ],
+    },
+    {
+      id: 'agents',
+      title: ['Agents', 'Агенты'],
+      icon: Sparkles,
+      groups: [
+        {
+          title: ['Chat', 'Чат'],
+          items: [
+            {
+              key: 'agent-connections',
+              title: ['Agent connections', 'Подключение агентов'],
+              aliases: 'codex ollama claude openai anthropic api keys модели чат',
+              control: null,
+            },
+          ],
+        },
       ],
     },
     {
@@ -1313,7 +1372,8 @@ export function Preferences({
               <span>
                 <b>{profile.name.trim() || t('Profile', 'Профиль')}</b>
                 <small>
-                  {accounts.find((a) => !a.localOnly)?.address ||
+                  {(!demo && account?.email) ||
+                    accounts.find((a) => !a.localOnly)?.address ||
                     t('On this device', 'На этом устройстве')}
                 </small>
               </span>
@@ -1348,7 +1408,19 @@ export function Preferences({
         <div className="pref-body">
           <div className="pref-heading" data-tauri-drag-region={windowDragRegion}>
             <h3 id="pref-heading">
-              {text ? t('Search results', 'Результаты поиска') : t(...current.title)}
+              {text ? (
+                t('Search results', 'Результаты поиска')
+              ) : showCards && selected === 'tasks' ? (
+                <span className="appearance-trail">
+                  <button type="button" onClick={() => navigate('tasks')}>
+                    {t(...current.title)}
+                  </button>
+                  <ChevronRight size={14} aria-hidden />
+                  {t('Card appearance', 'Карточки задач')}
+                </span>
+              ) : (
+                t(...current.title)
+              )}
             </h3>
             <span className="sr" role="status">
               {text
@@ -1374,7 +1446,18 @@ export function Preferences({
                     <ChevronRight aria-hidden="true" />
                   </button>
                 )}
-                {groups.some((group) => group.right) && !text ? (
+                {id === 'profile' && !text && !demo && account && (
+                  <ProfileAccess account={account} ru={ru} disabled={saving} />
+                )}
+                {id === 'tasks' && showCards && !text ? (
+                  <CardAppearanceSettings prefs={prefs} change={change} />
+                ) : id === 'agents' ? (
+                  !text && (
+                    <Suspense fallback={<div role="status">…</div>}>
+                      <AgentSettings demo={demo} />
+                    </Suspense>
+                  )
+                ) : groups.some((group) => group.right) && !text ? (
                   <div className="pref-columns">
                     <div>{groups.filter((group) => !group.right).map(renderGroup)}</div>
                     <div>{groups.filter((group) => group.right).map(renderGroup)}</div>
@@ -1428,7 +1511,9 @@ export function Preferences({
               </button>
             ) : (
               <span className="pref-status">
-                {t('Changes apply automatically', 'Настройки применяются сразу')}
+                {selected === 'agents'
+                  ? t('You decide which agents to connect.', 'Подключайте только нужных вам агентов.')
+                  : t('Changes apply automatically', 'Настройки применяются сразу')}
               </span>
             )}
             <button type="button" className="pref-primary" onClick={() => finish()}>

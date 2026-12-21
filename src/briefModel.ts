@@ -1,5 +1,5 @@
 import type { MailData, MailThread } from './mail'
-import { latestIncoming } from './mailData'
+import { conversationMessages, latestIncoming } from './mailData'
 import { displayTitle, meetingFor } from './meeting'
 import {
   type Snapshot,
@@ -34,20 +34,33 @@ export function excerpt(body: string) {
     320,
   )
 }
+// Outgoing replies count as handled. A saved provider draft, spam or an
+// archived sibling must not displace the actual incoming request.
+export function inboxConversation(thread: MailThread) {
+  if (thread.folder !== 'inbox') return
+  const messages = conversationMessages(thread).filter(
+    (m) => thread.localFolder || !m.remoteFolder || m.remoteFolder === 'inbox' || m.outgoing,
+  )
+  if (!messages.length || messages.at(-1)?.outgoing) return
+  return messages.length === thread.messages.length
+    ? thread
+    : { ...thread, subject: messages[0].subject ?? thread.subject, messages }
+}
+
 export function needsReview(mail: MailData) {
   const allowed = new Set(mail.settings.briefAccountIds)
   return mail.threads
-    .filter((t) => {
+    .flatMap((thread) => {
+      if (!allowed.has(thread.accountId)) return []
+      const t = inboxConversation(thread)
+      if (!t) return []
       const last = t.messages.at(-1)
-      return (
-        last &&
-        !last.outgoing &&
-        t.folder === 'inbox' &&
-        allowed.has(t.accountId) &&
+      return last &&
         (!!t.draft ||
           request.test(last.body.slice(0, 4000)) ||
           !!meetingFor({ kind: 'task', title: t.subject, notes: last.body.slice(0, 4000) }))
-      )
+        ? [t]
+        : []
     })
     .sort(
       (a, b) =>
@@ -124,9 +137,10 @@ export function dayContext(data: Snapshot, day = today(), minute = nowMins()) {
   }
 }
 export function threadContext(thread: MailThread) {
+  const messages = conversationMessages(thread)
   return {
-    subject: thread.subject.slice(0, 300),
-    messages: thread.messages.slice(-5).map((m) => ({
+    subject: messages.length ? (messages[0].subject ?? thread.subject).slice(0, 300) : '',
+    messages: messages.slice(-5).map((m) => ({
       author: m.outgoing ? 'Me' : m.fromName.slice(0, 80),
       message: m.body.replace(addresses, '[link]').slice(0, 1200),
     })),
@@ -210,10 +224,10 @@ export function dayAnswer(data: Snapshot, question: string, ru: boolean) {
   )
 }
 export function threadAnswer(thread: MailThread, question: string, ru: boolean) {
-  if (/draft|write a reply|черновик|напиши ответ/i.test(question)) return suggestion(thread, ru)
   const last = latestIncoming(thread)
   if (!last)
     return ru ? 'В этой цепочке пока нет входящих сообщений.' : 'No incoming messages in this thread.'
+  if (/draft|write a reply|черновик|напиши ответ/i.test(question)) return suggestion(thread, ru)
   if (/who sent|sender|отправител|кто прислал|от кого/i.test(question))
     return last.fromName + ' <' + last.from + '>'
   if (/deadline|due date|when|срок|когда|дедлайн/i.test(question)) {

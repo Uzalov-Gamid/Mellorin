@@ -18,10 +18,10 @@ import { calendarItems } from './projections'
 
 // Kept from the plugin: if any two ranges just touch they can reuse a lane.
 // A task only expands when a lane is free for its entire lifetime.
-export function position<T extends { start: number; end: number }>(items: T[], minMinutes = 0) {
-  return assignLanes(items, (item) => Math.max(item.end, item.start + minMinutes))
-}
-function assignLanes<T extends { start: number; end: number }>(items: T[], until: (item: T) => number) {
+type Interval = { start: number; end: number }
+// Point reminders at the same minute also need independent lanes.
+const until = (item: Interval) => (item.end > item.start ? item.end : item.start + 1)
+export function position<T extends Interval>(items: T[]) {
   type Slot = { item: T; lane: number; lanes: number; span: number }
   const out: Slot[] = [],
     ends: number[] = [],
@@ -247,40 +247,53 @@ type HostCaption = {
   start: number
   end: number
   duration: number
-  shared: boolean
-  startGap: number
-  endGap: number
 }
 type Nesting = { type: 'inset'; parent: string } | HostCaption
-const sharedWidth = 0.5
-type Card = Placed<Segment> & { nesting?: Nesting }
+type CardRect = { top: number; height: number }
+type Card = Placed<Segment> & { nesting?: Nesting; insetRect?: CardRect }
 
 // Visual containment only. Never change task parents, selection or block membership.
-// A brief entry belongs to the smallest compatible interval in the same frame.
-function pairBrief(row: (Zone | Segment)[], nested: Map<Segment, Segment[]>) {
-  const events = row.filter((item): item is Segment => 'occ' in item)
-  const brief = events.filter((s) => s.end > s.start && s.end - s.start <= 30)
-  if (!brief.length) return row
-  const hosts = events
-    .filter((s) => s.end - s.start >= 60)
+// Work from the shortest intervals upwards. A card already holding other
+// entries stays on the main grid, so no task can disappear down a third level.
+function pairContained(row: (Zone | Segment)[], nested: Map<Segment, Segment[]>, minMinutes: number) {
+  const events = row
+    .filter((item): item is Segment => 'occ' in item && item.end > item.start)
     .sort(
       (a, b) =>
         a.end - a.start - (b.end - b.start) || a.start - b.start || a.occ.key.localeCompare(b.occ.key),
     )
-  if (!hosts.length) return row
+  if (events.length < 2) return row
   const inset = new Set<Segment>()
-  for (const entry of brief) {
-    const host = hosts.find(
-      (s) =>
-        s.occ.layer === entry.occ.layer &&
-        s.start <= entry.start &&
-        s.end >= entry.end &&
-        s.end - s.start >= 3 * (entry.end - entry.start),
-    )
-    if (!host) continue
-    const entries = nested.get(host) ?? []
-    entries.push(entry)
-    nested.set(host, entries)
+  for (const [i, entry] of events.entries()) {
+    if (nested.has(entry)) continue
+    let target: Segment | undefined
+    for (let j = i + 1; j < events.length; j++) {
+      const host = events[j]
+      // Leave space for the host's own controls. Equal or crossing ranges
+      // need separate lanes, even if they look contained after midnight.
+      if (
+        host.occ.layer !== entry.occ.layer ||
+        host.end - host.start < minMinutes ||
+        host.start > entry.start ||
+        host.end < entry.end ||
+        (host.start === entry.start && host.end === entry.end)
+      )
+        continue
+      const outer = host.occ.start! - host.offset
+      const inner = entry.occ.start! - entry.offset
+      if (outer > inner || outer + host.occ.duration < inner + entry.occ.duration) continue
+      // Prefer a containing card with room for both labels. A smaller host
+      // will use a single-line caption if it is the only one.
+      target ??= host
+      if (host.end - host.start >= 2 * minMinutes) {
+        target = host
+        break
+      }
+    }
+    if (!target) continue
+    const children = nested.get(target) ?? []
+    children.push(entry)
+    nested.set(target, children)
     inset.add(entry)
   }
   return row.filter((item) => !('occ' in item) || !inset.has(item))
@@ -291,77 +304,171 @@ function pairBrief(row: (Zone | Segment)[], nested: Map<Segment, Segment[]>) {
 export const cardHitSize = 24
 export const cardPitch = cardHitSize + 2
 
-// Keep the caption and checkbox outside all inset hit areas, including the
-// minimum height of tiny cards. If no clear interval exists, reserve a strip.
-function caption(
-  host: Segment,
-  group: Zone | undefined,
-  brief: Segment[],
-  minMinutes: number,
-): HostCaption {
-  const scale = minMinutes ? cardPitch / minMinutes : 1
-  const duration = host.end - host.start
-  let cursor = group ? Math.max(host.start, group.start + cardPitch / scale) : host.start
-  let start = 0,
-    end = 0
-  function gap(to: number) {
-    if (to - cursor > end - start) {
-      start = cursor - host.start
-      end = to - host.start
+// Size the painted rows separately from lane allocation and snapping. A short
+// task can use open space, but must stop before the next task in its lane.
+// Parallel entries (including nested tasks) keep their real start positions.
+export function timedCardRects<T extends Interval>(items: T[], scale: number, gutter = 2) {
+  return fitRows(items, scale, gutter, 0, 1440)
+}
+
+// A nested lane has the same packing constraints as a day, but may only
+// borrow space inside its host. The heading is fitted to the remaining space.
+function fitRows<T extends Interval>(
+  items: T[],
+  scale: number,
+  gutter: number,
+  from: number,
+  to: number,
+) {
+  const rects = new Map<T, CardRect>()
+  const sorted = [...items].sort((a, b) => a.start - b.start || b.end - a.end)
+  const dayEnd = to * scale
+  let latestEnd = 0
+  const rows = sorted.map((item, i) => {
+    const end = until(item)
+    const parallel = latestEnd > item.start || sorted[i + 1]?.start < end
+    latestEnd = Math.max(latestEnd, end)
+    // First start at or beyond this end, ignoring genuine overlaps.
+    let lo = i + 1,
+      hi = sorted.length
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1
+      if (sorted[mid].start < end) lo = mid + 1
+      else hi = mid
     }
+    const limit = lo === sorted.length ? dayEnd : sorted[lo].start * scale
+    return { item, start: item.start * scale, end: end * scale, limit, parallel }
+  })
+  const readable = 16 + gutter
+  let previousBottom = from * scale
+  function place(item: T, top: number, bottom: number) {
+    previousBottom = Math.max(previousBottom, bottom)
+    const pitch = bottom - top
+    const gap = pitch >= readable ? gutter : pitch >= 14 ? 1 : 0
+    rects.set(item, { top: top + Math.floor(gap / 2), height: pitch - gap })
   }
-  for (const entry of brief) {
-    gap(entry.start)
-    if ((end - start) * scale >= 42) break
-    cursor = Math.max(cursor, entry.end, entry.start + minMinutes)
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i]
+    if (row.parallel || row.limit - row.start >= readable) {
+      place(
+        row.item,
+        row.start,
+        Math.min(row.limit, Math.max(row.end, row.start + cardHitSize + gutter)),
+      )
+      continue
+    }
+    // Fit a chain of short labels together. Don't slide regular cards, cross
+    // busy time or consume an unbounded gap in the middle of a quiet day.
+    const first = i
+    while (
+      rows[i].limit - rows[i].start < readable &&
+      rows[i + 1] &&
+      !rows[i + 1].parallel &&
+      rows[i + 1].end - rows[i + 1].start <= readable
+    )
+      i++
+    const last = rows[i]
+    const count = i - first + 1
+    // A tiny last inset can borrow space *before* it when the end is fixed.
+    const shortfall = count * readable - (last.limit - row.start)
+    const allowance = Math.max(readable / 2, Math.min(2 * readable, shortfall))
+    const lower = Math.max(previousBottom, row.start - allowance)
+    const upper = Math.min(last.limit, last.end + 2 * readable)
+    const pitch = Math.min(readable, (upper - lower) / count)
+    const anchor = (row.start + last.start - (count - 1) * pitch) / 2
+    const top = clamp(anchor, lower, upper - count * pitch)
+    for (let n = 0; n < count; n++) place(rows[first + n].item, top + n * pitch, top + (n + 1) * pitch)
   }
-  if ((end - start) * scale < 42) gap(host.end)
-  const shared = (end - start) * scale < cardPitch
-  // The caption search stops at the first suitable gap. Only the actual
-  // inset footprints can tell us whether either resize edge is obstructed.
-  let startGap = duration,
-    endGap = duration
-  for (const entry of brief) {
-    startGap = Math.min(startGap, entry.start - host.start)
-    endGap = Math.min(endGap, host.end - Math.max(entry.end, entry.start + minMinutes))
+  return rects
+}
+
+// Keep the full width for the inset. Only the painted rows move to clear
+// the heading and resize edges. Stored times and drag anchors stay exact.
+function fitInsets(
+  host: Segment,
+  children: Segment[],
+  scale: number,
+  group: Zone | undefined,
+  occupied: ReadonlyMap<Interval, CardRect>,
+) {
+  const rects = fitRows(children, scale, 2, host.start, host.end)
+  const rows = [...rects.values()]
+  const first = Math.min(...rows.map((r) => r.top))
+  const last = Math.max(...rows.map((r) => r.top + r.height))
+  const bottom = Math.max(host.end * scale, host.start * scale + cardPitch) - 1
+  let top = host.start * scale + 1
+  // At minimum zoom two five-minute labels can already fill the entire
+  // card. Borrow at most one line above, only when that space is empty.
+  const rowsHeight = Math.min(children.length === 1 ? 16 : 34, last - first)
+  const shortage = 20 + 6 + rowsHeight - (bottom - top)
+  if (shortage > 0 && children.length > 1 && !group) {
+    let floor = 1
+    for (const [other, rect] of occupied) {
+      if (other.start < host.start) floor = Math.max(floor, rect.top + rect.height + 2)
+    }
+    top -= Math.max(0, Math.min(cardPitch, shortage, top - floor))
   }
-  return {
+  const height = bottom - top
+  const head =
+    group && bottom - group.start * scale > 2 * cardPitch
+      ? Math.max(top, group.start * scale + cardPitch + 1)
+      : top
+  const room = bottom - head
+  const edge = clamp(bottom - host.start * scale - rowsHeight, 3, 6)
+  const minimum = clamp(room - edge - rowsHeight - 1, 16, cardHitSize)
+  // At an identical start prefer the gap below the inset, if large enough.
+  const below = first <= head + 1 && bottom - last >= 42
+  const from = Math.max(host.start * scale, below ? head + edge : head + minimum + 1)
+  const to = below ? bottom - minimum - 1 : bottom - edge
+  // Leave boundaries at their actual times wherever possible. When a trim
+  // would crush a row, translate the run first and only then compress it.
+  const trim = rows.some(
+    ({ top, height }) => Math.min(to, top + height) - Math.max(from, top) < Math.min(16, height),
+  )
+  const span = Math.min(last - first, to - from)
+  const start = clamp(first, from, to - span)
+  const project = (y: number) =>
+    trim && last > first ? start + ((y - first) * span) / (last - first) : clamp(y, from, to)
+  const captionTop = below ? project(last) + 1 : head
+  const captionBottom = below ? bottom : project(first) - 1
+  for (const row of rows) {
+    const next = project(row.top)
+    row.height = project(row.top + row.height) - next
+    row.top = next
+  }
+  const nesting: HostCaption = {
     type: 'host',
-    start: shared ? 0 : start,
-    end: shared ? duration : end,
-    duration,
-    shared,
-    startGap,
-    endGap,
+    start: (captionTop - top) / scale,
+    end: (captionBottom - top) / scale,
+    duration: height / scale,
   }
+  return { rects, nesting, frame: { top, height } }
 }
 
 export function nestingStyle(nesting: Nesting | undefined, scale: number, inset: number) {
   if (nesting?.type !== 'host') return {}
-  const width = nesting.shared ? sharedWidth : 1
-  const reserved = nesting.shared ? '48%' : '85%'
   const top = Math.max(0, nesting.start * scale - inset)
-  const full = Math.max(cardHitSize, nesting.duration * scale - inset - 2)
-  const height = Math.min(full - top, Math.max(cardHitSize, nesting.end * scale - inset - top - 2))
+  const full = nesting.duration * scale - inset
+  const height = Math.min(full - top, (nesting.end - nesting.start) * scale)
   return {
     '--caption-top': top + 'px',
     '--caption-height': height + 'px',
-    '--caption-width': width * 100 + '%',
-    '--caption-padding': height >= 38 ? '6px' : Math.max(0, (height - 16) / 2) + 'px',
+    '--caption-padding': height >= 38 ? '5px' : Math.max(0, (height - 16) / 2) + 'px',
     '--caption-time': height >= 38 ? 'block' : 'none',
-    // A nested event owns the part of its host edge which it actually covers.
-    '--resize-start': top < 7 ? '31px' : '0px',
-    '--resize-end': top + 31 > full ? '31px' : '0px',
-    '--reserve-start': nesting.startGap * scale - inset < 7 ? reserved : '0%',
-    '--reserve-end': nesting.endGap * scale < 7 ? reserved : '0%',
+    '--resize-start': top < 7 ? '27px' : '0px',
+    '--resize-end': top + 31 > full ? '27px' : '0px',
     '--host-height': full + 'px',
-    '--host-width': 100 / width + '%',
   }
 }
 
 // A child occupies lanes inside its nearest enclosing frame. Equal or
 // crossing frames compete at the same level. Each occurrence has one owner.
-export function schedulePositions(entries: Segment[], blocks: Zone[], minMinutes = 0) {
+export function schedulePositions(
+  entries: Segment[],
+  blocks: Zone[],
+  minMinutes = 0,
+  painted?: ReadonlyMap<Interval, CardRect>,
+) {
   const groups: Placed<Zone>[] = []
   const cards: Card[] = []
   const parents = containers(blocks)
@@ -385,25 +492,13 @@ export function schedulePositions(entries: Segment[], blocks: Zone[], minMinutes
     const owner = owners.get(entry.occ.key)?.find((b) => contains(b, entry))
     append(owner, entry)
   }
-  // Keep the space needed by a short card's hit target, including the
-  // last child of a nested frame. Only horizontal lane allocation uses it.
   const nested = new Map<Segment, Segment[]>()
-  for (const [parent, row] of children) children.set(parent, pairBrief(row, nested))
-  const projected = new Map<Zone | Segment, number>()
-  const until = (v: Zone | Segment) => projected.get(v) ?? Math.max(v.end, v.start + minMinutes)
-  for (const [host, insets] of nested)
-    projected.set(
-      host,
-      insets.reduce((end, entry) => Math.max(end, until(entry)), until(host)),
-    )
-  if (minMinutes > 0)
-    for (const block of ordered) {
-      let bottom = until(block)
-      for (const child of children.get(block) ?? []) bottom = Math.max(bottom, until(child))
-      projected.set(block, bottom)
-    }
+  for (const [parent, row] of children) children.set(parent, pairContained(row, nested, minMinutes))
+  const scale = minMinutes ? cardPitch / minMinutes : 1
+  const occupied =
+    painted ?? (nested.size ? timedCardRects(entries, scale) : new Map<Interval, CardRect>())
   function place(parent: Zone | undefined, origin: number, space: number) {
-    for (const { item, lane, lanes, span } of assignLanes(children.get(parent) ?? [], until)) {
+    for (const { item, lane, lanes, span } of position(children.get(parent) ?? [])) {
       const left = origin + (space * lane) / lanes,
         width = (space * span) / lanes
       if ('occ' in item) {
@@ -412,23 +507,16 @@ export function schedulePositions(entries: Segment[], blocks: Zone[], minMinutes
           cards.push({ item, left, width, group: parent })
           continue
         }
-        const slots = assignLanes(brief, until)
-        const nesting = caption(
-          item,
-          parent,
-          slots.map((slot) => slot.item),
-          minMinutes,
-        )
-        cards.push({ item, left, width, group: parent, nesting })
-        const margin = nesting.shared ? sharedWidth + 0.04 : 0.15
-        const space = width * (1 - margin - 0.04)
-        for (const slot of slots) {
+        const { rects, nesting, frame } = fitInsets(item, brief, scale, parent, occupied)
+        cards.push({ item, left, width, group: parent, nesting, insetRect: frame })
+        for (const slot of position(brief)) {
           cards.push({
             item: slot.item,
             group: parent,
-            left: left + width * margin + (space * slot.lane) / slot.lanes,
-            width: (space * slot.span) / slot.lanes,
+            left: left + (width * slot.lane) / slot.lanes,
+            width: (width * slot.span) / slot.lanes,
             nesting: { type: 'inset', parent: item.occ.key },
+            insetRect: rects.get(slot.item),
           })
         }
       } else {

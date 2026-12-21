@@ -23,7 +23,7 @@ use zeroize::Zeroizing;
 
 type Client = BasicClient<EndpointSet, EndpointNotSet, EndpointNotSet, EndpointNotSet, EndpointSet>;
 
-fn valid_id(provider: Provider, id: &str) -> bool {
+pub(super) fn valid_id(provider: Provider, id: &str) -> bool {
     match provider {
         Provider::Google => {
             id.len() <= 255
@@ -70,7 +70,11 @@ pub(super) fn configured(provider: Provider) -> bool {
     owner_id(provider).is_some()
 }
 
-fn client(provider: Provider, id: &str) -> Result<Client> {
+fn client(
+    provider: Provider,
+    id: &str,
+    google_secret: impl FnOnce(&str) -> Result<Option<Zeroizing<String>>>,
+) -> Result<Client> {
     if !valid_id(provider, id) {
         return Err("mail-config");
     }
@@ -89,16 +93,28 @@ fn client(provider: Provider, id: &str) -> Result<Client> {
         .set_auth_uri(AuthUrl::new(auth.into()).map_err(|_| "mail-config")?)
         .set_token_uri(TokenUrl::new(token.into()).map_err(|_| "mail-config")?)
         .set_auth_type(AuthType::RequestBody);
-    // Some Desktop registrations require this field. Never embed it in the app,
-    // ask the user for it or attach it to a different registration.
-    if !cfg!(test) && provider == Provider::Google && owner_id(provider).as_deref() == Some(id) {
-        if let Ok(secret) = std::env::var("MELLORIN_GOOGLE_CLIENT_SECRET") {
-            if !secret.is_empty() {
-                client = client.set_client_secret(ClientSecret::new(secret))
-            }
+    if provider == Provider::Google {
+        if let Some(secret) = google_secret(id)? {
+            client = client.set_client_secret(ClientSecret::new(secret.to_string()));
         }
     }
     Ok(client)
+}
+
+fn registered_client(service: &str, provider: Provider, id: &str) -> Result<Client> {
+    client(provider, id, |id| {
+        // A runtime owner secret can only be used with its own client ID.
+        if let Some(secret) = keychain::google_secret(service, id)? {
+            return Ok(Some(secret));
+        }
+        if owner_id(Provider::Google).as_deref() == Some(id) {
+            return Ok(std::env::var("MELLORIN_GOOGLE_CLIENT_SECRET")
+                .ok()
+                .filter(|secret| !secret.is_empty())
+                .map(Zeroizing::new));
+        }
+        Ok(None)
+    })
 }
 
 fn scopes(provider: Provider) -> &'static [&'static str] {
@@ -165,6 +181,7 @@ fn callback(request: &str, host: &str, state: &CsrfToken) -> Option<Result<Strin
                 result = Some(Err(match value.as_ref() {
                     "access_denied" => "mail-cancelled",
                     "invalid_client"
+                    | "redirect_uri_mismatch"
                     | "unauthorized_client"
                     | "invalid_scope"
                     | "invalid_request" => "mail-config",
@@ -276,7 +293,7 @@ fn validate(provider: Provider, token: &BasicTokenResponse) -> Result<()> {
     Ok(())
 }
 
-fn launch(url: &Url) -> Result<()> {
+pub(super) fn launch(url: &Url) -> Result<()> {
     let mut open = Command::new("/usr/bin/open")
         .env_remove("MELLORIN_GOOGLE_CLIENT_SECRET")
         .arg(url.as_str())
@@ -302,13 +319,46 @@ fn launch(url: &Url) -> Result<()> {
     Err("mail-timeout")
 }
 
-pub(super) fn sign_in(provider: Provider, manual_id: Option<String>) -> Result<(Account, Login)> {
-    let id = manual_id
-        .map(|s| s.trim().to_owned())
-        .filter(|s| !s.is_empty())
-        .or_else(|| owner_id(provider))
-        .ok_or("mail-config")?;
-    let client = client(provider, &id)?;
+fn registration_id(
+    manual_id: Option<&str>,
+    previous: impl FnOnce() -> Result<Option<Login>>,
+    default: impl FnOnce() -> Result<Option<String>>,
+) -> Result<String> {
+    if let Some(id) = manual_id.map(str::trim).filter(|s| !s.is_empty()) {
+        return Ok(id.to_owned());
+    }
+    match previous()? {
+        Some(Login::OAuth { client_id, .. }) => Ok(client_id),
+        Some(Login::Imap(_)) => Err("mail-account"),
+        None => default()?.ok_or("mail-config"),
+    }
+}
+
+pub(super) fn sign_in(
+    service: &str,
+    provider: Provider,
+    manual_id: Option<String>,
+    previous: Option<&Account>,
+) -> Result<(Account, Login)> {
+    let id = registration_id(
+        manual_id.as_deref(),
+        || match previous
+            .map(|account| keychain::get(service, account))
+            .transpose()
+        {
+            Err("mail-account") => Ok(None),
+            result => result,
+        },
+        || {
+            if provider == Provider::Google {
+                if let Some(id) = keychain::google_default_id(service)? {
+                    return Ok(Some(id));
+                }
+            }
+            Ok(owner_id(provider))
+        },
+    )?;
+    let client = registered_client(service, provider, &id)?;
     let listener = TcpListener::bind(("127.0.0.1", 0)).map_err(|_| "mail-network")?;
     listener.set_nonblocking(true).map_err(|_| "mail-network")?;
     let host = listener
@@ -350,7 +400,7 @@ pub(super) fn access(
     id: &str,
     refresh: &str,
 ) -> Result<Zeroizing<String>> {
-    let token = client(account.provider, id)?
+    let token = registered_client(service, account.provider, id)?
         .exchange_refresh_token(&RefreshToken::new(refresh.to_owned()))
         .request(http)
         .map_err(token_error)?;
@@ -380,12 +430,92 @@ mod tests {
     const MS: &str = "00000000-1111-2222-3333-444444444444";
 
     #[test]
+    fn reconnect_keeps_previous_registration_unless_manually_overridden() {
+        let manual = "123-manual.apps.googleusercontent.com";
+        let another = "123-new.apps.googleusercontent.com";
+        let saved = || {
+            Ok(Some(Login::OAuth {
+                client_id: GOOGLE.to_owned(),
+                refresh: Zeroizing::new("synthetic".into()),
+            }))
+        };
+        let default = || Ok(Some(another.to_owned()));
+        assert_eq!(
+            registration_id(Some(&format!(" {manual} ")), || panic!(), || panic!()).unwrap(),
+            manual
+        );
+        assert_eq!(
+            registration_id(Some(" "), saved, || panic!()).unwrap(),
+            GOOGLE
+        );
+        assert_eq!(
+            registration_id(None, || Ok(None), default).unwrap(),
+            another
+        );
+        assert_eq!(
+            registration_id(None, || Err("mail-keychain"), default),
+            Err("mail-keychain")
+        );
+        assert_eq!(
+            registration_id(None, || Ok(None), || Ok(None)),
+            Err("mail-config")
+        );
+    }
+
+    #[test]
+    fn desktop_secret_only_reaches_google_token_requests_for_its_client() {
+        let c = client(Provider::Google, GOOGLE, |id| {
+            assert_eq!(id, GOOGLE);
+            Ok(Some(Zeroizing::new("synthetic-secret".to_owned())))
+        })
+        .unwrap()
+        .set_redirect_uri(RedirectUrl::new("http://127.0.0.1:32100/".into()).unwrap());
+        let (url, _, verifier) = authorize(&c, Provider::Google);
+        assert!(!url.as_str().contains("client_secret"));
+        assert!(!url.as_str().contains("synthetic-secret"));
+        let mock = |request: oauth2::HttpRequest| -> std::io::Result<oauth2::HttpResponse> {
+            assert_eq!(
+                request.uri().to_string(),
+                "https://oauth2.googleapis.com/token"
+            );
+            let body = std::str::from_utf8(request.body()).unwrap();
+            assert!(body.contains(&format!("client_id={GOOGLE}")));
+            assert!(body.contains("client_secret=synthetic-secret"));
+            if body.contains("grant_type=authorization_code") {
+                assert!(body.contains("code_verifier="));
+            } else {
+                assert!(body.contains("grant_type=refresh_token"));
+            }
+            Ok(oauth2::http::Response::builder()
+                .status(400)
+                .header("content-type", "application/json")
+                .body(br#"{"error":"invalid_client"}"#.to_vec())
+                .unwrap())
+        };
+        let code = c
+            .exchange_code(AuthorizationCode::new("synthetic".to_owned()))
+            .set_pkce_verifier(verifier)
+            .request(&mock);
+        assert_eq!(code.err().map(token_error), Some("mail-config"));
+        let refresh = c
+            .exchange_refresh_token(&RefreshToken::new("synthetic".into()))
+            .request(&mock);
+        assert_eq!(refresh.err().map(token_error), Some("mail-config"));
+        assert!(client(Provider::Microsoft, MS, |_| panic!()).is_ok());
+        assert!(client(Provider::Google, MS, |_| panic!()).is_err());
+        assert_eq!(
+            client(Provider::Google, GOOGLE, |_| Err("mail-keychain")).err(),
+            Some("mail-keychain")
+        );
+    }
+
+    #[test]
     fn registration_and_pkce_only_for_expected_official_hosts() {
         for (provider, id, domain) in [
             (Provider::Google, GOOGLE, "accounts.google.com"),
             (Provider::Microsoft, MS, "login.microsoftonline.com"),
         ] {
-            let c = client(provider, id)
+            let c = client(provider, id, |_| Ok(None))
                 .unwrap()
                 .set_redirect_uri(RedirectUrl::new("http://127.0.0.1:32100/".into()).unwrap());
             let (url, csrf, verifier) = authorize(&c, provider);
@@ -408,7 +538,7 @@ mod tests {
         ));
         assert!(!valid_id(Provider::Microsoft, GOOGLE));
         assert!(!valid_id(Provider::Imap, MS));
-        assert!(client(Provider::Google, "").is_err());
+        assert!(client(Provider::Google, "", |_| panic!()).is_err());
     }
 
     #[test]
@@ -425,6 +555,10 @@ mod tests {
         assert_eq!(
             parse("/?state=abc&error=access_denied"),
             Some(Err("mail-cancelled"))
+        );
+        assert_eq!(
+            parse("/?state=abc&error=redirect_uri_mismatch"),
+            Some(Err("mail-config"))
         );
         for path in [
             "/?state=a&code=x",
@@ -445,8 +579,48 @@ mod tests {
     }
 
     #[test]
+    fn browser_callback_on_an_ephemeral_port_returns_without_echoing_secrets() {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let addr = listener.local_addr().unwrap();
+        let host = addr.to_string();
+        let state = CsrfToken::new("one-use-state".into());
+        for (target, expected, status) in [
+            ("/?state=stale&code=sample", None, "400 Bad Request"),
+            (
+                "/?state=one-use-state&code=c%2B1",
+                Some(Ok("c+1".into())),
+                "200 OK",
+            ),
+            (
+                "/?state=one-use-state&error=access_denied",
+                Some(Err("mail-cancelled")),
+                "200 OK",
+            ),
+        ] {
+            let mut browser = TcpStream::connect_timeout(&addr, Duration::from_secs(2)).unwrap();
+            browser
+                .set_read_timeout(Some(Duration::from_secs(2)))
+                .unwrap();
+            write!(
+                browser,
+                "GET {target} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n"
+            )
+            .unwrap();
+            let (mut stream, peer) = listener.accept().unwrap();
+            assert!(peer.ip().is_loopback());
+            assert_eq!(receive(&mut stream, &host, &state), expected);
+            drop(stream);
+            let mut response = String::new();
+            browser.read_to_string(&mut response).unwrap();
+            assert!(response.starts_with(&format!("HTTP/1.1 {status}")));
+            assert!(response.contains("Cache-Control: no-store"));
+            assert!(!response.contains("one-use-state") && !response.contains("code="));
+        }
+    }
+
+    #[test]
     fn expired_grant_and_missing_registration_return_only_safe_error_codes() {
-        let c = client(Provider::Google, GOOGLE).unwrap();
+        let c = client(Provider::Google, GOOGLE, |_| Ok(None)).unwrap();
         for (error, expected) in [
             ("invalid_client", "mail-config"),
             ("invalid_grant", "mail-auth"),

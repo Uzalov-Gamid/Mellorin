@@ -1,0 +1,65 @@
+.mail-review .mail-paper {
+  padding: 42px clamp(18px, 4vw, 54px);
+}
+.mail-review :is(p, small) {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.55;
+  font-weight: 400;
+}
+.mail-review p {
+  margin: 9px 0;
+}
+.mail-review h3 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 42px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 14px;
+}
+.mail-review-item {
+  display: flex;
+  text-align: left;
+  justify-content: flex-start;
+  align-items: center;
+  width: 100%;
+  gap: 14px;
+  padding: 17px 4px;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  flex-wrap: wrap;
+}
+.mail-review-item > span:not(.mail-account-dot) {
+  display: grid;
+  gap: 4px;
+  flex: 1;
+  min-width: min(100%, 130px);
+  overflow-wrap: anywhere;
+}
+.mail-review-item bdi {
+  font-weight: 550;
+}
+.mail-review-item > small {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.mail-review-item > svg {
+  color: var(--muted);
+}
+button.mail-review-item:hover {
+  background: var(--hover);
+}
+@container letter (max-width:440px) {
+  .mail-review .mail-paper {
+    padding: 20px 14px;
+  }
+  .mail-review .mail-head .primary {
+    flex: none;
+  }
+  .mail-review h3 {
+    margin-top: 20px;
+  }
+}

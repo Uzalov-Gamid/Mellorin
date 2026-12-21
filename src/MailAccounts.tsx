@@ -3,7 +3,8 @@ import { Check, ChevronLeft, FileUp, Plus, RefreshCw, Settings2, Unlink } from '
 import { AppSelect } from './AppSelect'
 import type { MailAccount, MailStore } from './mail'
 import { MailMenu } from './MailMenu'
-import { accountName } from './mailView'
+import { canSendFrom } from './mailData'
+import { accountName, canEnableSending } from './mailView'
 import { IconButton, Sheet, useText } from './ui'
 import { windowDragRegion } from './windowChrome'
 import './mailAccounts.css'
@@ -18,7 +19,7 @@ type Props = {
 export function MailAccounts({ mail, close, imported, add }: Props) {
   const { t, ru, lang } = useText()
   const { accounts, settings, updateSettings, busy } = mail
-  const senders = accounts.filter((account) => !account.localOnly)
+  const senders = accounts.filter(canSendFrom)
   const [dialog, show] = useState<{ id: string; disconnect: boolean }>()
   const account = accounts.find((item) => item.id === dialog?.id)
   const sources = settings.briefAccountIds
@@ -34,9 +35,31 @@ export function MailAccounts({ mail, close, imported, add }: Props) {
   const unplug = t('Disconnect', 'Отключить')
   const remove = t('Remove local copies', 'Убрать локальные копии')
   const automatic = t('Default address', 'Адрес по умолчанию')
+  function sendingAction(item: MailAccount) {
+    if (mail.demo || !canEnableSending(item)) return null
+    return (
+      <>
+        <small>
+          {t(
+            'Check smtp.mail.ru with your saved app password. No email will be sent.',
+            'Проверим smtp.mail.ru с сохранённым паролем приложения. Писем не отправим.',
+          )}
+        </small>
+        <button
+          type="button"
+          className="secondary"
+          disabled={busy}
+          onClick={() => void mail.enableSending(item.id)}
+        >
+          {t('Enable sending', 'Включить отправку')}
+        </button>
+      </>
+    )
+  }
   function status(account: MailAccount) {
     if (account.error) return <span className="mail-issue">{account.error}</span>
     if (account.localOnly) return t('Local only', 'Только на устройстве')
+    if (account.readOnly === null) return t('Refresh to check access', 'Обновите для проверки доступа')
     if (mail.demo) return t('Example account', 'Демоящик')
     const stamp = new Date(account.lastSync || '')
     if (!Number.isFinite(stamp.getTime())) return t('Not yet synced', 'Ещё не обновлялся')
@@ -121,6 +144,7 @@ export function MailAccounts({ mail, close, imported, add }: Props) {
                 <div className="mail-account-name">
                   <bdi>{item.address}</bdi>
                   <small>{description}</small>
+                  {sendingAction(item)}
                 </div>
                 <span className="mail-health">{status(item)}</span>
                 <MailMenu
@@ -131,11 +155,11 @@ export function MailAccounts({ mail, close, imported, add }: Props) {
               </div>
             )
           })}
-          {!mail.demo && !!senders.length && (
+          {!mail.demo && accounts.some((a) => !a.localOnly) && (
             <p>
               {t(
-                'Refresh checks the latest 25 messages in each inbox.',
-                'При обновлении загружаются последние 25 входящих писем каждого ящика.',
+                'Quick refresh checks the latest messages. Open Inbox to load the full history.',
+                'Быстрое обновление проверяет новые письма. Откройте «Входящие» для загрузки всей истории.',
               )}
             </p>
           )}
@@ -237,12 +261,12 @@ export function MailAccounts({ mail, close, imported, add }: Props) {
               <p>
                 {account.localOnly
                   ? t(
-                      'This removes imported messages and their drafts from Mellorin. Your original files and linked tasks stay intact.',
-                      'Из Mellorin исчезнут импортированные письма и их черновики. Исходные файлы и связанные задачи сохранятся.',
+                      'This removes all imported messages, including Hidden, local Trash and drafts. Your original files and linked tasks stay intact.',
+                      'Из Mellorin исчезнут все импортированные письма, в том числе скрытые, удалённые и черновики. Исходные файлы и связанные задачи сохранятся.',
                     )
                   : t(
-                      'This removes cached messages and drafts for this account from Mellorin. Messages on the server and linked tasks stay intact.',
-                      'Mellorin удалит сохранённые на устройстве копии писем и черновики этого ящика. На сервере письма сохранятся. Связанные задачи останутся в календаре.',
+                      'This removes all cached messages for this account, including Hidden, local Trash and drafts. Messages on the server and linked tasks stay intact.',
+                      'Mellorin удалит локальные письма этого ящика, в том числе скрытые, удалённые и черновики. На сервере письма сохранятся. Связанные задачи останутся в календаре.',
                     )}
               </p>
             ) : (
@@ -250,6 +274,15 @@ export function MailAccounts({ mail, close, imported, add }: Props) {
                 <p>
                   {accountName(account, ru)} · {status(account)}
                 </p>
+                {account.readOnly &&
+                  (sendingAction(account) ?? (
+                    <p>
+                      {t(
+                        'To enable sending, choose Reconnect and turn off Read only.',
+                        'Чтобы включить отправку, выберите «Подключить заново» и выключите «Только чтение».',
+                      )}
+                    </p>
+                  ))}
                 <label>
                   <input
                     type="checkbox"

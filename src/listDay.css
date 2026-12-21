@@ -6,51 +6,52 @@
 .day-dock {
   display: none;
 }
-@container list-space (min-width: 846px) {
-  .list-workspace {
-    --rail: 48px;
-    --agenda: clamp(294px, 28cqw, 328px);
-    padding-right: var(--rail);
-  }
-  .list-workspace:has(.day-dock[data-open='true']) {
-    padding-right: calc(var(--rail) + var(--agenda));
-  }
-  .list-workspace .ws-toolbar {
-    margin-right: calc(-1 * var(--rail));
-    height: 56px;
-  }
-  .list-workspace:has(.day-dock[data-open='true']) .ws-toolbar {
-    margin-right: calc(-1 * (var(--rail) + var(--agenda)));
-  }
-  .day-dock {
-    display: flex;
-    position: absolute;
-    inset: 56px 0 0 auto;
-    border-left: 1px solid var(--line);
-    background: var(--paper);
-  }
-  .day-switches {
-    order: 2;
-    width: var(--rail);
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    padding-top: 9px;
-    gap: 10px;
-  }
-  .day-switches .icon {
-    width: 34px;
-    height: 34px;
-  }
-  .day-switches .icon[aria-expanded='true'],
-  .day-dock .keep-day[aria-pressed='true'] {
-    color: var(--ink);
-    background: var(--rail-selected);
+@media (min-width: 846px) {
+  @container list-space (min-width: 704px) {
+    .list-workspace {
+      --rail: 48px;
+      padding-right: var(--rail);
+    }
+    .list-workspace:has(.day-dock[data-open='true']) {
+      padding-right: calc(var(--rail) + var(--panel-width));
+    }
+    .list-workspace .ws-toolbar {
+      margin-right: calc(-1 * var(--rail));
+      height: 56px;
+    }
+    .list-workspace:has(.day-dock[data-open='true']) .ws-toolbar {
+      margin-right: calc(-1 * (var(--rail) + var(--panel-width)));
+    }
+    .day-dock {
+      display: flex;
+      position: absolute;
+      inset: 56px 0 0 auto;
+      border-left: 1px solid var(--line);
+      background: var(--paper);
+    }
+    .day-switches {
+      order: 2;
+      width: var(--rail);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding-top: 9px;
+      gap: 10px;
+    }
+    .day-switches .icon {
+      width: 34px;
+      height: 34px;
+    }
+    .day-switches .icon[aria-expanded='true'],
+    .day-dock .keep-day[aria-pressed='true'] {
+      color: var(--ink);
+      background: var(--rail-selected);
+    }
   }
 }
 #list-day {
   --gutter: 54px;
-  width: var(--agenda);
+  width: var(--panel-width);
   display: flex;
   flex-direction: column;
   border-right: 1px solid var(--line);
@@ -155,6 +156,7 @@
 }
 .day-items {
   position: absolute;
+  isolation: isolate;
   inset: 0 2px 0 var(--gutter);
   pointer-events: none;
 }
@@ -164,31 +166,40 @@
   border-radius: 5px;
   position: relative;
   overflow: hidden;
-  container: day-entry / size;
   pointer-events: auto;
+}
+/* Measure the free caption area, so time, status and Join never sit behind an inset. */
+.day-entry-content {
+  position: absolute;
+  top: var(--caption-top, 0);
+  height: var(--caption-height, 100%);
+  width: 100%;
+  container: day-entry / size;
+}
+.day-entry[data-nesting='host'] .day-entry-open::before {
+  content: '';
+  position: absolute;
+  top: calc(-1 * var(--caption-top));
+  left: 0;
+  height: var(--host-height);
+  width: 100%;
+}
+.day-entry[data-nesting='inset'] {
+  z-index: 2;
+  border-radius: 4px;
+}
+.day-entry[data-nesting='inset']:not(:focus-within) {
+  outline: 1px solid var(--paper);
 }
 .day-items .day-entry {
   position: absolute;
 }
-[data-soft-cards='true'] .day-entry,
-.day-entry[data-background],
-.day-entry[data-meeting] {
+.day-entry[data-background] {
   color: color-mix(in srgb, var(--tone) 32%, var(--ink));
   background: color-mix(in srgb, var(--tone) 21%, var(--paper));
 }
 .day-entry[data-background] {
   opacity: 0.72;
-}
-.day-entry[data-meeting] {
-  box-shadow: inset 0 0 0 1px var(--tone);
-}
-.day-entry[data-done] {
-  background-image: repeating-linear-gradient(
-    135deg,
-    transparent 0 5px,
-    currentColor 5px 5.2px,
-    transparent 5.3px 6px
-  );
 }
 .day-entry[data-done] strong {
   text-decoration: line-through;
@@ -203,6 +214,7 @@
   justify-content: start;
   gap: 1px;
   font-size: 12px;
+  line-height: 1.15;
 }
 .day-entry-open:hover {
   background: color-mix(in srgb, currentColor 6%, transparent);
@@ -215,7 +227,48 @@
   display: flex;
   align-items: center;
   gap: 4px;
-  max-width: 100%;
+  width: 100%;
+}
+.day-check {
+  position: absolute;
+  right: 2px;
+  top: 0;
+  display: grid;
+  place-items: center;
+  height: min(24px, 100cqh);
+  width: 24px;
+  color: inherit;
+  padding: 0;
+  outline-offset: -2px;
+}
+.day-check > svg {
+  width: 14px;
+  height: 14px;
+}
+@container day-entry (height >= 16px) and (width > 60px) {
+  .day-entry-open:has(~ .day-check) > span {
+    padding-right: 21px;
+  }
+}
+@container day-entry (height < 52px) and (width >= 150px) {
+  .day-entry-content .day-join:has(+ .day-check) {
+    right: 28px;
+  }
+}
+@container day-entry (height < 16px) or (width <= 60px) {
+  .day-check {
+    display: none;
+  }
+}
+@container day-entry (width < 85px) {
+  .day-entry-open {
+    padding-inline: 4px;
+  }
+}
+@container day-entry (width < 80px) {
+  .day-entry-open small {
+    display: none;
+  }
 }
 .day-entry-open :is(strong, small) {
   overflow: hidden;
@@ -259,11 +312,50 @@
   display: none;
 }
 .day-join button.meeting-join:hover {
-  background: var(--hover);
+  background: color-mix(in srgb, currentColor 12%, transparent);
 }
-@container day-entry (min-height:74px) and (min-width:167px) {
+@container day-entry (height >= 52px) and (width >= 85px) {
   .day-join {
     display: flex;
+    bottom: 4px;
+  }
+}
+@container day-entry (52px <= height < 70px) and (width >= 156px) {
+  .day-entry-open:has(+ .day-join) small {
+    max-width: calc(100% - 69px);
+  }
+}
+@container day-entry (52px <= height < 70px) and (85px <= width < 156px) {
+  .day-entry-open:has(+ .day-join) small {
+    display: none;
+  }
+}
+@container day-entry (16px <= height < 52px) and (width >= 150px) {
+  .day-join {
+    display: flex;
+    left: auto;
+    inset-block: 0;
+  }
+  .day-join button.meeting-join {
+    height: min(24px, 100cqh - 2px);
+    padding-block: 0;
+    line-height: 1;
+  }
+  .day-entry-open:has(+ .day-join) {
+    padding-right: 78px;
+    justify-content: center;
+  }
+}
+@container day-entry (width < 167px) or (height < 70px) {
+  .day-join {
+    justify-content: end;
+  }
+  .day-join small,
+  .day-join [data-lang='ru'] span:first-child {
+    display: none;
+  }
+  .day-join .join-brief {
+    display: inline;
   }
 }
 .day-now {

@@ -30,6 +30,23 @@ import { native } from './storage'
 import { meetingLink, meetingLinks } from './meeting'
 import { validMeetingUrl } from './customMeeting'
 
+const cardOptions = z
+  .object({
+    fill: z.enum(['solid', 'muted', 'outline']),
+    opacity: z.number().int().min(0).max(100),
+    stripe: z.boolean(),
+    completion: z.enum(['fit', 'hover', 'hidden']),
+    time: z.enum(['range', 'start', 'duration', 'hidden']),
+    planned: z.enum(['solid', 'striped']),
+    suggested: z.enum(['solid', 'dotted', 'striped']),
+    completed: z.enum(['solid', 'striped']),
+    font: z.enum(['system', 'helvetica', 'arial', 'mono']),
+    weight: z.enum(['regular', 'medium', 'semibold', 'bold']),
+    size: z.number().int().min(11).max(15),
+    lines: z.union([z.literal(1), z.literal(2)]),
+    spacing: z.enum(['compact', 'relaxed']),
+  })
+  .partial()
 const key = z
   .string()
   .min(1)
@@ -84,6 +101,10 @@ const fields = z.object({
   repeatFrom: z.enum(['due', 'completion']).optional(),
 })
 const taskSchema = fields.extend({
+  workHistory: z
+    .array(z.object({ date, start: time, duration: fields.shape.duration.positive() }))
+    .max(5000)
+    .optional(),
   templateName: z.string().max(160).optional(),
   abandonedOn: date.optional(),
   id: key,
@@ -196,11 +217,22 @@ const schema = z.object({
           dimCompleted: z.boolean().optional(),
           theme: z.enum(['dark', 'light']).optional(),
           softCards: z.boolean().optional(),
+          cardAppearance: z
+            .object({
+              calendar: cardOptions,
+              day: cardOptions,
+              month: cardOptions,
+              arrange: cardOptions,
+            })
+            .partial()
+            .optional(),
           mode: z.enum(['day', 'multi', 'month', 'week']),
           count: z.number().int().min(1).max(14),
           compactAllDay: z.boolean().optional(),
           allDayHeight: z.number().int().min(24).max(65535).optional(),
           sidebarWidth: z.number().int().min(176).max(360).optional(),
+          listDayWidth: z.number().int().min(256).max(65535).optional(),
+          arrangeWidth: z.number().int().min(264).max(640).optional(),
           hiddenSidebarItems: z.array(z.enum(sidebarItems)).optional(),
           hiddenSidebarLists: z.array(key).optional(),
           selectedTag: z.string().max(120).optional(),
@@ -307,7 +339,20 @@ export function restore(text: string): Snapshot {
 type Component = InstanceType<typeof ICAL.Component>
 type Property = InstanceType<typeof ICAL.Property>
 type Time = InstanceType<typeof ICAL.Time>
-type Preview = { kind: Source['kind']; name: string; items: Task[]; skipped: number }
+type ImportIssue = {
+  reason: 'cancelled' | 'duplicate' | 'invalid' | 'date'
+  line?: number
+  title: string
+}
+type Preview = {
+  kind: Source['kind']
+  name: string
+  items: Task[]
+  skipped: number
+  issues: ImportIssue[]
+  lines?: Map<string, number>
+  duplicateLines?: Set<string>
+}
 type Point = { date: Day; start: number | null; zone?: string }
 function readDate(t: Time): Day {
   const day = t.year + '-' + pad(t.month) + '-' + pad(t.day)
@@ -550,11 +595,14 @@ function exception(c: Component, t: Task) {
 }
 export function readSource(text: string, name: string): Preview {
   if (text.length > 12 * 1024 * 1024) throw Error('too large')
-  text = text.replace(/^\uFEFF/, '').trim()
+  text = text.replace(/^\uFEFF/, '')
   const items: Task[] = []
-  let skipped = 0
-  if (/^BEGIN:VCALENDAR/i.test(text)) {
-    const calendar = new ICAL.Component(ICAL.parse(text))
+  const issues: ImportIssue[] = []
+  if (/^\s*BEGIN:VCALENDAR/i.test(text)) {
+    const calendar = new ICAL.Component(ICAL.parse(text.trim()))
+    function skip(c: Component, reason: ImportIssue['reason']) {
+      issues.push({ reason, title: val(c, 'summary').trim().slice(0, 500) })
+    }
     const events = calendar
       .getAllSubcomponents()
       .filter((c) => c.name === 'vevent' || c.name === 'vtodo')
@@ -566,28 +614,28 @@ export function readSource(text: string, name: string): Preview {
         continue
       }
       if (val(c, 'status').toUpperCase() === 'CANCELLED') {
-        skipped++
+        skip(c, 'cancelled')
         continue
       }
       try {
         const uid =
           val(c, 'uid') || [c.name, val(c, 'summary'), val(c, 'dtstart'), val(c, 'due')].join(':')
         if (!byId.has(uid)) byId.set(uid, event(c, uid))
-        else skipped++
+        else skip(c, 'duplicate')
       } catch {
-        skipped++
+        skip(c, 'invalid')
       }
     }
     for (const c of overrides) {
       try {
         const t = byId.get(val(c, 'uid'))
         if (!t?.rule) {
-          skipped++
+          skip(c, val(c, 'status').toUpperCase() === 'CANCELLED' ? 'cancelled' : 'invalid')
           continue
         }
         exception(c, t)
       } catch {
-        skipped++
+        skip(c, 'invalid')
       }
     }
     items.push(...byId.values())
@@ -599,12 +647,16 @@ export function readSource(text: string, name: string): Preview {
         'Calendar'
       ).slice(0, 120),
       items,
-      skipped,
+      skipped: issues.length,
+      issues,
     }
   }
   let fenced = false
   const counts = new Map<string, number>()
-  for (const line of text.split(/\r?\n/)) {
+  const lines = new Map<string, number>()
+  const seen = new Set<string>()
+  const duplicateLines = new Set<string>()
+  for (const [index, line] of text.split(/\r?\n/).entries()) {
     if (/^\s*(```|~~~)/.test(line)) {
       fenced = !fenced
       continue
@@ -617,14 +669,18 @@ export function readSource(text: string, name: string): Preview {
       .replace(due?.[0] ?? '', '')
       .trim()
       .slice(0, 500)
-    if (!title) {
-      skipped++
-      continue
-    }
-    const t = newTask('pending', due && validDay(due[1]) ? due[1] : null, null, title)
-    t.done = m[1].toLowerCase() === 'x'
     const n = (counts.get(title) || 0) + 1
     counts.set(title, n)
+    if (!title || (due && !validDay(due[1]))) {
+      issues.push({ reason: title ? 'date' : 'invalid', line: index + 1, title: raw.slice(0, 500) })
+      continue
+    }
+    const t = newTask('pending', due?.[1] ?? null, null, title)
+    t.done = m[1].toLowerCase() === 'x'
+    const key = JSON.stringify([title, t.date, t.done])
+    if (seen.has(key)) duplicateLines.add(t.id)
+    seen.add(key)
+    lines.set(t.id, index + 1)
     t.uid = title + '#' + n
     items.push(t)
   }
@@ -636,11 +692,16 @@ export function readSource(text: string, name: string): Preview {
         .trim()
         .slice(0, 120) || 'Checklist',
     items,
-    skipped,
+    skipped: issues.length,
+    issues,
+    lines,
+    duplicateLines,
   }
 }
 export type ImportPreview = ReturnType<typeof readSource>
-export function importSource(s: Snapshot, p: Preview, existing?: Source) {
+export function importSource(s: Snapshot, p: Preview, existing?: Source, destination?: string) {
+  const chosen = destination && s.lists.find((row) => row.id === destination && !row.archived)
+  if (destination && !chosen) throw Error('missing list')
   // A calendar UID spans copies of the same feed under different filenames.
   // Markdown lacks that identity, so equal titles in different lists stay separate.
   const sourceById = new Map(s.sources.map((v) => [v.id, v]))
@@ -660,9 +721,11 @@ export function importSource(s: Snapshot, p: Preview, existing?: Source) {
   }
   const matches = new Set<Source>()
   const extra: Task[] = []
+  const already: Task[] = []
   for (const item of p.items) {
     const uid = item.uid
     if (uid && known.has(uid)) {
+      already.push(item)
       const match = owners.get(uid)
       if (match) matches.add(match)
       continue
@@ -671,10 +734,11 @@ export function importSource(s: Snapshot, p: Preview, existing?: Source) {
     extra.push(item)
   }
   const count = extra.length
-  if (!count) return { data: s, added: 0, existing: p.items.length }
+  if (!count)
+    return { data: s, added: 0, existing: p.items.length, already, extra, defaultList: found?.list }
   const target = found || (matches.size === 1 ? [...matches][0] : undefined)
   const list: List = {
-    id: target?.list || id(),
+    id: target?.list || destination || id(),
     title: p.name || 'Import',
     order: s.lists.length,
     role: 'regular',
@@ -691,17 +755,20 @@ export function importSource(s: Snapshot, p: Preview, existing?: Source) {
     ...t,
     id: local.has(t.id) ? id() : t.id,
     source: source.id,
-    list: list.id,
+    list: destination || list.id,
   }))
   return {
     data: {
       ...s,
       tasks: [...s.tasks, ...tasks],
-      lists: target ? s.lists : [...s.lists, list],
+      lists: target || chosen ? s.lists : [...s.lists, list],
       sources: [...s.sources.filter((x) => x.id !== source.id), source],
     },
     added: count,
     existing: p.items.length - count,
+    extra,
+    already,
+    defaultList: target?.list,
   }
 }
 

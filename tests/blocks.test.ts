@@ -203,19 +203,19 @@ describe('calendar blocks', () => {
 })
 
 describe('grid layout and drag', () => {
-  it('separates short adjacent hit targets without changing saved times or vertical geometry', () => {
+  it('keeps adjacent cards in one lane even if their preferred hit areas overlap', () => {
     const s = data([job('Tiny', 540, 5), job('Next', 545, 5), job('Distant', 600, 5)])
     const entries = segments(s)
     const original = structuredClone(entries)
     expect(schedulePositions(entries, []).cards.map((v) => v.width)).toEqual([1, 1, 1])
     expect(schedulePositions(entries, [], 16).cards.map((v) => [v.left, v.width])).toEqual([
-      [0, 0.5],
-      [0.5, 0.5],
+      [0, 1],
+      [0, 1],
       [0, 1],
     ])
     expect(entries).toEqual(original)
   })
-  it('reserves the short final card in a nested frame without lengthening any backdrop or occupying extra time', () => {
+  it('keeps the next task full width after a short final card in a nested frame', () => {
     const s = data(
       [job('Short', 597, 3), job('Later', 600, 5, 'study')],
       [frame('Outer', 520, 600), frame('Inner', 590, 600)],
@@ -223,8 +223,8 @@ describe('grid layout and drag', () => {
     const entries = segments(s),
       zones = layout(s)
     const { cards, groups } = schedulePositions(entries, zones, 16)
-    expect(cards[0].left + cards[0].width).toBeLessThanOrEqual(cards[1].left)
-    expect(groups[0].width).toBe(0.5)
+    expect(cards[1]).toMatchObject({ left: 0, width: 1 })
+    expect(groups[0].width).toBe(1)
     expect(backdropBands(zones, entries, 16)).toMatchObject([
       { start: 520, end: 600, left: 0, width: 1 },
     ])

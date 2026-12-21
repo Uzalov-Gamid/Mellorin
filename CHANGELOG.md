@@ -2,6 +2,46 @@
 
 ## Unreleased
 
+- Move saved tasks to Trash directly from the task card, context menu or selection. Use **Delete with subtasks** to include descendants. When a repeat needs a scope, choose the occurrences to remove. Undo and Trash restore remain available.
+
+## 0.5.6 — 2026-12-21
+
+These notes cover the local 0.5.6 build. See [GitHub Releases](https://github.com/Uzalov-Gamid/Mellorin/releases/latest) for the latest published package.
+
+### First launch and recovery
+
+- Create one local account on a new desktop installation. Existing calendars open as before. To set up sign-in after updating, go to **Settings → Profile**. Signing out locks access through the app. The calendar stays on this device without additional file encryption or cloud sync.
+- The welcome screen has two animated ribbons and respects reduced motion. If the profile cannot load, retry without starting a second calendar.
+- Preview imports, inspect skipped rows and choose whether to include duplicates. Before replacing the calendar, Mellorin saves and verifies a local safety copy. A failed check stops the restore. Reopen a copy from **Sources and backups**.
+
+**Known upgrade issue.** If the very first migration from 0.5.5 starts while the original database is unreadable, restoring database access may still leave the app at `account-storage`. Keep your calendar backup and existing profile. This build does not automatically repair an interrupted initial migration.
+
+### Calendar and lists
+
+- Open **Work sessions** on a saved one-time task to record the time already worked and plan the next session. Recording a session keeps the task open. Completing the task is a separate action.
+- Choose the repeat scope once for a bulk edit, move or deletion, then make exceptions for individual series. Editing selected dates leaves other occurrences intact. Moving one occurrence hides its repeat icon until you restore its original time.
+- Customize fill, opacity, completion controls, type and patterns separately for Calendar, Month, Day schedule and Arrange tasks in **Settings → Tasks → Card appearance**.
+- Calendar cards use one list-coloured fill without a side stripe. Meetings also use the list colour. The repeat icon sits closer to the time. Completion circles have a consistent size on tasks, meetings and checklists. Calendar cards show them at the top right when space permits.
+- Nested tasks and meetings fit inside the outer card with four-pixel margins. Both headings stay accessible in Calendar and the Lists schedule, even when the times nearly coincide.
+- At low zoom, successive short tasks use the full day column and Planner suggestions no longer cover nearby entries. Hover or focus to see exact times. Completed cards keep their hatch pattern across zoom levels.
+- Resize **Arrange tasks** and the **Day schedule** in Lists independently by dragging the divider or using the arrow keys. Double-click or press Enter to reset. Each panel remembers its width across restarts and sidebar changes.
+- Arrange tasks now shows compact rows in list colours with a connected subtask tree. Hover or focus to reveal completion actions. In Lists, add tasks inline or from the right rail.
+- Use **Add section** on a board to insert a column first, last or before another column. Keyboard focus returns after saving or cancelling.
+
+### Mail on Mac
+
+- Open **All accounts** to see incoming and sent mail across addresses. Each account loads its history independently and resumes after an interruption. Filter by address and search downloaded messages. Mellorin fetches the body of an older message when you open it. A large message may show only a preview.
+- Read HTML mail and imported `.eml` files with formatting and inline images, or switch to **Plain text** when available. On Mac, external images load automatically when you open formatted mail. The sender may learn that you opened the message.
+- Import Google desktop OAuth credentials into macOS Keychain or use a Google app password with Gmail's IMAP and SMTP servers. If SMTP is unavailable, choose **Read only · IMAP**. On a standard Mail.ru connection, **Enable sending** checks SMTP using the saved password. Reconnect other providers to enable replies.
+- Review requests in cached mail and link separate requests in one message to different tasks. Hide a message or move it to local Trash. Restoring one message preserves the rest of the thread. These actions leave the server mailbox unchanged. Linked tasks stay intact.
+- Messages deleted on the server may remain in the cache. Mellorin skips custom IMAP folders and cannot open regular file attachments. See [mail setup and limits](docs/mail.md).
+
+### Agents and meeting links on Mac
+
+- Connect Codex CLI, Claude Code, local Ollama, OpenAI or Anthropic under **Settings → Agents**. Sign in through the installed Codex CLI, check API connections or select a local model. Choose an agent in chat and review or edit the optional day or thread context for a single question.
+- In **Daily brief → Calendar requests**, preview up to 50 one-time tasks within 31 days. Check the list, dates, layer, duplicates and overlaps. Review repeated time slots by day and apply the selected tasks as one undoable change.
+- Mellorin now recognizes LiveDigital rooms. Use **Meeting links** to match names and room URLs to existing tasks locally. Expand a room to check the matches. Tasks with existing links keep their original room.
+
 ## 0.5.5
 
 The first packaged standalone Mellorin calendar for Apple silicon includes the workspace, meeting cards and editor changes from the development builds below.

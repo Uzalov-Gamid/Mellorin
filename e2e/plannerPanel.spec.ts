@@ -98,6 +98,53 @@ test('planning, skipping and adjusting times remain a preview until one undoable
   await expect(button(panel(p), 'Skip Invoices')).toBeVisible()
 })
 
+test('short proposals and booked tasks share space at minimum zoom', async ({ page: p }) => {
+  await start(p)
+  await p.evaluate(async (date) => {
+    const dir = '/src/'
+    const { load, save, native } = await import(dir + 'storage.ts')
+    if (native) throw new Error('Browser fixtures only')
+    const { newTask } = await import(dir + 'model.ts')
+    const s = await load(false)
+    const tasks = [
+      { ...newTask('work', date, 615, 'Before'), duration: 15 },
+      { ...newTask('work', date, 720, 'After'), duration: 30 },
+      ...[5, 10, 15, 30].map((duration, i) => ({
+        ...newTask('work', null, null, 'Draft ' + i),
+        duration,
+      })),
+    ]
+    await save(s, { ...s.data, tasks, settings: [{ ...s.data.settings[0], zoom: 36 }] })
+  }, day)
+  await p.reload()
+  await open(p).click()
+  const column = p.locator('.day-cell[data-day="' + day + '"]')
+  const proposals = column.locator('.proposal')
+  await expect(proposals).toHaveCount(4)
+  await expect(button(column, 'Proposed time · Draft 0 · 10:35–10:40')).toBeVisible()
+  async function checkRows() {
+    const rows = await column.locator('.event').evaluateAll((cards) =>
+      cards
+        .map((card) => {
+          const { top, bottom } = card.getBoundingClientRect()
+          const skip = card.querySelector('.proposal-skip')?.getBoundingClientRect()
+          return { top, bottom, skip: skip?.bottom }
+        })
+        .sort((a, b) => a.top - b.top),
+    )
+    for (const [i, row] of rows.entries()) {
+      expect(row.bottom).toBeGreaterThan(row.top)
+      if (row.skip) expect(row.skip).toBeLessThanOrEqual(row.bottom + 0.1)
+      if (i) expect(rows[i - 1].bottom).toBeLessThanOrEqual(row.top + 0.1)
+    }
+  }
+  await checkRows()
+  await button(column, 'Remove proposal · Draft 0').click()
+  await expect(proposals).toHaveCount(3)
+  await expect(button(column, 'Proposed time · Draft 1 · 10:35–10:45')).toBeVisible()
+  await checkRows()
+})
+
 test('filters and pauses reflow proposals, conflicts block saving, Escape discards the plan', async ({
   page: p,
 }) => {

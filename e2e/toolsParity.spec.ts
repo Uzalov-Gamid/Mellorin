@@ -404,3 +404,211 @@ test('imports empty directory names and makes an unused tag available in search,
   await preview(p, file)
   await expect(button(d, 'Import new records')).toBeDisabled()
 })
+
+test('postponing two series uses independent scopes and one undo for the entire change', async ({
+  page: p,
+}) => {
+  await p.evaluate(async (dir) => {
+    const { native, load, save } = await import(dir + 'storage.ts')
+    if (native) throw new Error('Browser fixtures only')
+    const { newTask } = await import(dir + 'model.ts')
+    const store = await load(false)
+    const tasks = ['Rehearsal', 'Review'].map((name, i) => ({
+      ...newTask('work', '2030-04-15', 600 + i * 120, name),
+      rule: 'FREQ=DAILY;COUNT=5',
+    }))
+    await save(store, { ...store.data, tasks })
+  }, '/src/')
+  await p.reload()
+  const card = (day: number, name: string) =>
+    p.locator(`.day-cell[data-day="2030-04-${day}"] .event-body`).filter({ hasText: name })
+  for (const name of ['Rehearsal', 'Review']) await card(17, name).click({ modifiers: ['Meta'] })
+  await button(p, 'Edit selected').click()
+  const d = dialog(p)
+  await button(d, 'Postpone').click()
+  await button(d, 'Entire series').click()
+  await button(d, 'Selected only').click()
+  await button(d, 'Review individual series').click()
+  await choose(field(d, 'Scope for Rehearsal'), { label: 'Selected only' })
+  await choose(field(d, 'Scope for Review'), { label: 'This and following' })
+  await expect(field(d, 'Scope for Rehearsal')).toHaveAttribute('value', 'one')
+  await expect(field(d, 'Scope for Review')).toHaveAttribute('value', 'following')
+  await apply(p).click()
+  async function check(changed: boolean) {
+    await expect(p.locator('.event-body')).toHaveCount(10)
+    const rows = await occurrences(p)
+    expect(rows).toHaveLength(10)
+    for (const name of ['Rehearsal', 'Review']) {
+      const group = rows.filter((o) => o.title === name)
+      const single = name === 'Rehearsal'
+      expect(group.map((o) => [o.date, o.start, o.showRepeatIcon])).toEqual(
+        [15, 16, 17, 18, 19].map((day) => [
+          '2030-04-' + day,
+          (single ? 600 : 720) + (changed && (single ? day === 17 : day >= 17) ? 15 : 0),
+          !(changed && single && day === 17),
+        ]),
+      )
+      for (const day of [17, 18]) {
+        const icon = card(day, name).locator('.lucide-repeat-2')
+        await expect(icon).toHaveCount(changed && single && day === 17 ? 0 : 1)
+      }
+    }
+  }
+  await check(true)
+  await button(toolbar(p), 'Undo').click()
+  await check(false)
+  await button(toolbar(p), 'Redo').click()
+  await check(true)
+  await p.reload()
+  await check(true)
+})
+
+async function bulkSeries(p: Page, count = 2) {
+  await p.evaluate(
+    async ({ dir, count }) => {
+      const { native, load, save } = await import(dir + 'storage.ts')
+      if (native) throw new Error('Browser fixtures only')
+      const { newTask } = await import(dir + 'model.ts')
+      const store = await load(false)
+      const tasks = Array.from({ length: count }, (_, i) => ({
+        ...newTask('work', '2030-04-15', 480 + i * 45, i < 2 ? 'Driveway' : 'Review ' + i),
+        duration: 30,
+        rule: 'FREQ=DAILY;COUNT=9',
+      }))
+      tasks.push(newTask('work', '2030-04-15', 1280, 'One time'))
+      await save(store, { ...store.data, tasks })
+    },
+    { dir: '/src/', count },
+  )
+  await p.reload()
+  const day = (date: number) => p.locator('.day-cell[data-day="2030-04-' + date + '"] .event-body')
+  await expect(day(15)).toHaveCount(count + 1)
+  return async (date: number, index: number) =>
+    day(date)
+      .nth(index)
+      .click({ modifiers: ['Meta'] })
+}
+
+test('deselecting the final series returns to direct deletion without deleting the remaining task', async ({
+  page: p,
+}) => {
+  const select = await bulkSeries(p, 1)
+  await select(15, 0)
+  await select(15, 1)
+  await button(p, 'Edit selected').click()
+  const d = dialog(p)
+  await button(d, 'Delete selected').click()
+  await d.getByRole('button', { name: /Deselect · Driveway/ }).click()
+  await expect(button(d, 'Delete selected')).toBeVisible()
+  await expect(p.locator('.event-body').filter({ hasText: 'One time' })).toHaveCount(1)
+  await button(d, 'Delete selected').click()
+  await expect(d).toHaveCount(0)
+  expect((await occurrences(p)).map((o) => o.title)).toEqual(Array(9).fill('Driveway'))
+})
+
+test('delete 16 whole series in one choice, including offscreen dates, then undo and redo', async ({
+  page: p,
+}, info) => {
+  const select = await bulkSeries(p, 16)
+  for (let i = 0; i < 16; i++) await select(15, i)
+  await button(p, 'Edit selected').click()
+  const d = dialog(p)
+  await button(d, 'Delete selected').click()
+  await expect(button(d, 'Selected only')).toHaveAttribute('aria-pressed', 'true')
+  await expect(button(d, 'This and following')).toHaveCount(0)
+  await expect(d.locator('.tools-series label')).toHaveCount(0)
+  await button(d, 'Entire series').click()
+  await expect(d.locator('.series-impact')).toContainText('Entire series · 16')
+  await expect(d.locator('.series-impact')).toContainText('outside this view')
+  await expect(button(d, 'Delete')).toBeEnabled()
+  await d.screenshot({ path: info.outputPath('all-series.png') })
+  await button(d, 'Review individual series').click()
+  await expect(d.locator('.tools-series label')).toHaveCount(4)
+  await d.getByRole('button', { name: /Show more/ }).click()
+  await expect(d.locator('.tools-series label')).toHaveCount(16)
+  await button(d, 'Delete').click()
+  const rows = await occurrences(p)
+  expect(rows.map((o) => o.title)).toEqual(['One time'])
+  await button(toolbar(p), 'Undo').click()
+  expect(await occurrences(p)).toHaveLength(16 * 9 + 1)
+  await button(toolbar(p), 'Redo').click()
+  await saved(p)
+  await p.reload()
+  expect((await occurrences(p)).map((o) => o.title)).toEqual(['One time'])
+})
+
+test('individual exceptions keep same-title series distinct, ordinary tasks independent, and scope resets on back', async ({
+  page: p,
+}, info) => {
+  const select = await bulkSeries(p)
+  await select(15, 0)
+  await select(15, 1)
+  await select(15, 2)
+  await select(16, 0)
+  await button(p, 'Edit selected').click()
+  const d = dialog(p)
+  await button(d, 'Delete selected').click()
+  await button(d, 'Entire series').click()
+  await button(d, 'Back').click()
+  await button(d, 'Delete selected').click()
+  await expect(button(d, 'Selected only')).toHaveAttribute('aria-pressed', 'true')
+  await button(d, 'Entire series').click()
+  await button(d, 'Review individual series').click()
+  await expect(d.locator('.tools-series label')).toHaveCount(2)
+  await expect(d.locator('.tools-series label').first()).toContainText('08:00')
+  await expect(d.locator('.tools-series label').last()).toContainText('08:45')
+  await choose(d.getByRole('combobox', { name: /Scope for Driveway · Today · 08:00/ }), 'one')
+  await expect(d.locator('.tools-series h4')).toContainText('Mixed')
+  await expect(d.locator('.series-impact')).toContainText('Selected occurrences · 2')
+  await d.screenshot({ path: info.outputPath('mixed-series.png') })
+  await button(d, 'Delete').click()
+  const left = await occurrences(p)
+  expect(left.map((o) => o.start)).toEqual(Array(7).fill(480))
+  expect(left.map((o) => o.date)).not.toContain('2030-04-16')
+  await button(toolbar(p), 'Undo').click()
+  expect(await occurrences(p)).toHaveLength(19)
+})
+
+test('shared scope respects the intersection of choices and cancelling never changes tasks', async ({
+  page: p,
+}) => {
+  const select = await bulkSeries(p)
+  await select(15, 0)
+  await select(16, 1)
+  await button(p, 'Edit selected').click()
+  const d = dialog(p)
+  await button(d, 'Postpone').click()
+  await expect(button(d, 'This and following')).toHaveCount(0)
+  await button(d, 'Entire series').click()
+  await button(d, 'Review individual series').click()
+  await choose(d.getByRole('combobox', { name: /Scope for Driveway · Tomorrow · 08:45/ }), 'following')
+  await expect(d.locator('.tools-series h4')).toContainText('Mixed')
+  await button(d, 'Cancel').click()
+  const rows = await occurrences(p)
+  expect(rows).toHaveLength(19)
+  expect(rows.every((o) => [480, 525, 1280].includes(o.start!))).toBe(true)
+})
+
+test('shared editing changes every selected series and resets after changing the selection', async ({
+  page: p,
+}) => {
+  const select = await bulkSeries(p)
+  await select(16, 0)
+  await select(16, 1)
+  await select(15, 2)
+  await button(p, 'Edit selected').click()
+  const d = dialog(p)
+  await button(d, 'Change layer').click()
+  await choose(field(d, 'Layer'), '2')
+  await button(d, 'Entire series').click()
+  await d.getByRole('button', { name: /Deselect · One time/ }).click()
+  await expect(button(d, 'Selected only')).toHaveAttribute('aria-pressed', 'true')
+  await button(d, 'This and following').click()
+  await apply(p).click()
+  const rows = await occurrences(p)
+  expect(rows).toHaveLength(19)
+  expect(rows.filter((o) => o.layer === 2)).toHaveLength(16)
+  expect(rows.filter((o) => o.layer === 1).every((o) => o.date === '2030-04-15')).toBe(true)
+  await button(toolbar(p), 'Undo').click()
+  expect((await occurrences(p)).every((o) => o.layer === 1)).toBe(true)
+})

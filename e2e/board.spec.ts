@@ -12,8 +12,8 @@ async function ready(p: Page) {
   await expect(p.locator('.sr[aria-live]')).toBeEmpty()
   await expect(p.getByRole('alert')).toHaveCount(0)
 }
-async function addSection(p: Page, name: string) {
-  await button(p, 'Add section at end').click()
+async function addSection(p: Page, name: string, action = 'Add section') {
+  await button(p, action).click()
   await field(dialog(p), 'Section name').fill(name)
   await button(dialog(p), 'Save').click()
   await ready(p)
@@ -43,6 +43,43 @@ test.beforeEach(async ({ page }) => {
   await page.clock.setFixedTime(new Date('2030-04-15T10:27:00+03:00'))
   await page.goto('/')
   await openSidebar(page)
+})
+
+test('board adds sections from the toolbar without reserving a trailing column', async ({ page: p }) => {
+  await button(sidebar(p), 'Work').click()
+  await expect(button(p, 'Add section at end')).toBeVisible()
+  await button(p, 'Board').click()
+  const board = p.locator('.list-scroll.board')
+  const columns = board.locator('.column-heading strong')
+  const add = button(p, 'Add section')
+  const d = dialog(p)
+  await expect(button(p, 'Add section at end')).toHaveCount(0)
+  await expect(add).toBeInViewport()
+  await addSection(p, 'Review')
+  await expect(columns).toHaveText(['Tasks', 'Review'])
+  await add.click()
+  await expect(field(d, 'Position')).toHaveText('At end')
+  await field(d, 'Section name').fill('Active')
+  await choose(field(d, 'Position'), { label: 'Before Review' })
+  await button(d, 'Save').click()
+  await ready(p)
+  await expect(columns).toHaveText(['Tasks', 'Active', 'Review'])
+  await expect(board.locator(':scope > :last-child')).toHaveAccessibleName('Review')
+  await add.click()
+  await choose(field(d, 'Position'), { label: 'At start' })
+  await button(d, 'Cancel').click()
+  await expect(columns).toHaveText(['Tasks', 'Active', 'Review'])
+  await button(p, 'Insert before Review').click()
+  await expect(field(d, 'Position')).toHaveCount(0)
+  await button(d, 'Cancel').click()
+  await button(p, 'Timeline').click()
+  await expect(add).toHaveCount(0)
+  await expect(button(p, 'Add section at end')).toHaveCount(0)
+  await button(p, 'List').click()
+  await expect(button(p, 'Add section at end')).toBeVisible()
+  await add.click()
+  await expect(field(d, 'Position')).toHaveCount(0)
+  await button(d, 'Cancel').click()
 })
 
 test('board drafts preserve multiline descriptions across views and support cancel and keyboard submit', async ({
@@ -113,8 +150,8 @@ test('folder views keep sections, collapsible subtrees and preferences separate 
   await button(side, 'Inbox').click()
   await capture(p, 'Private note')
   await createList(p, 'Studio', 'Clients')
-  await addSection(p, 'Briefing')
-  await button(p, 'Create').click()
+  await addSection(p, 'Briefing', 'Add section at end')
+  await button(p, 'Add to selected day').click()
   const d = dialog(p)
   await field(d, 'Title').fill('Survey')
   await choose(field(d, 'List'), { label: 'Briefing' })
@@ -162,7 +199,7 @@ test('timeline opens near the first scheduled item and restores the 14-day windo
 }) => {
   await button(sidebar(p), 'Study').click()
   await capture(p, 'Notes')
-  await button(p, 'Create').click()
+  await button(p, 'Add to selected day').click()
   const d = dialog(p)
   await field(d, 'Title').fill('Deadline')
   await button(d, 'Set time').click()
@@ -236,8 +273,26 @@ test('board translates only shift and vertical wheel at movable positions', asyn
     const afterLines = el.scrollLeft
     const page = wheel({ deltaMode: 2, deltaY: 1 })
     const end = el.scrollLeft
-    el.scrollLeft = el.scrollWidth
-    return { ignored, horizontal, first, lines, afterLines, page, end, edge: wheel() }
+    wheel({ deltaY: el.scrollWidth })
+    const edge = wheel()
+    const last = el.querySelector('.list-group:last-child')!
+    const gap = el.getBoundingClientRect().right - last.getBoundingClientRect().right
+    const trailingSpace = gap - parseFloat(getComputedStyle(el).paddingRight)
+    const backward = wheel({ deltaY: -el.scrollWidth })
+    const start = el.scrollLeft
+    return {
+      ignored,
+      horizontal,
+      first,
+      lines,
+      afterLines,
+      page,
+      end,
+      edge,
+      trailingSpace,
+      backward,
+      start,
+    }
   })
   expect(result.ignored).toEqual(Array(7).fill(false))
   expect(result.horizontal).toBe(true)
@@ -247,6 +302,9 @@ test('board translates only shift and vertical wheel at movable positions', asyn
   expect(result.page).toBe(true)
   expect(result.end).toBeGreaterThan(result.afterLines)
   expect(result.edge).toBe(false)
+  expect(Math.abs(result.trailingSpace)).toBeLessThanOrEqual(1)
+  expect(result.backward).toBe(true)
+  expect(result.start).toBe(0)
 })
 
 test('completed rows remain reversible in their current scope without inflating the open count', async ({
@@ -309,7 +367,7 @@ test('narrow workspace keeps the toolbar on one line and supports a single ungro
   page: p,
 }) => {
   await button(sidebar(p), 'Work').click()
-  await addSection(p, 'Active')
+  await addSection(p, 'Active', 'Add section at end')
   await button(p, 'Board').click()
   await capture(p, 'One', 'Active')
   await capture(p, 'Two', 'Tasks')
@@ -323,7 +381,8 @@ test('narrow workspace keeps the toolbar on one line and supports a single ungro
   await p.setViewportSize({ width: 360, height: 580 })
   const toolbar = p.locator('.ws-toolbar')
   await expect(toolbar).toHaveCSS('display', 'flex')
-  for (const name of ['Search', 'Create', 'Toggle sidebar', 'Arrange this list']) {
+  await expect(button(toolbar, 'Create')).toHaveCount(0)
+  for (const name of ['Search', 'Toggle sidebar', 'Arrange this list']) {
     await expect(button(toolbar, name)).toBeInViewport()
   }
   await field(p, 'Add to Tasks').fill('Review')
@@ -396,4 +455,98 @@ test('first column owns existing tasks and can be renamed, moved and removed wit
   await p.reload()
   await expect(titles).toHaveText(['Active'])
   await expect(group(p, 'Active').locator('.card-line')).toHaveText(['Existing', 'Draft', 'New'])
+})
+
+test('board section names reject whitespace and return focus after Enter and Escape', async ({
+  page: p,
+}) => {
+  await button(sidebar(p), 'Work').click()
+  await button(p, 'Board').click()
+  const columns = p.locator('.list-scroll.board .column-heading strong')
+  const add = button(p, 'Add section')
+  const d = dialog(p)
+  const name = field(d, 'Section name')
+  // An empty list starts with a virtual Tasks column.
+  await expect(columns).toHaveText(['Tasks'])
+  await expect(p.locator('.list-card')).toHaveCount(0)
+  await expect(p.locator('.insert-section')).toHaveCount(0)
+  await add.press('Enter')
+  await expect(name).toBeFocused()
+  await expect(name).toHaveAttribute('maxlength', '160')
+  for (const blank of ['', '   ', '\t\u00a0\u2009\u202f\ufeff', ' \u200b\u2060 ']) {
+    await name.fill(blank)
+    await expect(button(d, 'Save')).toBeDisabled()
+    await name.press('Enter')
+    await expect(name).toBeFocused()
+  }
+  await name.fill('Discard')
+  const position = field(d, 'Position')
+  await position.press('Enter')
+  await expect(p.getByRole('listbox')).toBeVisible()
+  await p.keyboard.press('Escape')
+  await expect(d).toBeVisible()
+  await expect(name).toHaveValue('Discard')
+  await p.keyboard.press('Escape')
+  await ready(p)
+  await expect(add).toBeFocused()
+  await expect(columns).toHaveText(['Tasks'])
+
+  await button(p, 'Edit section Tasks').click()
+  await name.fill('Backlog')
+  await name.press('Enter')
+  await ready(p)
+  await expect(columns).toHaveText(['Backlog'])
+  await expect(p.locator('.insert-section')).toHaveCount(0)
+  await add.press('Enter')
+  await name.fill('  Review  ')
+  await name.press('Enter')
+  await ready(p)
+  await expect(add).toBeFocused()
+  await expect(columns).toHaveText(['Backlog', 'Review'])
+  await p.reload()
+  await expect(columns).toHaveText(['Backlog', 'Review'])
+})
+
+test('board insert control works with mouse and keyboard and restores focus', async ({
+  page: p,
+  browserName,
+}) => {
+  await button(sidebar(p), 'Work').click()
+  await button(p, 'Board').click()
+  const add = button(p, 'Add section')
+  const columns = p.locator('.list-scroll.board .column-heading strong')
+  const d = dialog(p)
+  await addSection(p, 'Review')
+  await expect(add).toBeFocused()
+  const insert = button(p, 'Insert before Review')
+  await group(p, 'Review').hover()
+  await expect(insert).toHaveCSS('opacity', '1')
+  await insert.click()
+  await expect(field(d, 'Section name')).toBeFocused()
+  await expect(field(d, 'Position')).toHaveCount(0)
+  await field(d, 'Section name').fill('Draft')
+  await button(d, 'Save').click()
+  await ready(p)
+  await expect(insert).toBeFocused()
+  await expect(columns).toHaveText(['Tasks', 'Draft', 'Review'])
+  await p.mouse.move(0, 0)
+  // macOS WebKit includes buttons in the focus chain with Option+Tab.
+  await button(p, 'Collapse or expand Draft').press(
+    browserName === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab',
+  )
+  const before = button(p, 'Insert before Draft')
+  await expect(before).toBeFocused()
+  await expect(before).toHaveCSS('opacity', '1')
+  await p.keyboard.press('Enter')
+  await field(d, 'Section name').fill('Notes')
+  await p.keyboard.press('Enter')
+  await ready(p)
+  await expect(before).toBeFocused()
+  await expect(columns).toHaveText(['Tasks', 'Notes', 'Draft', 'Review'])
+  await before.press('Enter')
+  await field(d, 'Section name').fill('Discard')
+  await p.keyboard.press('Escape')
+  await ready(p)
+  await expect(before).toBeFocused()
+  await expect(columns).toHaveText(['Tasks', 'Notes', 'Draft', 'Review'])
 })

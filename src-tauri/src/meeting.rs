@@ -197,6 +197,13 @@ fn meeting_url(raw: &str) -> Option<tauri::Url> {
         jazz_room(host, path, url.query())
     } else if host.strip_suffix(".webex.com").is_some_and(site_label) {
         webex_room(path, url.query())
+    } else if host == "edu.livedigital.space" {
+        let room = path.strip_prefix("/room/")?;
+        url.query().is_none()
+            && room.len() == 10
+            && room
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || b"_-".contains(&c))
     } else if host == "meet.jit.si" {
         url.query().is_none() && jitsi_room(path)
     } else {

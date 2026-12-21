@@ -1,5 +1,5 @@
 import type { MailStore, MailThread, MailFocus } from './mail'
-import type { Snapshot, Occurrence } from './model'
+import type { Snapshot, Occurrence, Layer } from './model'
 import { IconButton, useText } from './ui'
 import { CalendarDays } from 'lucide-react'
 import { lazy, Suspense } from 'react'
@@ -13,14 +13,18 @@ export type CommunicationProps = {
   mail: MailStore
   data: Snapshot
   visit: (s: 'mail' | 'brief', focus?: MailFocus, chat?: string) => void
-  createTask: (t: MailThread) => void
+  createTask: (t: MailThread, requestId?: string, title?: string) => void
   openTask: (id: string) => void
   open: (item: Occurrence) => void
   chatId?: string
   setChat: (id?: string) => void
+  manageAgents: () => void
   narrow: boolean
   backToCalendar: () => void
   editorOpen: boolean
+  canSave: boolean
+  showDay: (date: string, layer: Layer) => void
+  saveRequest: (base: Snapshot, next: Snapshot) => Promise<void>
 }
 export function Communication(props: CommunicationProps) {
   const { section, narrow, backToCalendar, mail, createTask, openTask, editorOpen, setChat } = props

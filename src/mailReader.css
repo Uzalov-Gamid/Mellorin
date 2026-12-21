@@ -286,3 +286,46 @@ button:is(.mail-history, .mail-author):hover {
     padding-inline: 6px;
   }
 }
+.mail-remove-menu {
+  width: 376px;
+  padding: 6px;
+}
+.mail-remove-menu > p {
+  padding: 8px 10px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.mail-remove-menu > p:last-child {
+  border-top: 1px solid var(--menu-border);
+}
+.mail-menu button:has(small) {
+  text-align: left;
+  align-items: flex-start;
+  font-weight: 500;
+  line-height: 1.4;
+}
+.mail-menu button:has(small) svg {
+  flex: none;
+  margin-top: 1px;
+}
+.mail-menu button small {
+  display: block;
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+.mail-menu button:disabled {
+  cursor: default;
+  background: transparent;
+}
+.mail-local-status {
+  color: var(--muted);
+  font-size: 12px;
+  padding: 0 0 16px;
+}
+@container letter (max-width: 425px) {
+  .mail-head .primary span {
+    display: none;
+  }
+}

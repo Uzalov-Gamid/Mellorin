@@ -128,7 +128,7 @@ export function cleanFields(fields: Fields): Fields {
   return out
 }
 export function asFields(o: Occurrence) {
-  const { id: _, key, original, recurring, source, ...fields } = o
+  const { id: _, key, original, recurring, showRepeatIcon, source, ...fields } = o
   return fields
 }
 export function emptyContent(f: Fields) {

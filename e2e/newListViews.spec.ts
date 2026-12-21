@@ -204,3 +204,118 @@ test('a pinned agenda stays alongside the task editor at 1600 and 1728 pixels', 
     await expect(btn(day, 'Keep day visible')).toHaveAttribute('aria-pressed', 'true')
   }
 })
+
+test('dragging the day divider saves the chosen width while the list tree only borrows space from the middle', async ({
+  page,
+}, info) => {
+  const main = await loadWork(page, 1320)
+  const day = main.locator('#list-day')
+  const grip = main.getByRole('separator', { name: 'Day schedule width' })
+  const middle = main.locator('.list-scroll')
+  const sidebar = page.locator('.task-sidebar')
+  const drag = async (delta: number) => {
+    const box = (await grip.boundingBox())!
+    const x = box.x + box.width / 2
+    await page.mouse.move(x, 230)
+    await page.mouse.down()
+    await page.mouse.move(x + delta, 230, { steps: 5 })
+  }
+  await expect(day).toHaveCSS('width', '320px')
+  await btn(day, 'Next day').click()
+  const top = await day.locator('.day-scroll').evaluate((el) => (el.scrollTop = 624))
+  await drag(-80)
+  await expect(day).toHaveCSS('width', '400px')
+  await page.keyboard.press('Escape')
+  await page.mouse.up()
+  await expect(day).toHaveCSS('width', '320px')
+  await drag(-112)
+  await page.mouse.up()
+  await expect(day).toHaveCSS('width', '432px')
+  const original = (await day.boundingBox())!
+  const list = (await middle.boundingBox())!
+  const tree = (await sidebar.boundingBox())!
+  await page.keyboard.press('Meta+b')
+  await expect(sidebar).toBeHidden()
+  expect(await day.boundingBox()).toEqual(original)
+  expect((await middle.boundingBox())!.width).toBeCloseTo(list.width + tree.width, 0)
+  await page.keyboard.press('Meta+b')
+  await expect(sidebar).toBeVisible()
+  expect(await day.boundingBox()).toEqual(original)
+  await expect(day.locator('.day-caption')).toContainText('18 Apr')
+  await expect(day.locator('.day-scroll')).toHaveJSProperty('scrollTop', top)
+  await page.screenshot({ animations: 'disabled', path: info.outputPath('day-resized.png') })
+  await btn(day, 'Close schedule').click()
+  await expect(grip).toBeHidden()
+  await btn(main, 'Day schedule').click()
+  await expect(day).toHaveCSS('width', '432px')
+  await expect(page.locator('.sr[aria-live]')).toBeEmpty()
+  await page.reload()
+  await expect(day).toHaveCSS('width', '432px')
+  await drag(36)
+  await page.mouse.up()
+  await expect(day).toHaveCSS('width', '396px')
+  await grip.dblclick()
+  await expect(day).toHaveCSS('width', '320px')
+})
+
+test('the day divider supports keyboard control and restores its preferred size after temporary constraints', async ({
+  page,
+}, info) => {
+  const main = await loadWork(page, 1600)
+  const day = main.locator('#list-day')
+  const grip = main.getByRole('separator', { name: 'Day schedule width' })
+  const task = main.locator('.card-title').filter({ hasText: 'Prepare slides' })
+  await grip.press('Home')
+  await expect(day).toHaveCSS('width', '256px')
+  await grip.press('ArrowLeft')
+  await expect(grip).toHaveAttribute('aria-valuenow', '266')
+  await grip.press('Shift+ArrowRight')
+  await expect(day).toHaveCSS('width', '265px')
+  await grip.press('Enter')
+  await expect(day).toHaveCSS('width', '320px')
+  await grip.press('End')
+  const saved = await grip.getAttribute('aria-valuemax')
+  await expect(day).toHaveCSS('width', saved + 'px')
+  await task.click()
+  await expect(day).toBeHidden()
+  await btn(dialog(page), 'Cancel').click()
+  await expect(day).toHaveCSS('width', saved + 'px')
+  await btn(day, 'Keep day visible').click()
+  await task.click()
+  await expect(page.locator('dialog[data-editor-position="panel"][open]')).toBeVisible()
+  await expect(day).toBeVisible()
+  await expect.poll(async () => (await day.boundingBox())!.width).toBeLessThan(Number(saved))
+  const list = (await main.locator('.list-scroll').boundingBox())!
+  const schedule = (await day.boundingBox())!
+  expect(list.width).toBeGreaterThanOrEqual(399)
+  expect(list.x + list.width).toBeLessThanOrEqual(schedule.x + 1)
+  expect(schedule.x + schedule.width).toBeLessThanOrEqual((await dialog(page).boundingBox())!.x)
+  await page.screenshot({ animations: 'disabled', path: info.outputPath('day-pinned-resized.png') })
+  await btn(dialog(page), 'Cancel').click()
+  await expect(day).toHaveCSS('width', saved + 'px')
+  await page.setViewportSize({ width: 1024, height: 768 })
+  await expect(day).toBeVisible()
+  await expect(day).toHaveCSS('width', '296px')
+  await page.setViewportSize({ width: 780, height: 600 })
+  await expect(day).toBeHidden()
+  await expect(grip).toBeHidden()
+  await expect(main.locator('h1')).toBeInViewport()
+  await page.reload()
+  await page.setViewportSize({ width: 1600, height: 900 })
+  await expect(day).toHaveCSS('width', saved + 'px')
+  await grip.press('Enter')
+  await expect(day).toHaveCSS('width', '320px')
+})
+
+test('all views keep the day action without duplicating Create in the toolbar', async ({ page }) => {
+  const main = await loadWork(page)
+  for (const view of ['List', 'Board', 'Timeline']) {
+    await btn(main, view).click()
+    await expect(btn(main.locator('.ws-toolbar'), 'Create')).toHaveCount(0)
+    await expect(btn(main, 'Add to selected day')).toBeInViewport()
+  }
+  await btn(main, 'Next day').click()
+  await btn(main, 'Add to selected day').click()
+  await expect(field(dialog(page), 'List')).toHaveAttribute('value', 'work')
+  await expect(field(dialog(page), 'Date')).toHaveValue('2030-04-18')
+})

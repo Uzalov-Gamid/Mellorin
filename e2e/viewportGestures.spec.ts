@@ -29,6 +29,7 @@ async function desktop(page: Page) {
         metadata: { currentWindow: { label: 'main' } },
         transformCallback: (fn: (event: object) => unknown) => callbacks.push(fn) - 1,
         async invoke(command: string, args: { event: string; handler: number }) {
+          if (command === 'account_status') return { phase: 'legacy' }
           if (command === 'plugin:event|listen') {
             if (args.event === 'tauri://close-requested')
               window.addEventListener('test-close', () => callbacks[args.handler]({ event: args.event }))

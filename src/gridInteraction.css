@@ -27,9 +27,9 @@
 .day-cell .event.tiny > .handle {
   height: 7px;
 }
-.day-cell .event[data-kind='task'] > .handle.upper,
-.day-cell .event[data-kind='task']:where(.brief) > .handle.lower {
-  left: 31px;
+.day-cell .event:has(> .tick) > .handle.upper,
+.day-cell .event:has(> .tick):where(.brief) > .handle.lower {
+  right: 27px;
 }
 .day-cell .event[data-nesting='host'] > .handle {
   right: auto;
@@ -37,18 +37,14 @@
   height: 7px;
 }
 .day-cell .event[data-nesting='host'] > .handle.upper {
-  left: var(--resize-start);
-  right: var(--reserve-start);
+  right: var(--resize-start);
 }
 .day-cell .event[data-nesting='host'] > .handle.lower {
-  left: var(--resize-end);
-  right: var(--reserve-end);
+  right: var(--resize-end);
 }
 @container (max-width: 60px) {
-  .day-cell .event[data-kind='task'] > .handle.upper,
-  .day-cell .event[data-kind='task']:where(.brief) > .handle.lower,
-  .day-cell .event[data-nesting='host'] > .handle:is(.upper, .lower) {
-    left: 0;
+  .day-cell .event[data-kind='task']:not([data-nesting='host']) > .handle {
+    right: 0;
   }
 }
 body.dragging.resizing-time * {

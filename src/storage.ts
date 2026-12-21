@@ -124,6 +124,27 @@ export async function save(store: Store, next: Snapshot): Promise<Store & { refr
     return { ...newer, refreshed: true }
   }
 }
+// A reviewed replacement or agent proposal is tied to one snapshot. Do not
+// replay even apparently independent edits over a newer revision here.
+export async function saveReviewed(
+  store: Store,
+  base: Snapshot,
+  next: Snapshot,
+  popout: boolean,
+  protect?: (current: Snapshot) => Promise<void>,
+): Promise<Store> {
+  const prior = store.data
+  // Navigation belongs to this window. A sibling may have a different view
+  // of the same records, but every reviewed calendar row must still match.
+  const projected = { ...prior, settings: [{ ...prior.settings[0], ...windowView(base.settings[0]) }] }
+  if (prior !== base && !sameRecord(projected, base)) throw Error('stale')
+  const payload = popout
+    ? { ...next, settings: [{ ...next.settings[0], ...windowView(prior.settings[0], next.lists) }] }
+    : next
+  await protect?.(prior)
+  return writeRevision(store, payload)
+}
+
 async function writeRevision(store: Store, next: Snapshot) {
   const { revision: expected, data: prev } = store
   if (next.lists.some((l, i) => l.order !== i)) {
@@ -179,6 +200,8 @@ export function windowView(p: Snapshot['settings'][number], lists?: Snapshot['li
     selectedFolder,
     selectedTag,
     sidebarWidth,
+    listDayWidth,
+    arrangeWidth,
     viewport,
     smart,
     sidebar,
@@ -202,6 +225,8 @@ export function windowView(p: Snapshot['settings'][number], lists?: Snapshot['li
     selectedFolder,
     selectedTag,
     sidebarWidth,
+    listDayWidth,
+    arrangeWidth,
     viewport,
     smart,
     sidebar,

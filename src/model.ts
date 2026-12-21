@@ -96,7 +96,9 @@ export type Fields = {
   completedUndated?: boolean
   repeatFrom?: 'due' | 'completion'
 }
+export type WorkInterval = { date: Day; start: number; duration: number }
 export type Task = Fields & {
+  workHistory?: WorkInterval[]
   templateName?: string
   abandonedOn?: Day
   id: string
@@ -116,6 +118,7 @@ export type Occurrence = Fields & {
   key: string
   original: Day | null
   recurring: boolean
+  showRepeatIcon: boolean
   source?: string
 }
 export type Segment = { occ: Occurrence; date: Day; start: number; end: number; offset: number }
@@ -155,6 +158,7 @@ export type Prefs = {
   language: 'ru' | 'en'
   theme?: 'dark' | 'light'
   softCards?: boolean
+  cardAppearance?: import('./cardAppearance').CardPreferences
   workStart?: number
   workEnd?: number
   defaultDuration?: number
@@ -172,6 +176,8 @@ export type Prefs = {
   zoom: number
   allDayHeight?: number
   sidebarWidth?: number
+  listDayWidth?: number
+  arrangeWidth?: number
   hiddenSidebarItems?: SidebarItem[]
   hiddenSidebarLists?: string[]
   savedTags?: string[]
@@ -239,7 +245,7 @@ export type Snapshot = {
   markers: Marker[]
 }
 export type Scope = 'one' | 'following' | 'all'
-export type Patch = Partial<Fields & { rule: string }>
+export type Patch = Partial<Fields & { rule: string; workHistory: WorkInterval[] }>
 export type Edit = { occ: Occurrence; patch: Patch | null; single?: boolean }
 export function isSingle(s: Snapshot, o: Occurrence) {
   return !!(o.recurring && o.original && s.tasks.find((t) => t.id === o.id)?.skip[o.original]?.single)
@@ -381,6 +387,23 @@ export const empty = (ru = false): Snapshot => ({
   ],
 })
 export const keyFor = (task: Task, date: Day | null) => task.id + (task.rule && date ? '@' + date : '')
+// A single occurrence can leave the regular schedule without leaving its series.
+// Compare effective times, since a later edit can restore the slot while keeping single.
+function showRepeatIcon(task: Task, original: Day | null) {
+  if (!task.rule) return false
+  if (!original) return true
+  const edit = task.skip[original]
+  if (!edit?.single) return true
+  if (edit.duration !== undefined && edit.duration !== task.duration) return false
+  if (edit.start === undefined) return edit.date === undefined || edit.date === original
+  // Explicit start overrides are device-local. The series uses its own wall clock.
+  const scheduled =
+    task.timeZone && task.start !== null
+      ? inDeviceTime(original, task.start, task.timeZone)
+      : { date: original, start: task.start }
+  return (edit.date ?? original) === scheduled.date && edit.start === scheduled.start
+}
+
 export function occurrence(task: Task, original: Day | null = task.date): Occurrence {
   const {
     id,
@@ -442,6 +465,7 @@ export function occurrence(task: Task, original: Day | null = task.date): Occurr
     original,
     key: keyFor(task, original),
     recurring: !!task.rule,
+    showRepeatIcon: showRepeatIcon(task, original),
     date: original,
     ...(override || {}),
     ...(task.rule && task.abandoned && original
@@ -702,7 +726,15 @@ function shiftedRule(rule: string, delta: number, from: Day) {
     .join(';')
 }
 function closedCopy(task: Task, day: Day): Fields {
-  const { id: _, key, recurring, source, original, ...fields } = localOccurrence(task, day)
+  const {
+    id: _,
+    key,
+    recurring,
+    showRepeatIcon,
+    source,
+    original,
+    ...fields
+  } = localOccurrence(task, day)
   return fields
 }
 
@@ -762,7 +794,7 @@ export function editTasks(data: Snapshot, edits: Edit[], scope: Scope = 'one'): 
     const original = occ.original
     if (scope === 'one') {
       if (patch?.date === null) {
-        const { key, original: _, recurring, ...copy } = occ
+        const { key, original: _, recurring, showRepeatIcon, ...copy } = occ
         tasks.push({
           ...copy,
           ...patch,

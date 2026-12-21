@@ -1,5 +1,7 @@
+import { workedCalendar } from './workLog'
+import { cardsFor, cardScope, cardPaint } from './cardAppearance'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
-import { CalendarDays, Check, ChevronLeft, ChevronRight, Pin, Plus, X } from 'lucide-react'
+import { CalendarDays, ChevronLeft, ChevronRight, Circle, CircleCheck, Pin, Plus, X } from 'lucide-react'
 import {
   nowMins,
   splitDays,
@@ -12,15 +14,22 @@ import {
 } from './model'
 import { capital, IconButton, useText } from './ui'
 import { calendarItems } from './projections'
-import { position } from './layout'
+import { cardPitch, nestingStyle, schedulePositions, timedCardRects } from './layout'
+import { asDuration } from './deskShared'
 import { eventColors } from './colors'
 import { meetingFor, meetingName } from './meeting'
 import { JoinMeeting, MeetingIcon } from './meetingUI'
 import type { TaskActions } from './taskActions'
+import { RightPanelDivider } from './RightPanelDivider'
 import './listDay.css'
 
 type Props = { data: Snapshot; actions: TaskActions }
 const hour = 84
+const scale = hour / 60
+const minimum = 256
+const initial = 320
+const listMinimum = 400
+const rail = 48
 const hours = Array.from({ length: 24 }, (_, h) => h * 60)
 
 export function ListDay({
@@ -34,26 +43,37 @@ export function ListDay({
   const trigger = useRef<HTMLButtonElement>(null)
   const lastScroll = useRef<{ date: Day; top: number } | null>(null)
   const [width, setWidth] = useState(0)
+  const [autoOpen, setAutoOpen] = useState(false)
   const [requested, setRequested] = useState<boolean>()
   const [pinned, setPinned] = useState(false)
   const [date, setDate] = useState(today)
   useLayoutEffect(() => {
-    // Observe the whole list area, including its padding, to avoid a resize
-    // loop when the schedule opens or the adjacent editor changes width.
-    const host = dock.current!.parentElement!
+    // Measure outside the padded list. After a large resize its own
+    // padding can temporarily be wider than the space the window offers.
+    const host = dock.current!.parentElement!.parentElement!
+    let viewport = 0
     const measure = () => {
-      // The editor only borrows space until it closes. Keep the agenda
-      // mounted so the trigger, keyboard focus and scroll are retained.
-      if (!host.closest('.app-shell')?.querySelector('dialog[data-editor-position="panel"][open]'))
-        setWidth(host.clientWidth)
+      setWidth(host.clientWidth)
+      // Toggling the list tree or borrowing space for the task editor should
+      // not decide whether the day stays open. Recheck only on window resize.
+      if (
+        viewport !== window.innerWidth &&
+        !host.closest('.app-shell')?.querySelector('dialog[data-editor-position="panel"][open]')
+      ) {
+        viewport = window.innerWidth
+        setAutoOpen(host.clientWidth >= (expanded ? 1040 : 1130))
+      }
     }
     measure()
     const resize = new ResizeObserver(measure)
     resize.observe(host, { box: 'border-box' })
     return () => resize.disconnect()
-  }, [])
-  const open = requested ?? width >= (expanded ? 1040 : 1130)
-  const shownDay = open && width >= 846 ? date : undefined
+  }, [expanded])
+  const prefs = data.settings[0]
+  const open = requested ?? (prefs.listDayWidth !== undefined || autoOpen)
+  const maximum = Math.max(minimum, width - rail - listMinimum)
+  const shownDay =
+    open && width >= minimum + rail + listMinimum && window.innerWidth >= 846 ? date : undefined
   useEffect(() => onDayChange?.(shownDay), [shownDay, onDayChange])
   const dismiss = () => {
     setRequested(false)
@@ -78,6 +98,21 @@ export function ListDay({
           <Plus />
         </IconButton>
       </div>
+      {open && (
+        <RightPanelDivider
+          host=".list-workspace"
+          controls="list-day"
+          label={t('Day schedule width', 'Ширина расписания дня')}
+          initial={initial}
+          minimum={minimum}
+          value={prefs.listDayWidth}
+          maximum={maximum}
+          save={(listDayWidth) => {
+            setRequested(true)
+            actions.update({ ...data, settings: [{ ...prefs, listDayWidth }] })
+          }}
+        />
+      )}
       {open && (
         <Schedule
           data={data}
@@ -120,6 +155,7 @@ function Schedule({
   dismiss: () => void
 }) {
   const { t, format, time, prefs, ru } = useText()
+  const appearance = cardsFor(prefs, 'day')
   const [now, setNow] = useState(() => ({ day: today(), minute: nowMins() }))
   const scroller = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -132,10 +168,18 @@ function Schedule({
     el.scrollTop = restore ?? Math.max(0, (minute * hour) / 60 - Math.min(185, el.clientHeight * 0.32))
   }, [date])
   const lists = useMemo(() => new Map(data.lists.map((l) => [l.id, l])), [data.lists])
-  const { allDay, slots } = useMemo(() => {
+  const { allDay, slots, rects, source } = useMemo(() => {
+    const worked = workedCalendar(data, [date])
     const day = splitDays(calendarItems(data, date, date), [date]).get(date)!
-    return { allDay: day.allDay, slots: position(day.timed, 19) }
-  }, [data.tasks, data.lists, data.settings[0].showDone, date])
+    day.timed.push(...worked.byDay.get(date)!.timed)
+    const rects = timedCardRects(day.timed, scale, 1)
+    return {
+      source: worked.source,
+      allDay: day.allDay,
+      slots: schedulePositions(day.timed, [], cardPitch / scale, rects).cards,
+      rects,
+    }
+  }, [data.tasks, data.sessions, data.lists, data.settings[0].showDone, date])
   const previous = sumDays(date, -1),
     next = sumDays(date, 1)
   const caption = capital(
@@ -146,51 +190,88 @@ function Schedule({
       ...(date.slice(0, 4) !== now.day.slice(0, 4) ? { year: 'numeric' } : {}),
     }),
   )
-  function item(o: Occurrence, style?: CSSProperties, range?: string) {
-    const meet = meetingFor(o, false, ru)
+  function item(o: Occurrence, slot?: (typeof slots)[number]) {
+    const paint = eventColors(lists.get(o.list), o.color)
+    const range = slot && time(slot.item.start) + '–' + time(slot.item.end)
+    const inset = slot?.nesting?.type === 'inset' ? 4 : 0
+    const style = slot && {
+      ...(slot.insetRect ?? rects.get(slot.item)!),
+      ...nestingStyle(slot.nesting, scale, 0),
+      left: `calc(${slot.left * 100}% + ${inset}px)`,
+      width: `calc(${slot.width * 100}% - ${2 + 2 * inset}px)`,
+    }
+    const origin = source.get(o.key)
+    const meet = origin ? undefined : meetingFor(o, false, ru)
     const link = meet?.links[0]
-    const title = meet?.title ?? o.title
+    const title = origin ? t('Worked', 'Отработано') + ' · ' + o.title : (meet?.title ?? o.title)
     const name = link && meetingName(link, ru)
     const background = !!prefs.layer && prefs.layer !== o.layer
     return (
       <div
         key={o.key}
         className="day-entry"
+        data-work-session={origin?.id}
+        data-nesting={slot?.nesting?.type}
         data-done={o.done || undefined}
         data-background={background || undefined}
         data-meeting={link?.provider}
-        style={{ ...eventColors(lists.get(o.list), o.color), ...style }}
+        data-card-pattern={
+          background ? undefined : origin || o.done ? appearance.completed : appearance.planned
+        }
+        style={{ ...paint, ...cardPaint(appearance, paint['--card-fill']), ...style }}
       >
-        <button
-          className="day-entry-open"
-          title={[title, range, name].filter(Boolean).join(' · ')}
-          aria-label={[t('Open in schedule', 'Открыть в расписании'), title, range]
-            .filter(Boolean)
-            .join(' · ')}
-          onClick={() => actions.open(o)}
-          onContextMenu={(e) => {
-            e.preventDefault()
-            actions.menu(o, e.clientX, e.clientY)
-          }}
-        >
-          <span>
-            {link ? <MeetingIcon provider={link.provider} /> : o.done && <Check aria-hidden />}
-            <strong>{title}</strong>
-          </span>
-          {range && <small>{range}</small>}
-        </button>
-        {link && meet.links.length === 1 && range && !background && (
-          <div className="day-join">
-            <small className="ellipsis">{name}</small>
-            <JoinMeeting link={link} grid />
-          </div>
-        )}
+        <div className="day-entry-content">
+          <button
+            className="day-entry-open"
+            title={[title, range, name].filter(Boolean).join(' · ')}
+            aria-label={[t('Open in schedule', 'Открыть в расписании'), title, range]
+              .filter(Boolean)
+              .join(' · ')}
+            onClick={() => actions.open(origin ?? o)}
+            onContextMenu={(e) => {
+              e.preventDefault()
+              if (!origin) actions.menu(o, e.clientX, e.clientY)
+            }}
+          >
+            <span>
+              {link && <MeetingIcon provider={link.provider} />}
+              <strong>{title}</strong>
+            </span>
+            {slot && appearance.time !== 'hidden' && (
+              <small>
+                {appearance.time === 'duration'
+                  ? asDuration(o.duration, ru)
+                  : appearance.time === 'start'
+                    ? time(slot.item.start)
+                    : range}
+              </small>
+            )}
+          </button>
+          {link && meet.links.length === 1 && range && !background && (
+            <div className="day-join">
+              <small className="ellipsis">{name}</small>
+              <JoinMeeting link={link} grid />
+            </div>
+          )}
+          {!origin && o.kind === 'task' && !background && appearance.completion !== 'hidden' && (
+            <button
+              type="button"
+              className="day-check"
+              aria-pressed={o.done}
+              aria-label={t('Complete', 'Завершить') + ' ' + title}
+              onClick={() => actions.complete(o)}
+            >
+              {o.done ? <CircleCheck className="day-complete" aria-hidden /> : <Circle aria-hidden />}
+            </button>
+          )}
+        </div>
       </div>
     )
   }
   return (
     <aside
       id="list-day"
+      {...cardScope(appearance)}
       aria-label={t('Day schedule', 'Расписание дня')}
       onKeyDown={(e) => {
         if (e.key === 'Escape') {
@@ -258,20 +339,7 @@ function Schedule({
               </button>
             </div>
           ))}
-          <div className="day-items">
-            {slots.map(({ item: s, lane, lanes, span }) =>
-              item(
-                s.occ,
-                {
-                  top: (s.start * hour) / 60,
-                  height: Math.max(24, ((s.end - s.start) * hour) / 60 - 1),
-                  left: (lane / lanes) * 100 + '%',
-                  width: 'calc(' + (span / lanes) * 100 + '% - 2px)',
-                },
-                time(s.start) + ' – ' + time(s.end),
-              ),
-            )}
-          </div>
+          <div className="day-items">{slots.map((slot) => item(slot.item.occ, slot))}</div>
           {date === now.day && (
             <div className="day-now" style={{ top: (now.minute * hour) / 60 }}>
               <small>{time(now.minute, prefs.hourFormat === '12')}</small>

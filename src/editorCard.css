@@ -218,6 +218,36 @@ dialog .editor-form .editor-relation .editor-back:hover {
   width: 14px;
   height: 14px;
 }
+@media (forced-colors: none) {
+  .editor-form :is(.editor-checks, .editor-subtasks) input[type='checkbox'] {
+    appearance: none;
+    display: grid;
+    place-content: center;
+    padding: 0;
+    border-radius: var(--task-check-radius);
+    border: 1.3px solid currentColor;
+    color: var(--muted);
+    background: transparent;
+    cursor: pointer;
+  }
+  .editor-form :is(.editor-checks, .editor-subtasks) input[type='checkbox']:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+  .editor-form :is(.editor-checks, .editor-subtasks) input[type='checkbox']:checked {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--accent-label);
+  }
+  .editor-form :is(.editor-checks, .editor-subtasks) input[type='checkbox']:checked::after {
+    content: '';
+    width: 8px;
+    height: 4px;
+    border: solid currentColor;
+    border-width: 0 0 1.5px 1.5px;
+    transform: translateY(-1px) rotate(-45deg);
+  }
+}
 .editor-form .editor-checks .check-input {
   gap: 0;
   min-height: 34px;

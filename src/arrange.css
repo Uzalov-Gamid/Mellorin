@@ -1,0 +1,357 @@
+/* The calendar drawer keeps its own density and list colours in either theme. */
+.drawer .task-panel.tools-arrange {
+  padding: 0 12px;
+  gap: 8px;
+  font-size: 13px;
+  background: var(--soft);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.drawer .tools-arrange header {
+  height: 46px;
+  gap: 0;
+  margin-bottom: 0;
+}
+.drawer .tools-arrange h2 {
+  font-size: 15px;
+  margin: 0;
+  letter-spacing: -0.3px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tools-arrange header .icon {
+  width: 27px;
+  flex-shrink: 0;
+}
+.tools-arrange > .segmented {
+  width: 100%;
+  flex-shrink: 0;
+  padding: 0;
+  background: transparent;
+}
+.tools-arrange > .segmented button {
+  min-height: 27px;
+  flex: 1;
+  padding: 4px;
+}
+.tools-arrange > .segmented .on {
+  background: var(--tint);
+  box-shadow: none;
+  border-radius: 5px;
+}
+.drawer .tools-arrange > .app-select,
+.drawer .tools-arrange > .capture {
+  background: transparent;
+  border: 1px solid color-mix(in srgb, var(--action-border) 72%, var(--border));
+  width: 100%;
+  flex-shrink: 0;
+  border-radius: 5px;
+  min-height: 30px;
+  font-size: 13px;
+}
+.drawer .tools-arrange > .app-select {
+  padding: 5px 8px;
+}
+.drawer .tools-arrange > .capture {
+  min-height: 34px;
+  gap: 4px;
+}
+.tools-arrange > .capture input {
+  min-width: 0;
+}
+.tools-filters {
+  display: grid;
+  gap: 8px;
+  flex-shrink: 0;
+  background: var(--soft);
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  padding: 10px;
+}
+.tools-filters .field-search {
+  background: var(--paper);
+}
+.tools-filters .toggle {
+  font-size: 12px;
+}
+.tools-filtered,
+.tools-arrange-status,
+.tools-group {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  gap: 4px;
+  flex-shrink: 0;
+  min-height: 25px;
+}
+.tools-filtered {
+  background: var(--faint);
+  padding: 4px 8px;
+}
+.tools-arrange-status {
+  color: var(--muted);
+  margin: 0 3px -3px;
+  min-height: 34px;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 6px;
+}
+.tools-arrange-status button {
+  color: var(--ink);
+  font-weight: 560;
+}
+.tools-filtered:hover {
+  background: var(--hover);
+}
+.tools-picked {
+  margin-bottom: 13px;
+  flex-shrink: 0;
+}
+.tools-arrange .task-results {
+  min-height: 110px;
+  overscroll-behavior: contain;
+  margin-inline: -2px;
+  padding-inline: 2px;
+}
+.tools-arrange .task-results section + section {
+  margin-top: 11px;
+}
+.tools-arrange .tools-group {
+  background: transparent;
+  padding: 0 4px;
+  width: 100%;
+  justify-content: flex-start;
+  color: var(--muted);
+  min-height: 32px;
+  gap: 8px;
+  font-size: 13px;
+}
+.tools-arrange .tools-group:hover {
+  background: var(--hover);
+}
+.tools-arrange .tools-group b {
+  font-weight: 560;
+  color: var(--ink);
+  text-align: left;
+  flex: 1;
+}
+.tools-arrange .tools-group svg {
+  height: 14px;
+  width: 12px;
+  flex: none;
+}
+.tools-arrange .tools-group span:last-child {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.arrange-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 20%, transparent);
+}
+.tools-arrange .panel-line {
+  position: relative;
+  --indent: 20px;
+  --gutter: 3px;
+  --controls: 0px;
+  margin: var(--gutter) 0 0 calc(var(--depth) * var(--indent));
+  padding: 0 4px 0 0;
+  min-height: 27px;
+  color: var(--row-ink);
+  background: var(--row-fill);
+  border: 0;
+  border-radius: 4px;
+  gap: 0;
+}
+.tools-arrange .panel-line:is(:hover, :focus-within) {
+  background: color-mix(in srgb, var(--row-fill) 75%, white);
+}
+.tools-arrange .panel-line[data-checked] {
+  box-shadow: inset 0 0 0 2px var(--row-ink);
+}
+.tools-arrange .panel-line input[type='checkbox'] {
+  margin: 0 3px 0 7px;
+  flex: none;
+  accent-color: var(--row-ink);
+}
+/* Distinguish bulk selection on the left from completion on the right. */
+@media (forced-colors: none) {
+  .tools-arrange .panel-line input[type='checkbox'] {
+    appearance: none;
+    padding: 0;
+    cursor: pointer;
+    border: 1px solid currentColor;
+    background: transparent;
+    border-radius: 50%;
+    display: grid;
+    place-content: center;
+  }
+  .tools-arrange .panel-line input[type='checkbox']:checked {
+    background: var(--row-ink);
+  }
+  .tools-arrange .panel-line input[type='checkbox']:checked::after {
+    content: '';
+    width: 8px;
+    height: 4px;
+    border: solid var(--row-fill);
+    border-width: 0 0 2px 2px;
+    transform: translateY(-1px) rotate(-45deg);
+  }
+}
+.arrange-path {
+  display: flex;
+  position: absolute;
+  right: 100%;
+  inset-block: calc(-1 * var(--gutter)) 0;
+  pointer-events: none;
+  color: color-mix(in srgb, var(--row-fill) 65%, var(--row-ink));
+}
+.arrange-path i {
+  position: relative;
+  width: var(--indent);
+}
+.arrange-path i[data-continues]::before,
+.arrange-path i:last-child::after {
+  content: '';
+  position: absolute;
+  left: 45%;
+  top: 0;
+  height: 100%;
+  border-left: 1px solid currentColor;
+}
+.arrange-path i:last-child::after {
+  right: 3px;
+  height: calc(50% + var(--gutter) / 2);
+  border-bottom: 1px solid currentColor;
+}
+.tools-arrange .panel-line .icon {
+  width: 24px;
+  height: 24px;
+  color: inherit;
+  background: transparent;
+}
+.tools-arrange .panel-line .icon:hover {
+  background: #0001;
+}
+.tools-arrange .panel-line .arrange-fold {
+  margin-left: 2px;
+}
+.tools-arrange .arrange-fold svg {
+  width: 13px;
+}
+.tools-arrange .panel-line .task-line {
+  padding: 0;
+  align-items: center;
+  gap: 0;
+  color: inherit;
+}
+.tools-arrange .panel-line .row-body {
+  padding: 5px 2px 5px 10px;
+  gap: 1px;
+  border-radius: 4px;
+  color: inherit;
+  outline-offset: -2px;
+  line-height: 17px;
+}
+.tools-arrange .arrange-fold + .tools-arrange-row .row-body,
+.tools-arrange .task-line > svg + .row-body {
+  padding-left: 2px;
+}
+.tools-arrange .task-line > svg {
+  margin: 0 4px 0 8px;
+  flex: none;
+}
+.tools-arrange .panel-line .row-body b {
+  font-weight: 450;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.tools-arrange .panel-line .row-body small {
+  color: inherit;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  font-size: 11px;
+  line-height: 14px;
+}
+.tools-arrange .panel-line .mark-sample {
+  display: none;
+}
+/* List headers already identify undated rows. Retain the list in the
+   accessible name, and show it under tags, priorities or overdue dates. */
+.tools-arrange .panel-line[data-compact] .row-body small {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.tools-arrange .task-line .flag {
+  color: inherit;
+  margin-inline: 5px;
+}
+.tools-arrange .panel-line .tick {
+  position: absolute;
+  right: 3px;
+  margin: 0;
+  color: inherit;
+}
+.tools-arrange .panel-line .tools-more {
+  position: absolute;
+  right: 3px;
+}
+.tools-arrange .panel-line:has(.tick) .tools-more {
+  right: 27px;
+}
+.tools-arrange .panel-line :is(.tick, .tools-more) {
+  opacity: 0;
+  pointer-events: none;
+}
+.tools-arrange .panel-line:is(:hover, :focus-within) {
+  --controls: 24px;
+}
+.tools-arrange .panel-line:is(:hover, :focus-within) :is(.tick, .tools-more) {
+  opacity: 1;
+  pointer-events: auto;
+}
+@media (hover: none) {
+  .tools-arrange .panel-line {
+    --controls: 24px;
+  }
+  .tools-arrange .panel-line :is(.tick, .tools-more) {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+.tools-arrange .tools-arrange-row {
+  min-width: 0;
+  flex: 1;
+  padding-right: var(--controls);
+}
+.tools-arrange .tools-arrange-row:has(.tick) {
+  padding-right: calc(2 * var(--controls));
+}
+.tools-arrange .panel-line :is(.row-body, .icon):focus-visible {
+  outline: 1px solid currentColor;
+  outline-offset: -2px;
+}
+.tools-arrange .panel-line input:focus-visible {
+  outline: 1px solid var(--row-ink);
+  outline-offset: 2px;
+}
+.drawer .tools-arrange .drop-tip {
+  margin: 0 -12px;
+  flex-shrink: 0;
+  padding: 11px 12px;
+  gap: 9px;
+  line-height: 16px;
+}
+
+@media (max-width: 490px) {
+  .drawer .tools-arrange h2 {
+    font-size: 13px;
+  }
+}

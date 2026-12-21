@@ -54,7 +54,11 @@ test('dense week keeps adjacent short tasks readable, aligned and editable at th
   )
   for (const [index, box] of rects.entries()) {
     expect(box.width, box.name || '').toBeGreaterThanOrEqual(60)
-    expect(box.height, box.name || '').toBeGreaterThanOrEqual(13)
+    // Five adjacent rows share one hour at 64px/hour, without fake columns.
+    if (box.name?.startsWith('Short ')) {
+      expect(box.width).toBeGreaterThan(day.width * 0.9)
+      expect(box.height).toBeGreaterThanOrEqual(12)
+    } else expect(box.height, box.name || '').toBeGreaterThanOrEqual(13)
     for (const other of rects.slice(index + 1)) {
       const overlaps =
         box.x < other.x + other.width &&

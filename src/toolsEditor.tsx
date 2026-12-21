@@ -1,5 +1,6 @@
 import { copyText } from './clipboard'
 import { displayTitle } from './meeting'
+import { SeriesScopePicker } from './SeriesScopePicker'
 import { TaskTags } from './TaskTags'
 import { EditorSelection } from './editorSelection'
 import './editorBulk.css'
@@ -30,7 +31,6 @@ import {
   type Snapshot,
   type Day,
   type Layer,
-  type Scope,
   type Occurrence,
   sumDays,
   today,
@@ -576,7 +576,7 @@ export function BulkEditor({
   drag,
   onSelectionChange,
 }: EditProps) {
-  const { t, ru, when } = useText()
+  const { t, ru } = useText()
   const [omitted, omit] = useState<Set<string>>(() => new Set())
   const [multiple] = useState(() => items.length > 1)
   const [media] = useState(() => matchMedia('(min-width: 820px)'))
@@ -658,26 +658,22 @@ export function BulkEditor({
       : op
         ? labels[op.kind]
         : t('Edit selected', 'Изменить выбранные')
-  const scopeNames: Record<Scope, string> = {
-    one: t('Selected only', 'Только выбранные'),
-    following: t('This and following', 'Этот и следующие'),
-    all: t('Entire series', 'Вся серия'),
-  }
-  function choices(row: Occurrence) {
-    if (!op) return []
-    return permittedScopes(data, row, op)
-  }
-  function scope(row: Occurrence) {
-    const value = scopes[row.id]
-    const available = choices(row)
-    return value && available.includes(value) ? value : available[0]
-  }
-  const broadClear = op?.kind === 'clear' && series.some((g) => scope(g[0]) !== 'one')
-  const broadStatus = op?.kind === 'status' && series.some(([o]) => scope(o) === 'all')
-  const stopSeries = broadStatus && op.value === 'abandoned'
   const changingRule = op?.kind === 'schedule' && op.changes.repeat !== undefined
-  const prompted = series.filter(([o]) => choices(o).length > 1 || op?.kind === 'parent' || changingRule)
+  const seriesEntries = op
+    ? series.map(([row, ...rest]) => {
+        const options = permittedScopes(data, row, op)
+        const value = options.includes(scopes[row.id]) ? scopes[row.id] : options[0]
+        return { row, count: rest.length + 1, options, value }
+      })
+    : []
+  const broadClear = op?.kind === 'clear' && seriesEntries.some((e) => e.value !== 'one')
+  const broadStatus = op?.kind === 'status' && seriesEntries.some((e) => e.value === 'all')
+  const stopSeries = broadStatus && op.value === 'abandoned'
+  const prompted = seriesEntries.filter(
+    (e) => e.options.length > 1 || op?.kind === 'parent' || changingRule,
+  )
   const showSeries = op && prompted.length > 0
+  const collapseSelection = op?.kind === 'remove' && prompted.length > 1
   const replacingRule =
     changingRule &&
     series.some(([row]) => data.tasks.find((task) => task.id === row.id)?.rule !== op.changes.repeat)
@@ -703,7 +699,11 @@ export function BulkEditor({
     // The first remaining occurrence may differ, so a wider scope or a
     // recursive delete must be chosen afresh for this new selection.
     setScopes({})
-    if (op?.kind === 'remove' && op.children) setOp({ kind: 'remove' })
+    if (op?.kind === 'remove') {
+      // Removing the last series from the selection must never delete the remaining tasks.
+      if (!needsRemovalScope(selectionGroups(remaining))) return back()
+      if (op.children) setOp({ kind: 'remove' })
+    }
     if (op?.kind === 'date' && op.keepGaps && remaining.length === 1) setOp({ ...op, keepGaps: false })
   }
   function change(action: BulkAction) {
@@ -774,19 +774,22 @@ export function BulkEditor({
     setCopied(done)
     setFailure(done ? '' : t('Clipboard unavailable.', 'Буфер обмена недоступен.'))
   }
-  function submit() {
-    if (!op || blocked) return
+  function apply(action: BulkAction, selected: SeriesScopes = {}) {
+    if (stale || !rows.length) return
     try {
-      const selected = Object.fromEntries(series.map(([row]) => [row.id, scope(row)]))
-      const next = applyBulk(data, rows, op, selected)
+      const next = applyBulk(data, rows, action, selected)
       if (next !== data)
         a.commit(
           next,
-          op.kind === 'remove'
+          action.kind === 'remove'
             ? t('Moved to Trash', 'Перемещено в корзину')
             : t('Selection updated', 'Изменения сохранены'),
         )
-      if (op.kind === 'schedule' && op.changes.reminder !== undefined && op.changes.reminder >= 0)
+      if (
+        action.kind === 'schedule' &&
+        action.changes.reminder !== undefined &&
+        action.changes.reminder >= 0
+      )
         a.notifyPermission?.()
       close()
     } catch (error) {
@@ -802,15 +805,28 @@ export function BulkEditor({
       )
     }
   }
+  function needsRemovalScope(selection: Occurrence[][]) {
+    return selection.some(
+      ([row]) => row.recurring && permittedScopes(data, row, { kind: 'remove' }).length > 1,
+    )
+  }
+  const chooseRemovalScope = needsRemovalScope(series)
   const button = (action: BulkAction, Icon: typeof Check, disabled = false) => (
     <button
       type="button"
       data-action={actionKey(action)}
-      onClick={() => change(action)}
-      disabled={disabled}
+      onClick={() => {
+        if (action.kind === 'remove' && !chooseRemovalScope) apply(action)
+        else change(action)
+      }}
+      disabled={disabled || (action.kind === 'remove' && stale)}
     >
       <Icon />
-      {action.kind === 'status' ? statusLabels[action.value] : labels[action.kind]}
+      {action.kind === 'status'
+        ? statusLabels[action.value]
+        : action.kind === 'remove' && action.children
+          ? t('Delete with subtasks', 'Удалить с подзадачами')
+          : labels[action.kind]}
     </button>
   )
   if (!rows.length)
@@ -825,11 +841,14 @@ export function BulkEditor({
         className="tools-bulk"
         onSubmit={(e) => {
           e.preventDefault()
-          submit()
+          if (op && !blocked)
+            apply(op, Object.fromEntries(seriesEntries.map(({ row, value }) => [row.id, value])))
         }}
       >
         <div className="dialog-content" ref={body}>
           <EditorSelection
+            key={collapseSelection ? 'review-delete' : 'selection'}
+            startCollapsed={collapseSelection}
             rows={rows}
             start={start}
             action={op}
@@ -863,6 +882,10 @@ export function BulkEditor({
                 </button>
               )}
               {button({ kind: 'clear' }, Eraser, !dates.length)}
+              {children > 0 &&
+                !chooseRemovalScope &&
+                rows.some((row) => !row.recurring) &&
+                button({ kind: 'remove', children: true }, Trash2)}
               {button({ kind: 'remove' }, Trash2)}
             </div>
           )}
@@ -992,33 +1015,18 @@ export function BulkEditor({
           )}
           {showSeries && (
             <section className="tools-series">
-              <h4>
-                {op.kind === 'duplicate'
-                  ? t('Which occurrences should be copied?', 'Какие повторы скопировать?')
-                  : t('Which occurrences should change?', 'Какие повторы изменить?')}
-              </h4>
-              {prompted.map(([o, ...rest]) => (
-                <label key={o.id}>
-                  <span>
-                    {displayTitle(o)} · {when(o.original)}
-                    {rest.length ? ' +' + rest.length : ''}
-                  </span>
-                  <AppSelect
-                    aria-label={t('Scope for ', 'Повторы · ') + displayTitle(o)}
-                    value={scope(o)}
-                    onValueChange={(next) => {
-                      setConfirmed(false)
-                      setScopes({ ...scopes, [o.id]: next as Scope })
-                    }}
-                  >
-                    {choices(o).map((s) => (
-                      <option key={s} value={s}>
-                        {scopeNames[s]}
-                      </option>
-                    ))}
-                  </AppSelect>
-                </label>
-              ))}
+              <SeriesScopePicker
+                key={op.kind}
+                entries={prompted}
+                lists={data.lists}
+                total={rows.length}
+                action={op.kind}
+                onChange={(update) => {
+                  setConfirmed(false)
+                  setFailure('')
+                  setScopes((prev) => ({ ...prev, ...update }))
+                }}
+              />
               {op?.kind === 'parent' && (
                 <p className="hint">
                   {t(

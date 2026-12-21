@@ -20,6 +20,7 @@ async function capture(p: Page, title: string, label = 'Quick add') {
 async function addSection(p: Page, title: string, action = 'Add section') {
   await btn(p, action).click()
   await field(dlg(p), 'Section name').fill(title)
+  if (action === 'Add section') await choose(field(dlg(p), 'Position'), { label: 'At start' })
   await btn(dlg(p), 'Save').click()
   await ready(p)
 }
@@ -55,7 +56,7 @@ test('opens a list by name, creates inside the selected list and hides only its 
   await expect(p.locator('h1:visible')).toHaveText('Work')
   expect(await markers()).toEqual(initialMarkers)
   await capture(p, 'Write a first draft')
-  await btn(p, 'Create').click()
+  await btn(p, 'Add to selected day').click()
   const d = dlg(p)
   await expect(field(d, 'List')).toHaveAttribute('value', 'work')
   await btn(d, 'Cancel').click()
@@ -262,14 +263,14 @@ test('Russian narrow layout has a single calendar and navigable lists with long 
   await btn(side(p), 'Календарь').click()
   await expect(btn(p, 'Мои календари')).toHaveCount(0)
 })
-test('the list toolbar and N reopen the same unfinished draft', async ({ page: p }) => {
+test('the day rail and N reopen the same unfinished draft', async ({ page: p }) => {
   await openSidebar(p)
   await btn(side(p), 'Work').click()
-  await btn(p, 'Create').click()
+  await btn(p, 'Add to selected day').click()
   await field(dlg(p), 'Title').fill('Proposal')
   await p.mouse.click(10, 10)
   await expect(dlg(p)).toHaveCount(0)
-  await btn(p, 'Create').click()
+  await btn(p, 'Add to selected day').click()
   await expect(field(dlg(p), 'Title')).toHaveValue('Proposal')
   await expect(field(dlg(p), 'List')).toHaveAttribute('value', 'work')
   await p.mouse.click(10, 10)

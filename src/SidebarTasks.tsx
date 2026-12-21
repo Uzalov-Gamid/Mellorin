@@ -124,7 +124,7 @@ export function SidebarTasks({
         const title = displayTitle(item)
         const date = item.date ? when(item.date) : ''
         const timeText = item.start === null ? '' : time(item.start)
-        const description = [date, timeText, item.recurring ? t('Repeating', 'Повторяется') : '']
+        const description = [date, timeText, item.showRepeatIcon ? t('Repeating', 'Повторяется') : '']
           .filter(Boolean)
           .join(' · ')
         return (
@@ -209,7 +209,7 @@ export function SidebarTasks({
               <span>{title}</span>
               {description && (
                 <span className="sidebar-meta" aria-hidden="true">
-                  {item.recurring && <Repeat2 />}
+                  {item.showRepeatIcon && <Repeat2 />}
                   {date && (
                     <span>
                       <CalendarDays />

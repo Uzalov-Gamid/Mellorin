@@ -32,7 +32,7 @@ async fn read(request: RequestBuilder) -> Result<Value> {
     }
     serde_json::from_slice(&buffer).map_err(|_| "model-response")
 }
-fn downloaded(value: &Value) -> Vec<String> {
+pub(crate) fn downloaded(value: &Value) -> Vec<String> {
     value["models"]
         .as_array()
         .into_iter()

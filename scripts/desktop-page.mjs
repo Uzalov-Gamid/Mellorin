@@ -70,6 +70,7 @@ async function checkRooms(saved) {
     for (const address of [
       'https://my.mts-link.ru/j/123456789/12345678901',
       'https://telemost.yandex.ru/j/12345678901234',
+      'https://edu.livedigital.space/room/FakeDemo12',
       'https://salutejazz.ru/calls/r0om42?psw=FakeExample',
     ]) {
       input(notes, content + '\n' + address)
@@ -309,12 +310,48 @@ async function checkWorkspace() {
   if (await storedTask()) throw new Error('Example tasks reached the SQLite profile')
 }
 
+// Use the original detached task, then verify both SQLite writes before the next launch.
+async function checkTrash(task) {
+  const item = await select('.all-item')
+  item.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 }))
+  const remove = await select('.tools-menu .menu-delete')
+  remove.click()
+  await waitFor(async () => {
+    if (document.querySelector('dialog[open]')) throw new Error('Unexpected delete confirmation')
+    return !(await storedTask())
+  }, 'direct delete')
+  const trash = await select('.workspace-rail .lucide-trash-2')
+  trash.closest('button').click()
+  const restore = await select('dialog[open] .trash-restore')
+  restore.click()
+  await waitFor(async () => (await storedTask())?.id === task.id, 'restored original task')
+  document.querySelector('dialog[open] .dialog-head button').click()
+  await waitFor(() => showsTask(document.querySelector('.all-item'), task.title), 'restored card')
+}
+
 async function run() {
   // Refuse to touch a normal profile, even if this script were copied to one.
   if ((await getIdentifier()) !== __CHECK_ID__ || !__CHECK_ID__.startsWith('dev.mellorin.check-')) {
     throw new Error('Missing isolated test profile')
   }
   await emit('desktop-check-step', 'WebView ready')
+  const session = await invoke('account_status')
+  if (session.phase === 'signup') {
+    await invoke('read_calendar').then(
+      () => {
+        throw new Error('Unlocked before signup')
+      },
+      (error) => {
+        if (error !== 'account-locked') throw error
+      },
+    )
+    ;(await select('[data-account-create]')).click()
+    input(await select('#account-email'), 'test@example.org')
+    input(await select('#account-password'), 'test-profile-only')
+    input(await select('#account-confirm'), 'test-profile-only')
+    ;(await select('.account-form button[type=submit]')).click()
+    await select('.welcome')
+  } else if (session.phase !== 'active') throw new Error('Missing local session')
   const task = await storedTask()
   if (!task) await checkWorkspace()
   const relinking = task?.title === 'Reopened in Mellorin'
@@ -339,8 +376,39 @@ async function run() {
   submit.click()
   await waitFor(() => showsTask(document.querySelector('.all-item'), title), 'calendar update')
   await waitFor(async () => (await storedTask())?.title === title, 'SQLite commit')
+  if (task && !relinking) {
+    await emit('desktop-check-step', 'Direct deletion and restore')
+    await checkTrash(await storedTask())
+  }
   await emit('desktop-check-step', 'Gesture navigation')
   await swipeCalendar(title)
-  await getCurrentWindow().destroy()
+  // A locked Mac suspends the display link even with background throttling
+  // disabled. Only during teardown, settle finite transitions in a hidden
+  // WebView. Visible windows still exercise the actual animation and paint.
+  const grid = document.querySelector('.grid-wrap')
+  await waitFor(() => {
+    const running = grid
+      .getAnimations({ subtree: true })
+      .filter(
+        (animation) =>
+          animation.playState === 'running' &&
+          animation.effect?.getComputedTiming().endTime !== Infinity,
+      )
+    if (document.hidden) {
+      for (const animation of running) animation.finish()
+    }
+    return running.length === 0
+  }, 'calendar animations to settle')
+  if (!document.hidden) {
+    await new Promise((resolve) => {
+      function settled() {
+        document.removeEventListener('visibilitychange', settled)
+        resolve()
+      }
+      document.addEventListener('visibilitychange', settled)
+      requestAnimationFrame(() => requestAnimationFrame(settled))
+    })
+  }
+  await getCurrentWindow().close()
 }
 run().catch((error) => emit('desktop-check-failure', String(error)))

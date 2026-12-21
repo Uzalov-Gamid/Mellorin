@@ -12,6 +12,8 @@ import {
   splitDays,
   parseRule,
   occurrence,
+  localOccurrence,
+  isSingle,
   validDay,
   monthAt,
   inDeviceTime,
@@ -110,6 +112,71 @@ describe('civil dates', () => {
         start: utc.getHours() * 60 + utc.getMinutes(),
       })
     }
+  })
+})
+
+describe('repeat icon for individual occurrences', () => {
+  it.each([{ date: day }, { start: 625 }, { duration: 75 }, { start: null }])(
+    'hides only the rescheduled slot and returns when restored: %o',
+    (patch) => {
+      const task = series()
+      const original = occurrence(task, next)
+      const changed = editTasks(make(task), [{ occ: original, patch, single: true }], 'one')
+      const visible = rows(changed)
+      expect(visible).toHaveLength(5)
+      expect(visible.filter((o) => !o.showRepeatIcon).map((o) => o.key)).toEqual([original.key])
+      const edited = visible.find((o) => o.original === next)!
+      expect(edited.recurring).toBe(true)
+      expect(changed.tasks[0].rule).toBe(task.rule)
+      const restored = editTasks(changed, [
+        { occ: edited, patch: { date: next, start: task.start, duration: task.duration } },
+      ])
+      const back = localOccurrence(restored.tasks[0], next)
+      expect(isSingle(restored, back)).toBe(true)
+      expect(back.showRepeatIcon).toBe(true)
+    },
+  )
+
+  it('keeps the icon after a single text edit and when changing the entire series', () => {
+    const task = series()
+    const changed = editTasks(make(task), [
+      { occ: occurrence(task, next), patch: { notes: 'Just this day' }, single: true },
+    ])
+    expect(rows(changed).every((o) => o.showRepeatIcon)).toBe(true)
+    const shifted = editTasks(
+      changed,
+      [{ occ: occurrence(changed.tasks[0]), patch: { start: 600 } }],
+      'all',
+    )
+    expect(rows(shifted).every((o) => o.showRepeatIcon)).toBe(true)
+    expect(occurrence(newTask('work', day)).showRepeatIcon).toBe(false)
+  })
+
+  it('compares a zoned series with the regular slot in device time, including the date', () => {
+    const zone = 'Asia/Tokyo'
+    const task = { ...series(), timeZone: zone, start: 30 }
+    const slot = inDeviceTime(next, task.start, zone)
+    const changed = editTasks(make(task), [
+      {
+        occ: localOccurrence(task, next),
+        patch: { ...slot, start: (slot.start + 15) % 1440 },
+        single: true,
+      },
+    ])
+    const moved = localOccurrence(changed.tasks[0], next)
+    expect(moved.showRepeatIcon).toBe(false)
+    const restored = editTasks(changed, [{ occ: moved, patch: slot }])
+    expect(localOccurrence(restored.tasks[0], next).showRepeatIcon).toBe(true)
+  })
+
+  it('keeps presentation state out of a detached task and stored exceptions', () => {
+    const task = series()
+    const moved = editTasks(make(task), [
+      { occ: occurrence(task, next), patch: { start: 600 }, single: true },
+    ])
+    expect(moved.tasks[0].skip[next]).toEqual({ start: 600, single: true })
+    const detached = editTasks(moved, [{ occ: occurrence(moved.tasks[0], next), patch: { date: null } }])
+    expect(detached.tasks[1]).not.toHaveProperty('showRepeatIcon')
   })
 })
 

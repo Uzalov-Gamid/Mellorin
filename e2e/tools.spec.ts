@@ -157,7 +157,7 @@ test('Context menu follows keyboard navigation, opens a subtask, moves only afte
   await expect(field(d, 'Title')).toHaveValue('Parent')
 })
 
-test('Group tags, choose a date, undo both appointments and cancel deletion with Escape', async ({
+test('Group tags, choose a date, delete directly in Arrange and undo both tasks', async ({
   page: p,
 }) => {
   const drawer = panel(p),
@@ -183,12 +183,10 @@ test('Group tags, choose a date, undo both appointments and cancel deletion with
   await button(p.locator('.toolbar'), 'Undo').click()
   await expect(drawer.locator('.row-body')).toHaveCount(2)
   await drawer.getByRole('button', { name: /Edit selected/ }).click()
-  await button(d, 'Delete selected').click()
-  await expect(button(d, 'Delete')).toBeEnabled()
-  await expect(d.getByRole('checkbox')).toHaveCount(0)
-  await p.keyboard.press('Escape')
-  await expect(button(d, 'Delete selected')).toBeFocused()
-  await button(d, 'Cancel').click()
+  await button(d, 'Delete selected').press('Enter')
+  await expect(d).toHaveCount(0)
+  await expect(drawer.locator('.row-body')).toHaveCount(0)
+  await button(p.locator('.toolbar'), 'Undo').click()
   await expect(drawer.locator('.row-body')).toHaveCount(2)
   await button(drawer, 'Cancel').click()
   await button(drawer, 'Close tasks').click()

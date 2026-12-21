@@ -58,7 +58,6 @@ async function remove(page: Page, title: string, scope?: string) {
   await card(page, title).click()
   await button(dialog(page), 'More actions').click()
   await dialog(page).getByRole('menuitem', { name: 'Move to Trash', exact: true }).click()
-  await button(dialog(page), 'Delete entry').click()
   if (scope) await button(dialog(page), scope).click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect(page.locator('.sr[aria-live]')).toBeEmpty()
@@ -111,9 +110,7 @@ test('context menu deletion and restoration both participate in Undo and Redo', 
   const toolbar = page.locator('.toolbar')
   await task.click({ button: 'right' })
   await page.getByRole('menuitem', { name: 'Delete', exact: true }).click()
-  await expect(button(d, 'Delete')).toBeEnabled()
-  await expect(d.getByRole('checkbox')).toHaveCount(0)
-  await button(d, 'Delete').click()
+  await expect(d).toHaveCount(0)
   await expect(task).toHaveCount(0)
   await button(toolbar, 'Undo').click()
   await expect(task).toHaveCount(1)
@@ -135,6 +132,28 @@ test('context menu deletion and restoration both participate in Undo and Redo', 
   await button(toolbar, 'Redo').click()
   await expect(task).toHaveCount(1)
   await expect(card(page, 'Outline')).toHaveCount(1)
+})
+
+test('context menu goes directly to scope for a series and applies the choice once', async ({
+  page,
+}) => {
+  await seed(page, 'series')
+  const item = card(page, 'Soundcheck')
+  const chooseDelete = async () => {
+    await item.click({ button: 'right' })
+    await page.getByRole('menuitem', { name: 'Delete', exact: true }).click()
+    await expect(dialog(page)).toHaveAccessibleName('Which occurrences should be deleted?')
+  }
+  await chooseDelete()
+  await page.keyboard.press('Escape')
+  await expect(item).toHaveCount(1)
+  await chooseDelete()
+  await button(dialog(page), 'Only this occurrence').click()
+  await expect(dialog(page)).toHaveCount(0)
+  await expect(item).toHaveCount(0)
+  await expect(card(page, 'Rehearsal')).toHaveCount(3)
+  await button(page.locator('.toolbar'), 'Undo').click()
+  await expect(item).toHaveCount(1)
 })
 
 for (const [scope, remaining] of [

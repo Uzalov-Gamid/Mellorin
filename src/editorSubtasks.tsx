@@ -1,5 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Ellipsis, CornerDownLeft, Link2, Plus, Repeat2, Search, Square, X } from 'lucide-react'
+import { Circle, Ellipsis, CornerDownLeft, Link2, Plus, Repeat2, Search, X } from 'lucide-react'
 import { closed, searchKey } from './lists'
 import { SubtaskMenu, type ChildAction } from './editorSubtaskMenu'
 import { displayTitle } from './meeting'
@@ -228,7 +228,9 @@ export function EditorSubtasks({
               onClick={() => open(item)}
             >
               <span className={done ? 'editor-finished' : ''}>{title}</span>
-              {item.recurring && <Repeat2 aria-label={t('Repeating task', 'Повторяющаяся задача')} />}
+              {item.showRepeatIcon && (
+                <Repeat2 aria-label={t('Repeating task', 'Повторяющаяся задача')} />
+              )}
               {schedule && <small>{schedule}</small>}
             </button>
             <IconButton
@@ -261,7 +263,7 @@ export function EditorSubtasks({
         <LinkPicker {...links} link={finish} dismiss={() => finish()} />
       ) : typing ? (
         <div className="check-input">
-          <Square aria-hidden="true" />
+          <Circle aria-hidden="true" />
           <input
             ref={input}
             type="text"

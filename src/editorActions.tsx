@@ -1,6 +1,6 @@
 import { useRef, useState, type KeyboardEvent } from 'react'
 import { createPortal } from 'react-dom'
-import { Bookmark, Copy, Ellipsis, Trash2 } from 'lucide-react'
+import { Bookmark, Clock3, Copy, Ellipsis, Trash2 } from 'lucide-react'
 import { IconButton, useText } from './ui'
 import { useAnchoredPopup } from './useAnchoredPopup'
 
@@ -17,11 +17,13 @@ export function EditorActions({
   stale,
   templates,
   duplicate,
+  sessions,
   remove,
 }: {
   invalid: boolean
   stale: boolean
   templates: () => void
+  sessions?: () => void
   duplicate?: () => void
   remove?: () => void
 }) {
@@ -32,6 +34,13 @@ export function EditorActions({
   ]
   if (duplicate)
     actions.push({ icon: Copy, label: t('Duplicate', 'Дублировать'), run: duplicate, disabled: invalid })
+  if (sessions)
+    actions.push({
+      icon: Clock3,
+      label: t('Work sessions', 'Рабочие сессии'),
+      run: sessions,
+      disabled: invalid || stale,
+    })
   if (remove)
     actions.push({
       icon: Trash2,

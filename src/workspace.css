@@ -31,13 +31,32 @@
 
 /* Manual scheduling keeps the current dates. The planner next to it opens
    the four-day preview. Both keep their original commands and shortcuts. */
-@media (min-width: 820px) and (max-width: 1150px) {
-  .workspace:not(:has(> .task-sidebar)) > .drawer {
-    position: static;
-    width: min(272px, 32.5vw);
-    height: auto;
-    box-shadow: none;
+@media (min-width: 820px) {
+  #arrange-tasks {
+    position: relative;
+    inset: auto;
+    width: var(--panel-width);
   }
+}
+.right-panel-grip {
+  position: absolute;
+  inset-block: 0;
+  left: -5px;
+  width: 10px;
+  z-index: 4;
+  cursor: col-resize;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.right-panel-grip:focus-visible {
+  outline: none;
+}
+.right-panel-grip:is(:focus-visible, :hover, :active)::before {
+  content: '';
+  position: absolute;
+  inset: 0 4px 0 3px;
+  background: var(--muted);
 }
 .calendar-main > .toolbar .arrange-trigger {
   display: inline-flex;
@@ -267,72 +286,4 @@
 .grid-wrap .all-item,
 .month .all-item {
   border-radius: 4px;
-}
-
-/* Completed work stays recognisable independently of list colour. */
-.grid-wrap .event.completed:not(.faded, .moving, .picked),
-:is(.grid-wrap, .month) .all-item:has(.marker.filled):not(.faded, .moving, .picked) {
-  background-image: repeating-linear-gradient(
-    135deg,
-    transparent 0 5px,
-    color-mix(in srgb, currentColor 17%, transparent) 5px 5.8px,
-    transparent 5.8px 6px
-  );
-}
-
-/* Optional low-saturation fills. The edge still comes from the owning list,
-   never from a priority or the conferencing service. */
-[data-soft-cards='true'] :is(.grid-wrap, .month) :is(.event, .all-item):not(.faded) {
-  --card: color-mix(in srgb, var(--tone) 17%, var(--paper));
-  --card-hover: color-mix(in srgb, var(--tone) 26%, var(--paper));
-  --card-border: color-mix(in srgb, var(--tone) 12%, var(--line));
-  color: var(--ink);
-}
-[data-soft-cards='true'] :is(.grid-wrap, .month) :is(.event, .all-item)[data-meeting]:not(.faded) {
-  --card: color-mix(in srgb, var(--tone) 8%, var(--paper));
-  --card-border: color-mix(in srgb, var(--tone) 70%, var(--ink));
-}
-[data-soft-cards='true'] :is(.event-time, .all-item small) {
-  color: color-mix(in srgb, var(--ink) 80%, var(--paper));
-}
-[data-soft-cards='true'] :is(.event > .tick, .all-item .marker) {
-  color: color-mix(in srgb, var(--list-edge) 35%, var(--ink));
-}
-[data-soft-cards='true'] .event > .tick:is(.done, :hover, :focus-visible)::before,
-[data-soft-cards='true'] .all-item .marker.filled {
-  background-color: color-mix(in srgb, var(--ink) 8%, transparent);
-}
-[data-soft-cards='true'] .proposal .proposal-skip {
-  color: var(--ink);
-}
-[data-soft-cards='true'] .proposal .proposal-skip:not(:disabled):hover {
-  color: var(--ink);
-  background: var(--hover);
-}
-
-/* The meeting perimeter stays legible next to opaque
-   planned slots. Bright fill is reserved for timed work in this palette. */
-:root:not([data-theme='light'])
-  [data-soft-cards='false']
-  .grid-wrap
-  .event[data-meeting]:not(.moving, .faded, .picked) {
-  --card: color-mix(in srgb, var(--tone) 23%, var(--paper));
-  --card-hover: color-mix(in srgb, var(--tone) 30%, var(--paper));
-  color: color-mix(in srgb, var(--tone) 42%, white);
-  --card-border: color-mix(in srgb, var(--tone) 80%, var(--ink));
-}
-:root:not([data-theme='light'])
-  [data-soft-cards='false']
-  .grid-wrap
-  .event[data-meeting]:not(.moving, .faded, .picked)
-  :is(.event-time, .marker, .tick, .meeting-service) {
-  color: inherit;
-}
-:root:not([data-theme='light'])
-  [data-soft-cards='false']
-  .grid-wrap
-  .event[data-meeting]
-  > .meeting-join {
-  background: color-mix(in srgb, currentColor 8%, transparent);
-  border-color: color-mix(in srgb, currentColor 32%, transparent);
 }

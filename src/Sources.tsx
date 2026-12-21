@@ -2,13 +2,16 @@ import { TIME_BLOCKS_ENABLED } from './features'
 import { useMemo, useRef, useState } from 'react'
 import { ArrowRight, CalendarCheck2, Download, FileText, FolderOpen, Globe2 } from 'lucide-react'
 import { type Snapshot } from './model'
-import { type ImportPreview, importSource, readSource, restore, feed, exportFile } from './imports'
+import { type ImportPreview, importSource, readSource, feed, exportFile } from './imports'
 import { native } from './storage'
 import { previewLegacy, type LegacyPreview } from './toolsLegacy'
 import { priorityLabels } from './lists'
 import { displayTitle, meetingFor } from './meeting'
 import { templateCaption } from './editorTemplates'
 import { Sheet, useText } from './ui'
+import { ImportDetails } from './ImportDetails'
+import { BackupContents, SafetyCopies } from './BackupReview'
+import { protectCalendar, readCopy, reviewBackup, type BackupReview } from './recovery'
 import './tools.css'
 
 type Shared = { data: Snapshot; close: () => void }
@@ -16,23 +19,34 @@ export default function Sources({
   data,
   close,
   save,
-}: Shared & { save: (data: Snapshot, replace: boolean) => void }) {
+  replace,
+  demo,
+  saving,
+}: Shared & {
+  save: (data: Snapshot) => void
+  replace: (data: Snapshot, protect: typeof protectCalendar) => Promise<void>
+  demo: boolean
+  saving: boolean
+}) {
   const { t, time } = useText()
   const [preview, setPreview] = useState<ImportPreview | null>(null)
-  const [recovery, setRecovery] = useState<Snapshot | null>(null)
+  const [recovery, setRecovery] = useState<BackupReview | null>(null)
+  const [expired, setExpired] = useState(false)
   const [legacy, setLegacy] = useState<LegacyPreview | null>(null)
   const [sourceText, setText] = useState('')
   const baseline = useRef(data)
-  const changed = !!(legacy || recovery) && baseline.current !== data
-  function inspect(text: string) {
+  const changed = !!(legacy || recovery) && (expired || baseline.current !== data)
+  function inspect(text: string, name = recovery?.file || '') {
     // A damaged backup must not accidentally be treated as an additive import.
     const raw = JSON.parse(text)
-    if (raw && 'version' in Object(raw) && 'data' in Object(raw)) setRecovery(restore(text))
+    if (raw && 'version' in Object(raw) && 'data' in Object(raw))
+      setRecovery(reviewBackup(text, name, raw))
     else {
       const view = previewLegacy(data, text, { includeBlocks: TIME_BLOCKS_ENABLED })
       if (!view) throw Error('format')
       setLegacy(view)
     }
+    setExpired(false)
     setText(text)
     baseline.current = data
   }
@@ -40,7 +54,23 @@ export default function Sources({
     [msg, setMsg] = useState(''),
     [busy, setBusy] = useState(false)
   const picker = useRef<HTMLInputElement>(null)
-  const plan = useMemo(() => (preview ? importSource(data, preview) : null), [data, preview])
+  const [destination, choose] = useState('')
+  const [duplicates, include] = useState(false)
+  const unavailable = !!destination && !data.lists.some((row) => row.id === destination && !row.archived)
+  const plan = useMemo(() => {
+    if (!preview) return null
+    const repeated = preview.duplicateLines
+    const rows =
+      repeated?.size && !duplicates
+        ? { ...preview, items: preview.items.filter((row) => !repeated.has(row.id)) }
+        : preview
+    return importSource(data, rows, undefined, unavailable ? undefined : destination)
+  }, [data, preview, destination, duplicates, unavailable])
+  const missing =
+    unavailable ||
+    (!destination &&
+      !!plan?.defaultList &&
+      !data.lists.some((row) => row.id === plan.defaultList && !row.archived))
   async function file(files: File[]) {
     setMsg('')
     setBusy(true)
@@ -63,7 +93,7 @@ export default function Sources({
       const [f] = files
       if (f.size > (/\.json$/i.test(f.name) ? 256 : 12) * 1024 * 1024) throw Error('too big')
       const body = await f.text()
-      if (/\.json$/i.test(f.name)) inspect(body.replace(/^\uFEFF/, ''))
+      if (/\.json$/i.test(f.name)) inspect(body.replace(/^\uFEFF/, ''), f.name)
       else setPreview(readSource(body, f.name))
     } catch {
       setMsg(
@@ -77,6 +107,48 @@ export default function Sources({
               'Не удалось открыть файл. Проверьте формат и размер.',
             ),
       )
+    } finally {
+      setBusy(false)
+    }
+  }
+  async function reviewCopy(name: string) {
+    setMsg('')
+    setBusy(true)
+    try {
+      inspect(await readCopy(name), name)
+    } catch {
+      setMsg(
+        t(
+          'Cannot open this safety copy. Choose another backup.',
+          'Не удалось прочитать страховочную копию. Выберите другую.',
+        ),
+      )
+    } finally {
+      setBusy(false)
+    }
+  }
+  async function replaceCalendar() {
+    if (!recovery || changed || busy || saving) return
+    setMsg('')
+    setBusy(true)
+    try {
+      await replace(recovery.calendar, protectCalendar)
+    } catch (reason) {
+      if (String(reason).includes('stale')) {
+        setExpired(true)
+      } else {
+        setMsg(
+          String(reason).includes('recovery-failed')
+            ? t(
+                'Could not verify a safety copy. Nothing was replaced. Check your available space and folder permissions.',
+                'Не удалось сохранить и проверить страховочную копию. Календарь не изменился. Проверьте свободное место и доступ к папке.',
+              )
+            : t(
+                'Restore failed. Your saved calendar is unchanged.',
+                'Не удалось восстановить копию. Ваш календарь остался без изменений.',
+              ),
+        )
+      }
     } finally {
       setBusy(false)
     }
@@ -113,8 +185,31 @@ export default function Sources({
     }
   }
   return (
-    <Sheet title={t('Sources and backups', 'Источники и копии')} close={close}>
+    <Sheet
+      title={
+        recovery
+          ? t('Restore backup', 'Восстановить копию')
+          : t('Sources and backups', 'Источники и копии')
+      }
+      wide={!!recovery || !!preview}
+      close={() => {
+        if (!busy) close()
+      }}
+    >
       <div className="dialog-content">
+        <input
+          ref={picker}
+          type="file"
+          multiple
+          accept=".ics,.md,.txt,.json"
+          hidden
+          onChange={(e) => {
+            const files = Array.from(e.target.files || [])
+            if (files.length) void file(files)
+            e.target.value = ''
+          }}
+        />
+
         {!preview && !legacy && !recovery && (
           <>
             <p className="hint">
@@ -123,18 +218,6 @@ export default function Sources({
                 'Объедините расписания и списки дел. Импорт создаёт локальные копии и сохраняет оригиналы без изменений.',
               )}
             </p>
-            <input
-              ref={picker}
-              type="file"
-              multiple
-              accept=".ics,.md,.txt,.json"
-              hidden
-              onChange={(e) => {
-                const files = Array.from(e.target.files || [])
-                if (files.length) void file(files)
-                e.target.value = ''
-              }}
-            />
             <button className="source-card" disabled={busy} onClick={() => picker.current?.click()}>
               <FolderOpen />
               <span>
@@ -182,8 +265,15 @@ export default function Sources({
                 ))}
               </div>
             )}
+            {!demo && <SafetyCopies busy={busy} preview={reviewCopy} />}
             <hr />
             <strong>{t('Export your calendar', 'Экспорт календаря')}</strong>
+            <p className="hint">
+              {t(
+                'JSON includes lists, calendar settings, history and Trash. ICS exports events and tasks. Both formats may include private notes and meeting links.',
+                'JSON включает списки, настройки календаря, историю и корзину. ICS сохраняет события и задачи. Оба файла могут содержать личные записи и ссылки на встречи.',
+              )}
+            </p>
             <button className="secondary" disabled={busy} onClick={() => share('json')}>
               <Download />
               {t('Full backup (.json)', 'Полная копия (.json)')}
@@ -195,30 +285,26 @@ export default function Sources({
           </>
         )}
         {busy && <p role="status">{t('Working…', 'Подождите…')}</p>}
-        {msg && <p role="status">{msg}</p>}
+        {msg && !recovery && <p role="status">{msg}</p>}
         {preview && plan && (
           <>
-            <h3>{preview.name}</h3>
-            <p>
-              {t('To add', 'К добавлению')} {plan.added} · {t('Already imported', 'Уже добавлено')}{' '}
-              {plan.existing} · {t('Skipped', 'Пропущено')} {preview.skipped}
-            </p>
-            <p className="hint">
-              {t(
-                'Only new entries will be added. Existing schedules will be preserved.',
-                'Добавятся только новые записи. Текущее расписание не изменится.',
-              )}
-            </p>
-            <div className="members">
-              {preview.items.slice(0, 50).map((v) => (
-                <div key={v.id} className="preview-row">
-                  <b>{displayTitle(v)}</b>
-                  <small>
-                    {v.date} {v.start != null && time(v.start)}
-                  </small>
-                </div>
-              ))}
-            </div>
+            <ImportDetails
+              data={data}
+              preview={preview}
+              plan={plan}
+              destination={destination}
+              choose={choose}
+              duplicates={duplicates}
+              include={include}
+            />
+            {missing && plan.added > 0 && (
+              <p role="alert" className="warning">
+                {t(
+                  'This list is no longer available. Choose another list.',
+                  'Список больше недоступен. Выберите другой.',
+                )}
+              </p>
+            )}
             {!preview.items.length && (
               <p className="warning">
                 {t(
@@ -228,17 +314,6 @@ export default function Sources({
               </p>
             )}
           </>
-        )}
-        {changed && (
-          <div role="alert" className="warning">
-            {t(
-              'Calendar data has changed since your preview.',
-              'Пока вы смотрели файл, данные изменились.',
-            )}
-            <button className="secondary" onClick={() => inspect(sourceText)}>
-              {t('Update preview', 'Обновить просмотр')}
-            </button>
-          </div>
         )}
         {legacy && (
           <>
@@ -412,36 +487,63 @@ export default function Sources({
         )}
         {recovery && (
           <>
-            <strong>{t('Restore backup', 'Восстановить копию')}</strong>
-            <p>
-              {t('Entries', 'Записи')} {recovery.tasks.length} · {t('Lists', 'Списки')}{' '}
-              {recovery.lists.length}{' '}
-              {TIME_BLOCKS_ENABLED && (
-                <>
-                  · {t('Blocks', 'Блоки')} {recovery.blocks.length}
-                </>
-              )}
-            </p>
-            <p className="warning">
-              {t(
-                'Restoring replaces this calendar. Export your current data first.',
-                'Восстановление заменит текущий календарь. Сначала сохраните его копию.',
-              )}
-            </p>
-            <button className="secondary" onClick={() => share('json')}>
-              {t('Save current backup', 'Сохранить текущие данные')}
-            </button>
+            <BackupContents item={recovery} demo={demo} />
+            <div className="backup-actions">
+              <button className="secondary" disabled={busy} onClick={() => share('json')}>
+                {t('Save current backup', 'Сохранить текущие данные')}
+              </button>
+              <button
+                className="plain"
+                disabled={busy}
+                onClick={() => {
+                  setRecovery(null)
+                  setExpired(false)
+                  setText('')
+                  setMsg('')
+                  picker.current?.click()
+                }}
+              >
+                {t('Choose another file', 'Выбрать другой файл')}
+              </button>
+            </div>
+            {msg && (
+              <p role="status" className="warning">
+                {msg}
+              </p>
+            )}
           </>
+        )}
+        {changed && (
+          <div role="alert" className="warning source-status">
+            {t(
+              'Calendar data has changed since your preview.',
+              'Пока вы смотрели файл, данные изменились.',
+            )}
+            <button
+              className="secondary"
+              disabled={busy}
+              onClick={() => {
+                setMsg('')
+                inspect(sourceText)
+              }}
+            >
+              {t('Update preview', 'Обновить просмотр')}
+            </button>
+          </div>
         )}
       </div>
       <footer>
         <button
           className="plain"
+          disabled={busy}
           onClick={() => {
             if (preview || recovery || legacy) {
+              setExpired(false)
               setLegacy(null)
               setText('')
               setPreview(null)
+              choose('')
+              include(false)
               setRecovery(null)
               setMsg('')
             } else close()
@@ -450,7 +552,7 @@ export default function Sources({
           {preview || recovery || legacy ? t('Back', 'Назад') : t('Close', 'Закрыть')}
         </button>
         {preview && plan && (
-          <button className="primary" disabled={!plan.added} onClick={() => save(plan.data, false)}>
+          <button className="primary" disabled={!plan.added || missing} onClick={() => save(plan.data)}>
             {t('Import', 'Добавить')} {plan.added}
           </button>
         )}
@@ -472,7 +574,7 @@ export default function Sources({
                 legacy.journal
               )
             }
-            onClick={() => save(legacy.data, false)}
+            onClick={() => save(legacy.data)}
           >
             {legacy.listUpdates.length
               ? t('Apply import', 'Применить импорт')
@@ -480,7 +582,7 @@ export default function Sources({
           </button>
         )}
         {recovery && (
-          <button className="danger" disabled={changed || busy} onClick={() => save(recovery, true)}>
+          <button className="danger" disabled={changed || busy || saving} onClick={replaceCalendar}>
             {t('Replace and restore', 'Заменить и восстановить')}
           </button>
         )}

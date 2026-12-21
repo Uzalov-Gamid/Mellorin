@@ -207,7 +207,7 @@ test('grid clicks inherit task defaults and explicit list creation takes precede
   await expect(card(page, 'Draft')).toHaveAccessibleName('Draft · 11:15–13:30')
   await openSidebar(page)
   await button(sidebar(page), 'Study').click()
-  await button(page, 'Create').click()
+  await button(page, 'Add to selected day').click()
   await expect(field(d, 'List')).toHaveAttribute('value', 'study')
   await button(d, 'Set time').click()
   await expect(field(d, 'Start')).toHaveValue('10:30')

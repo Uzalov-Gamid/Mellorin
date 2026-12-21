@@ -12,7 +12,7 @@
   --menu-selected: #eeeef1;
   --menu-current: #fff;
   --menu-radius: 8px;
-  --task-check-radius: 4px;
+  --task-check-radius: 50%;
   --completed-opacity: 0.78;
   --soft: #0e0e10;
   --faint: #1c1c1e;

@@ -722,14 +722,6 @@ kbd {
 .step-count svg {
   width: 16px;
 }
-.add-main {
-  padding: 8px 13px;
-  font-size: 13px;
-  min-height: 35px;
-}
-.add-main svg {
-  stroke-width: 2;
-}
 .calendar-pane {
   position: relative;
   min-height: 0;
@@ -805,7 +797,6 @@ kbd {
   gap: 8px;
 }
 .drawer {
-  width: 300px;
   border-left: 1px solid var(--line);
   background: var(--paper);
   flex: none;

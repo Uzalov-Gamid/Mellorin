@@ -3,10 +3,12 @@ import {
   Archive,
   ArrowLeft,
   ArrowUpRight,
+  EyeOff,
   Inbox,
   Mail,
   MailOpen,
   Reply,
+  RotateCcw,
   Send,
   ShieldAlert,
   Sparkles,
@@ -16,7 +18,9 @@ import {
 } from 'lucide-react'
 import { AppSelect } from './AppSelect'
 import type { MailAccount, MailFolder, MailMessage, MailStore, MailThread } from './mail'
-import { latestIncoming } from './mailData'
+import { canSendFrom, latestIncoming } from './mailData'
+import { linkedIds } from './mailTaskLinks'
+import { MailContent } from './MailContent'
 import { MailMenu } from './MailMenu'
 import { preview } from './mailView'
 import { today, ymd } from './model'
@@ -27,6 +31,7 @@ import './mailReader.css'
 type Props = {
   mail: MailStore
   thread: MailThread
+  preferred?: string
   account: MailAccount
   compact: boolean
   back: () => void
@@ -35,9 +40,36 @@ type Props = {
   askAgent: (thread: MailThread) => void
 }
 
-function Letter({ message, last }: { message: MailMessage; last: boolean }) {
+function Letter({
+  message,
+  last,
+  demo,
+  history,
+  accountId,
+}: {
+  message: MailMessage
+  last: boolean
+  demo: boolean
+  history: MailStore['history']
+  accountId: string
+}) {
   const { t, format, time } = useText()
   const [expanded, setExpanded] = useState(false)
+  const [detailError, setDetailError] = useState('')
+  const [attempt, retry] = useState(0)
+  const open = last || expanded
+  const needsBody = !!(history && message.previewOnly && message.remoteFolder)
+  useEffect(() => {
+    if (!history || !open || !needsBody) return
+    let cancelled = false
+    setDetailError('')
+    void history.read(accountId, message).then((error) => {
+      if (!cancelled) setDetailError(error)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [open, needsBody, message.id, message.remoteId, message.remoteFolder, accountId, attempt])
   const name = message.outgoing ? t('Me', 'Я') : message.fromName || message.from
   const initials = (message.fromName || name)
     .trim()
@@ -81,8 +113,6 @@ function Letter({ message, last }: { message: MailMessage; last: boolean }) {
       {meta}
     </>
   )
-  // Render only text, including for imported HTML messages. No image, link
-  // or markup from a remote sender is inserted into the webview.
   return (
     <>
       {last ? (
@@ -108,13 +138,21 @@ function Letter({ message, last }: { message: MailMessage; last: boolean }) {
           )}
         </button>
       )}
-      {(last || expanded) && (
-        <div className="mail-body" dir="auto">
-          {message.body && message.body.length < 12000
-            ? message.body.split(/\r?\n\r?\n/).map((text, index) => <p key={index}>{text}</p>)
-            : message.body || t('No text in this message.', 'Письмо без текста.')}
-        </div>
-      )}
+      {open &&
+        needsBody &&
+        (detailError ? (
+          <div role="alert" className="mail-folder-error">
+            <span>{detailError}</span>
+            <button type="button" onClick={() => retry((i) => i + 1)}>
+              {t('Retry', 'Повторить')}
+            </button>
+          </div>
+        ) : (
+          <div className="mail-local-status" role="status">
+            {t('Loading full message…', 'Загрузка письма…')}
+          </div>
+        ))}
+      {open && (!needsBody || detailError) && <MailContent message={message} demo={demo} />}
     </>
   )
 }
@@ -127,7 +165,8 @@ function Composer({
   close,
 }: Pick<Props, 'mail' | 'thread' | 'account'> & { source: MailMessage; close: () => void }) {
   const { t } = useText()
-  const senders = mail.accounts.filter((item) => !item.localOnly)
+  const draftsOnly = !canSendFrom(account)
+  const senders = mail.accounts.filter(canSendFrom)
   const [fromId, setFrom] = useState(thread.draftFromId || account.id)
   const [text, setText] = useState(thread.draft || '')
   const [review, setReview] = useState<{ id: string; to: string }>()
@@ -136,8 +175,12 @@ function Composer({
   const pending = useRef<{ text: string; fromId: string } | undefined>(undefined)
   const from = senders.find((item) => item.id === fromId)
   const to = source.replyTo || source.from
-  const sender = account.localOnly ? source.to || t('Local draft', 'Локальный черновик') : from?.address
-  const canSend = !account.localOnly && !!from && !!text.trim() && !!to && !mail.busy
+  const sender = account.localOnly
+    ? source.to || t('Local draft', 'Локальный черновик')
+    : draftsOnly
+      ? account.address
+      : from?.address
+  const canSend = !draftsOnly && !!from && !!text.trim() && !!to && !mail.busy
   const changed = review && (review.id !== source.id || review.to !== to)
   useEffect(() => {
     input.current?.focus({ preventScroll: true })
@@ -165,7 +208,7 @@ function Composer({
     <section className="mail-composer" aria-label={t('Reply draft', 'Черновик ответа')}>
       <div className="mail-address">
         <span>{t('From', 'От кого')}</span>
-        {account.localOnly || senders.length < 2 ? (
+        {draftsOnly || (senders.length < 2 && from) ? (
           <bdi>{sender}</bdi>
         ) : (
           <AppSelect
@@ -177,6 +220,11 @@ function Composer({
               pending.current = { text, fromId: id }
             }}
           >
+            {!from && (
+              <option value={fromId} disabled>
+                {t('Select a sender', 'Выберите отправителя')}
+              </option>
+            )}
             {senders.map((item) => (
               <option key={item.id} value={item.id}>
                 {item.address}
@@ -211,15 +259,25 @@ function Composer({
               'Imported message. You can save a local draft, but sending is unavailable.',
               'Импортированное письмо. Можно сохранить локальный черновик, отправка недоступна.',
             )
-          : mail.demo
+          : account.readOnly
             ? t(
-                'Example only. No email will leave this device.',
-                'Пример. Письмо не отправится за пределы устройства.',
+                'Read only. You can save a draft on this Mac. Open Mail accounts to set up sending.',
+                'Только чтение. Можно сохранить черновик на этом Mac. Настройте отправку в разделе «Почтовые ящики».',
               )
-            : t(
-                'Drafts stay in Mellorin on this device.',
-                'Черновики сохраняются в Mellorin на этом устройстве.',
-              )}
+            : account.readOnly === null
+              ? t(
+                  'Refresh the inbox to check sending permissions.',
+                  'Обновите входящие для проверки отправки.',
+                )
+              : mail.demo
+                ? t(
+                    'Example only. No email will leave this device.',
+                    'Пример. Письмо не отправится за пределы устройства.',
+                  )
+                : t(
+                    'Drafts stay in Mellorin on this device.',
+                    'Черновики сохраняются в Mellorin на этом устройстве.',
+                  )}
       </p>
       <div className="mail-compose-actions">
         <button
@@ -313,6 +371,7 @@ function Composer({
 }
 
 export function MailReader({
+  preferred,
   mail,
   thread,
   account,
@@ -326,7 +385,7 @@ export function MailReader({
   const [prompt, show] = useState<'agent' | 'discard'>()
   const replying = mail.focus.mode === 'reply'
   const source = latestIncoming(thread)
-  const taskId = thread.taskId
+  const taskId = thread.taskId ?? linkedIds(thread)[0]
   const star = thread.starred ? t('Remove star', 'Снять звезду') : t('Star message', 'Отметить звездой')
   const count = thread.messages.length
   const total = ru
@@ -341,34 +400,54 @@ export function MailReader({
     mail.move(thread.id, folder)
     back()
   }
-  const options = [
-    {
-      label: thread.unread
-        ? t('Mark as read', 'Отметить прочитанным')
-        : t('Mark as unread', 'Отметить непрочитанным'),
-      icon: thread.unread ? MailOpen : Mail,
-      press: () => mail.markRead(thread.id, thread.unread),
-    },
-    ...(thread.folder !== 'inbox'
-      ? [{ label: t('Move to inbox', 'Во входящие'), icon: Inbox, press: () => move('inbox') }]
-      : []),
-    ...(thread.folder !== 'archive'
-      ? [{ label: t('Archive', 'В архив'), icon: Archive, press: () => move('archive') }]
-      : []),
-    ...(thread.folder !== 'spam'
-      ? [{ label: t('Move to spam', 'В спам'), icon: ShieldAlert, press: () => move('spam') }]
-      : []),
-    ...(thread.folder !== 'trash'
-      ? [
-          {
-            label: t('Move to trash', 'В корзину'),
-            icon: Trash2,
-            danger: true,
-            press: () => move('trash'),
-          },
-        ]
-      : []),
-  ]
+  const removed = thread.folder === 'hidden' || thread.folder === 'trash'
+  const individual = !!thread.originalThreadId
+  const last = thread.messages.find((m) => m.id === preferred) ?? thread.messages.at(-1)!
+  const latest = mail.threads.find((t) => t.id === thread.id)?.messages.at(-1)?.id === last.id
+  const local = t('On this device only', 'Только на этом устройстве')
+  const restore = async () => {
+    if (await mail.restoreMessage(thread)) back()
+  }
+  const remove = async (folder: 'hidden' | 'trash') => {
+    if (await mail.removeMessage(thread.id, last.id, folder)) back()
+  }
+  const restoreTitle =
+    thread.folder === 'hidden' ? t('Unhide message', 'Показать письмо') : t('Restore', 'Восстановить')
+  const options = individual
+    ? [{ label: restoreTitle, icon: RotateCcw, press: restore }]
+    : [
+        {
+          label: thread.unread
+            ? t('Mark as read', 'Отметить прочитанным')
+            : t('Mark as unread', 'Отметить непрочитанным'),
+          icon: thread.unread ? MailOpen : Mail,
+          press: () => mail.markRead(thread.id, thread.unread),
+        },
+        ...(thread.folder !== 'inbox'
+          ? [{ label: t('Move to inbox', 'Во входящие'), icon: Inbox, press: () => move('inbox') }]
+          : []),
+        ...(thread.folder !== 'archive'
+          ? [{ label: t('Archive', 'В архив'), icon: Archive, press: () => move('archive') }]
+          : []),
+        ...(thread.folder !== 'spam'
+          ? [{ label: t('Move to spam', 'В спам'), icon: ShieldAlert, press: () => move('spam') }]
+          : []),
+        ...(thread.folder !== 'trash'
+          ? [
+              {
+                label: t('Move to trash', 'В корзину'),
+                icon: Trash2,
+                danger: true,
+                detail: t('Whole conversation · This device only', 'Вся цепочка · Только здесь'),
+                disabled:
+                  replying ||
+                  !!thread.draft ||
+                  mail.threads.some((item) => item.originalThreadId === thread.id),
+                press: () => move('trash'),
+              },
+            ]
+          : []),
+      ]
   const title = taskId ? t('Open task', 'Открыть задачу') : t('Create task', 'Создать задачу')
   const agent = t('Ask agent', 'Спросить агента')
   return (
@@ -383,35 +462,91 @@ export function MailReader({
             </IconButton>
             <span className="mail-back">{t('Mail', 'Почта')}</span>
             <span className="spacer" />
-            <button
-              className="primary"
-              aria-label={title}
-              title={title}
-              onClick={() => (taskId ? openTask(taskId) : createTask(thread))}
-            >
-              {taskId ? <ArrowUpRight /> : <SquareCheck />}
-              <span>{title}</span>
-            </button>
-            <button
-              className="primary"
-              aria-label={agent}
-              title={
-                mail.settings.chatEnabled
-                  ? agent
-                  : t(
-                      'Enable selected messages in Mail accounts',
-                      'Разрешите доступ к выбранным письмам в настройках почты',
-                    )
-              }
-              onClick={() => {
-                if (!mail.settings.chatEnabled) return show('agent')
-                if (replying) closeReply()
-                askAgent(thread)
-              }}
-            >
-              <Sparkles />
-              <span>{agent}</span>
-            </button>
+            {removed ? (
+              <button type="button" className="primary" disabled={mail.busy} onClick={restore}>
+                <RotateCcw /> {restoreTitle}
+              </button>
+            ) : (
+              <>
+                <button
+                  className="primary"
+                  aria-label={title}
+                  title={title}
+                  onClick={() => (taskId ? openTask(taskId) : createTask(thread))}
+                >
+                  {taskId ? <ArrowUpRight /> : <SquareCheck />}
+                  <span>{title}</span>
+                </button>
+                <button
+                  className="primary"
+                  aria-label={agent}
+                  title={
+                    mail.settings.chatEnabled
+                      ? agent
+                      : t(
+                          'Enable selected messages in Mail accounts',
+                          'Разрешите доступ к выбранным письмам в настройках почты',
+                        )
+                  }
+                  onClick={() => {
+                    if (!mail.settings.chatEnabled) return show('agent')
+                    if (replying) closeReply()
+                    askAgent(thread)
+                  }}
+                >
+                  <Sparkles />
+                  <span>{agent}</span>
+                </button>
+                <MailMenu
+                  label={t('Remove message', 'Убрать письмо')}
+                  icon={Trash2}
+                  caption={t('Latest message only', 'Только последнее письмо')}
+                  disabled={!latest || mail.busy || replying || !!thread.draft}
+                  note={
+                    taskId
+                      ? t(
+                          'The linked task will stay in your calendar.',
+                          'Связанная задача останется в календаре.',
+                        )
+                      : undefined
+                  }
+                  items={[
+                    {
+                      icon: EyeOff,
+                      label: t('Hide on this device', 'Скрыть на этом устройстве'),
+                      detail: t(
+                        'Find it under Hidden. Your mailbox stays unchanged.',
+                        'Письмо попадёт в «Скрытые». В почтовом ящике ничего не изменится.',
+                      ),
+                      press: () => void remove('hidden'),
+                    },
+                    {
+                      icon: Trash2,
+                      label: t('Move to local Trash', 'В локальную корзину'),
+                      detail: t(
+                        'Restore it later from Trash on this device.',
+                        'Письмо можно вернуть из корзины на этом устройстве.',
+                      ),
+                      press: () => void remove('trash'),
+                    },
+                    ...(!account.localOnly
+                      ? [
+                          {
+                            icon: Trash2,
+                            label: t('Move to mailbox Trash', 'В корзину почтового ящика'),
+                            detail: t(
+                              'This connection has no permission to move mail.',
+                              'Подключение не разрешает перемещать письма на сервере.',
+                            ),
+                            disabled: true,
+                            press: () => {},
+                          },
+                        ]
+                      : []),
+                  ]}
+                />
+              </>
+            )}
           </>
         )}
       </header>
@@ -427,18 +562,21 @@ export function MailReader({
             <span className="mail-account-dot" data-index={mail.accounts.indexOf(account) % 5} />
             <span className="ellipsis">
               <bdi>{account.address}</bdi>
+              {account.readOnly && t(' · Read only', ' · Только чтение')}
             </span>
             <span className="spacer" />
             {!compact && (
               <>
-                <IconButton
-                  label={star}
-                  aria-pressed={thread.starred}
-                  className="mail-star"
-                  onClick={() => mail.star(thread.id, !thread.starred)}
-                >
-                  <Star />
-                </IconButton>
+                {!individual && (
+                  <IconButton
+                    label={star}
+                    aria-pressed={thread.starred}
+                    className="mail-star"
+                    onClick={() => mail.star(thread.id, !thread.starred)}
+                  >
+                    <Star />
+                  </IconButton>
+                )}
                 <MailMenu
                   disabled={mail.busy}
                   label={t('Message actions', 'Действия с письмом')}
@@ -447,10 +585,24 @@ export function MailReader({
               </>
             )}
           </div>
-          {thread.messages.map((message, i) => (
-            <Letter key={message.id} message={message} last={i === count - 1} />
+          {removed && (
+            <div className="mail-local-status">
+              {local} ·{' '}
+              {individual ? t('One message', 'Одно письмо') : t('Entire conversation', 'Вся цепочка')}
+            </div>
+          )}
+          {thread.messages.map((message) => (
+            <Letter
+              key={JSON.stringify([thread.id, message.id])}
+              demo={mail.demo}
+              history={mail.history}
+              accountId={account.id}
+              message={message}
+              last={message === last}
+            />
           ))}
           {!compact &&
+            !removed &&
             source &&
             (replying ? (
               <Composer
@@ -468,7 +620,11 @@ export function MailReader({
                   onClick={() => mail.setFocus({ threadId: thread.id, mode: 'reply' })}
                 >
                   <Reply />
-                  {thread.draft ? t('Edit draft', 'Изменить черновик') : t('Reply', 'Ответить')}
+                  {thread.draft
+                    ? t('Edit draft', 'Изменить черновик')
+                    : account.readOnly
+                      ? t('Draft reply', 'Черновик ответа')
+                      : t('Reply', 'Ответить')}
                 </button>
                 {thread.draft && (
                   <button type="button" className="plain" onClick={() => show('discard')}>
